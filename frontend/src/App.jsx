@@ -3937,6 +3937,8 @@ function POS({ localId, usuario, paletaActual }) {
   const medioTipoDe = (m) => {
     if (!m) return null;
     const n = (m.nombre || "").toLowerCase();
+    // GoCuotas va aparte: no es "crédito" (no le corresponden las ofertas de crédito en 1 pago ni las de cuotas)
+    if (/go\s*cuotas/.test(n)) return "gocuotas";
     if (n.includes("efectivo")) return "efectivo";
     if (n.includes("transfer")) return "transferencia";
     if (n.includes("debito") || n.includes("débito")) return "debito";
@@ -3985,6 +3987,8 @@ function POS({ localId, usuario, paletaActual }) {
     for (const promo of (esPedidoWeb ? [] : promociones)) {
       // Filtro por medio de pago (si la promo lo exige)
       if (promo.medio_pago_tipo && promo.medio_pago_tipo !== medioPagoTipoActual) continue;
+      // Con GoCuotas (aunque sea una parte del pago) no corre ninguna oferta (Black Friday, 4x3, oferta del día...), salvo una hecha para GoCuotas
+      if ((medioPagoTipoActual === "gocuotas" || tiposMixtos.includes("gocuotas")) && promo.medio_pago_tipo !== "gocuotas") continue;
       if (!promoCuotasOk(promo)) continue;
       if (promo.sin_medio_pago && (promo.sin_medio_pago === medioPagoTipoActual || tiposMixtos.includes(promo.sin_medio_pago))) continue;
       // Fechas: se revisan acá también (si el Punto de Venta queda abierto de un día para otro, no sigue aplicando una promo vencida)
@@ -4092,6 +4096,9 @@ function POS({ localId, usuario, paletaActual }) {
     return { totalDesc, avisos, usadas, conPromo, promoTicket };
   })();
 
+  // GoCuotas con productos en oferta: se avisa que esas ofertas no corren (se cobra a precio de lista)
+  const gocSinOferta = (medioPagoTipoActual === "gocuotas" || tiposMixtos.includes("gocuotas")) && !cart.some(i => i.tienda_pedido)
+    && promociones.some(pr => pr.medio_pago_tipo !== "gocuotas" && pr.activo !== false && promoVigenteHoy(pr) && (!pr.local_id || Number(pr.local_id) === Number(localId)) && pr.aplica_a !== "todo" && cart.some(i => !i.es_ajuste && itemAplica(pr, i)));
   const coef = medioPagoSel ? parseFloat(medioPagoSel.coeficiente) : 1;
   const subtotalBase = cart.reduce((s, i) => s + (i.precio || i.price) * i.qty * (1 - (i.descuento_pct || 0) / 100), 0);
   const medioPagoTextoActual = (pagoMixto && pagosMixtos.length > 0 ? pagosMixtos.map(p => p.medio_pago_nombre).join(" + ") : (medioPagoSel?.nombre || "")).toLowerCase();
@@ -5520,6 +5527,7 @@ function POS({ localId, usuario, paletaActual }) {
               )}
             </div>
           )}
+          {gocSinOferta && <div className="anim-in" role="status" style={{ padding: "9px 12px", borderTop: "2px solid #e10600", background: "#fff4f4", color: "#a00000", fontSize: 12.5, fontWeight: 700, lineHeight: 1.35 }}>💳 Con GoCuotas no van las ofertas (Black Friday, 4x3…): se cobra a precio de lista. Para el descuento, cobrá con otro medio.</div>}
           {promoCalc.avisos.filter(a => a.nxm).map((a, k) => { const gr = a.nx - a.ny; return (
             <div key={"nxm" + k} className="anim-in" role="status" style={{ padding: "9px 12px", borderTop: "2px solid #e10600", background: "#1a0000", color: "#fff", fontSize: 12.5, fontWeight: 700, lineHeight: 1.35 }}>
               🎁 <span style={{ color: "#ff4d4d" }}>{a.promo}</span>: lleva {a.lleva}{a.ya ? " (ya tiene " + a.ya * gr + " gratis)" : ""}. <span style={{ color: "#ffd0d0" }}>Ofrecele {a.falta} más y {gr > 1 ? "los " + gr + " más baratos salen" : "la más barata sale"} gratis</span>
