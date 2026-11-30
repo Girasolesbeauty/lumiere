@@ -37822,7 +37822,18 @@ function TiendaPublica({ slug }) {
               <div className="tw-ped-card-btns">
                 <a className={"tw-btn" + (sinPagar ? " tw-btn-pagar" : " tw-btn-claro")} href={link}>{sinPagar ? (pd.transferencia ? "Ver los datos para transferir" : "Terminar de pagar") : "Ver mi pedido"}</a>
                 {!gc && pd.estado === "entregado" && <button className="tw-btn tw-btn-claro" onClick={() => recomprarPedido(pd.codigo)}>🔁 Volver a comprar</button>}
+                {/* Sin pagar (o con el pago trabado) y sin armar: lo cancela sola. Ya pagado: pide la cancelación */}
+                {!pd.pagado && ["pendiente_pago", "confirmado"].includes(pd.estado) && <button className="tw-btn tw-btn-claro" style={{ color: "#b3261e" }} onClick={() => {
+                  if (!window.confirm("¿Cancelar el pedido N° " + nroPedido(pd) + "? Los productos vuelven a estar disponibles para otras clientas.")) return;
+                  pedir("/cuenta/pedidos/" + pd.codigo + "/cancelar", { method: "POST" }).then(() => { setAvisoCuenta("✓ Listo, cancelamos tu pedido N° " + nroPedido(pd) + "."); cargarCuenta(); }).catch(e => { setAvisoCuenta(e.message); cargarCuenta(); });
+                }}>✕ Cancelar pedido</button>}
+                {pd.pagado && !["cancelado", "entregado"].includes(pd.estado) && (!pd.pide_cancelar_en || pd.pide_cancelar_resuelto) && <button className="tw-btn tw-btn-claro" style={{ color: "#b3261e" }} onClick={() => {
+                  const m = window.prompt("¿Querés cancelar el pedido N° " + nroPedido(pd) + "? Como ya está pagado, te escribimos para devolverte la plata. Si querés, contanos el motivo (opcional):", "");
+                  if (m === null) return;
+                  pedir("/cuenta/pedidos/" + pd.codigo + "/pedir-cancelar", { method: "POST", body: JSON.stringify({ motivo: m }) }).then(r => { setAvisoCuenta("✓ Recibimos tu pedido de cancelación" + (r.codigo ? " (constancia " + r.codigo + ")" : "") + ". Te escribimos pronto para devolverte la plata."); cargarCuenta(); }).catch(e => setAvisoCuenta(e.message));
+                }}>Pedir cancelación</button>}
               </div>
+              {pd.pide_cancelar_en && !pd.pide_cancelar_resuelto && pd.estado !== "cancelado" && <div className="tw-ped-card-estado" style={{ color: "#b3261e", background: "#b3261e12", borderColor: "#b3261e40", marginTop: 8 }}>🙋 Pediste cancelarlo: te escribimos pronto</div>}
             </div>
           );
         })}
@@ -42230,6 +42241,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
   const recientePed = (p, d) => Date.now() - new Date(p.actualizado_en || p.creado_en).getTime() < d * 864e5;
   const grupoPed = (p) => {
     if (p.estado === "cancelado" && p.pagado && !p.revisado_en) return "revisar";
+    if (p.pide_cancelar_en && !p.pide_cancelar_resuelto && p.estado !== "cancelado") return "pidecancelar";
     if (esRechazado(p)) return p.estado !== "cancelado" || recientePed(p, 15) || aRevisar(p) ? "rechazado" : null;
     if (esVencido(p)) return recientePed(p, 15) || aRevisar(p) ? "vencido" : null;
     if (p.estado === "cancelado") return recientePed(p, 15) || aRevisar(p) ? "cancelado" : null;
@@ -42290,12 +42302,13 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
   // Cada grupo: [estado, ícono, título corto, qué hacer, color]
   // ¿Ya lo atendió alguien? (los que tuvieron un problema: pago rechazado, vencido, cancelado o demorado en pagar)
   // Atendido = alguien le escribió, tocó «Ya lo vi» o anotó por qué se cayó
-  const necesitaAtencion = (p) => grupoPed(p) === "revisar" || esRechazado(p) || esVencido(p) || esCancelado(p) || procesoDemorado(p);
+  const necesitaAtencion = (p) => grupoPed(p) === "revisar" || grupoPed(p) === "pidecancelar" || esRechazado(p) || esVencido(p) || esCancelado(p) || procesoDemorado(p);
   const atendidoPed = (p) => !!(p.contactado_en || p.revisado_en || p.venc_motivo) && grupoPed(p) !== "revisar";
   const quienAtendio = (p) => p.contactado_en ? "Le escribió " + (p.contactado_por || "el local") : p.venc_motivo ? "Anotó " + (p.venc_por || "el local") + " por qué" : p.revisado_en ? "Lo vio " + (p.revisado_por || "el local") : "";
   const colorPed = (p) => { const g = grupoPed(p) || (esRechazado(p) ? "rechazado" : esVencido(p) ? "vencido" : p.estado === "cancelado" ? "cancelado" : p.estado === "entregado" ? "entregado" : null); const x = GRUPOS_PED.find(z => z[0] === g); return x ? x[4] : (ESTADOS_TIENDA[p.estado] || ESTADOS_TIENDA.confirmado).c; };
   const GRUPOS_PED = [
     ["revisar", "⚠️", "Se canceló pero pagó", "El pago entró después de cancelarse: devolvé la plata o registrá la venta.", "#b03a2e"],
+    ["pidecancelar", "🙋", "Pidieron cancelar", "La clienta ya pagó y pidió cancelar desde su cuenta: escribile. Si se cancela, cancelá el pedido y devolvele la plata; si no, tocá «No se cancela».", "#c0392b"],
     ["nuevo", "📥", "Para armar", "Ya están pagos o confirmados. Armalos y tocá «Ya está listo».", "#2471a3"],
     ["pago", "💳", "Esperando el pago", "Todavía no pagaron (o están pagando online): no los armes hasta que entre el pago.", "#d4a017"],
     ["listo", "📦", "Listos", "Ya están armados: falta que los retiren o que salgan con el envío.", "#1e9e57"],
@@ -42609,6 +42622,14 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
                             {p.vence_en && (p.estado === "pendiente_pago" || (p.pago === "retiro" && ["confirmado", "preparado"].includes(p.estado))) && <span style={{ color: temaPal.warn }}>⏰ {p.estado === "pendiente_pago" && p.pago !== "retiro" ? "Si no paga" : "Si no lo retira"}, se cancela el {fh(p.vence_en)} <button className="chip-btn" style={{ fontSize: 11, marginLeft: 4 }} onClick={() => extender(p)}>Darle más tiempo</button></span>}
                           </div>
                         )}
+                        {p.pide_cancelar_en && !p.pide_cancelar_resuelto && p.estado !== "cancelado" && (
+                          <div style={{ border: "2px solid #c0392b", background: "#c0392b10", borderRadius: 10, padding: "10px 12px", marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                            <div style={{ flex: "1 1 260px", fontSize: 13 }}><b style={{ color: "#c0392b" }}>🙋 La clienta pidió cancelar este pedido</b> ({new Date(p.pide_cancelar_en).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}){p.pide_cancelar_motivo ? <div style={{ marginTop: 3 }}>Motivo: «{p.pide_cancelar_motivo}»</div> : null}
+                              <div style={{ fontSize: 12, color: temaPal.textMuted, marginTop: 3 }}>Ya está pagado: escribile. Si se cancela, tocá «Cancelar pedido» y devolvele la plata.</div></div>
+                            <button className="btn btn-g btn-sm" onClick={async () => { try { const r = await API.post("/tienda/pedidos/" + p.id + "/cancelacion-resuelta"); setPedidos(l => l.map(x => x.id === p.id ? { ...x, ...r.data } : x)); } catch (e) { alert("No se pudo guardar"); } }}>No se cancela</button>
+                          </div>
+                        )}
+                        {p.pide_cancelar_resuelto && <div style={{ fontSize: 12, color: temaPal.textMuted, marginBottom: 8 }}>🙋 Pidió cancelar · {p.pide_cancelar_resuelto}</div>}
                         <div className="ped-cols">
                           <div style={seccion}>
                             {tit(p.tipo === "giftcard" ? "🎁 Gift card" : "🛍️ Productos")}
