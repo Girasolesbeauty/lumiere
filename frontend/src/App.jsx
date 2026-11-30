@@ -8,6 +8,48 @@ import { BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, X
 
 const LOGO_TICKET = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAXwAAABPAQAAAADABUPQAAADzElEQVR4nO2WsW7jRhCGvx0REgMYMYGkcADD4iO4TGGc+Qh5BAF5gXuA4DwGUqSL3yB+FPouRbq4Sk0dXLikAwGhFJKTYklqSelyKVJ6CmkxO//MP7s7M3RG81XJf5YXgR9fMnhJWLsYoBGAdQTwICNrcwpWwcKsPLUCrs2scmZmcGPWwrWZXpsVwI2VnJZCBbvexWO/aOAedoHGb28Q7sC001RAZUANJTzDJgTkNEi3OpQNFNCGKgUVFCg6zQ4oUXiGFnKwMGcglwagDFS9CKj3OhKB07pbnxb00YpFGWHMipBtyzuyaMPbmf4CQHKBapfR2UlMy9VFz3ZZQONu5a2Akq281gWhZ5fU5E7LvaoWvkdKB5chyZwCSA/IA/A1why+6DcVIPXrDBysqhEgRgpgHuo061lUc0imMYR4qlLwZ1XGENdTQH7gI6nY38xIWkCmSjtiOKaUTrz4qvgTKBKIgscUWTaNoADUkFp2zPlvIAQ7IZ1fx8Zr54CtIgpb57zrFqWWqIUzGoV0zMDB3ZjSposMHK8RqhFgnQBE3c/jobmymyTtoAKDmS/XiaywCUA8SiFnesXAGegYcOLfA/DtuJq9LJRctGM3SAJ077GYNAEyEHIWg/bSo3NwxfiNLM2AKwoZOkbnslj7Szk7ZAQz9Wl2EZY5/vgLzyktoR4nmSFDucDoUTuOSVpKuJtWPv0eVx3cRoJQMRx5Mt2lu/hAJK33bvb16LOqJ5WXA0ILHTGi1r/wir8xiBu4D0v+O8pEElPue40BZmXNcwZEKBrQtAqQmHvTjqigLRBD8bgDuGtCRu2OeyTieRe2Gn9geVU5hGpDCg9OWTuntakiwjbuj8d1VdPCNgHHNgkruOKWVBwM3RGlFoi6VzadD3FHGwY32WPlc097WHjhcyATVuB6N95O4AxiuBy3XQeokIStob/CCBKIGXdexSGcwEmvSbqb1RmsYD4ZHSvmYKbc2IEUMzOz3JmZwk0B3FjNsnSfa74TeTno3p+TV8Ar4BXwfwBicJMJ4Rvr8ycAW+3+G906nj4CT2njlG/ABQ1tTymHfV/6UoAiBQwd9cthIl3AsvtgWvxM/Mc5LHI+XDVvcs5zrg8jAPsmayNVaDQBnPeLmG5W1rdjiwHwMWNNm/RMM4LvjBbeH48wTFFJgKUnWPCU7U0GwEXOEt6N+BUApKC8+UQOPSXScC/8UPm3p+EAokm3HgO2f8EPOrbIIApU+1OCNaDRT8PeAwDvM8iPnVIGECHBGEzxU3MWRjyYPb8PqxczM/tgtlya63TlPz7qiaBHsxEpAAAAAElFTkSuQmCC";
 
+// ===== Ticket con diseño navideño (impresora térmica: todo en negro, sin grises) =====
+// Se activa en Configuración › Ticket. Con "solo en las fiestas" vale del 1/12 al 6/1 de cada año.
+const ticketTemaActivo = (cfg) => {
+  if (!cfg || cfg.tema !== "navidad") return false;
+  if (cfg.tema_auto === false) return true;
+  const d = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" }));
+  const m = d.getMonth() + 1, dia = d.getDate();
+  return m === 12 || (m === 1 && dia <= 6);
+};
+// Guirnalda con esferas y estrellas, abeto y copos: dibujos simples en negro que la térmica imprime nítidos
+const TK_GUIRNALDA = `<svg viewBox="0 0 272 44" width="100%" style="display:block;margin:0 auto 2px" xmlns="http://www.w3.org/2000/svg">
+  <path d="M2 6 Q36 26 68 8 T136 8 T204 8 T270 6" fill="none" stroke="#000" stroke-width="1.6"/>
+  ${[[24,15,"e"],[52,14,"l"],[84,15,"e"],[118,13,"l"],[152,14,"e"],[186,14,"l"],[218,15,"e"],[248,13,"l"]].map(([x, y, t]) => `<g><rect x="${x - 2.5}" y="${y}" width="5" height="4" fill="#000"/><circle cx="${x}" cy="${y + 11}" r="7" ${t === "e" ? 'fill="#000"' : 'fill="#fff" stroke="#000" stroke-width="1.6"'}/>${t === "e" ? `<path d="M${x - 4} ${y + 8} q4 -3 8 0" stroke="#fff" stroke-width="1.2" fill="none"/>` : `<path d="M${x - 7} ${y + 11} h14 M${x} ${y + 4} v14" stroke="#000" stroke-width="1"/>`}</g>`).join("")}
+  <path d="M4 1 l1.6 3.4 3.7.4 -2.8 2.5 .8 3.7 -3.3-1.9 -3.3 1.9 .8-3.7 -2.8-2.5 3.7-.4z" transform="translate(-1 0)" fill="#000"/>
+  <path d="M268 1 l1.6 3.4 3.7.4 -2.8 2.5 .8 3.7 -3.3-1.9 -3.3 1.9 .8-3.7 -2.8-2.5 3.7-.4z" transform="translate(-1 0)" fill="#000"/>
+</svg>`;
+const tkCopo = (x, y, r) => { const k = r * .38, e = r * .62; return `<g stroke="#000" stroke-width="1.3" stroke-linecap="round" fill="none" transform="translate(${x} ${y})">${[0, 60, 120, 180, 240, 300].map(a => `<g transform="rotate(${a})"><line x1="0" y1="0" x2="0" y2="${-r}"/><path d="M${-k} ${-e - k} L0 ${-e} L${k} ${-e - k}"/></g>`).join("")}</g>`; };
+const TK_ARBOL = `<svg viewBox="0 0 272 86" width="100%" style="display:block;margin:4px auto 0" xmlns="http://www.w3.org/2000/svg">
+  ${tkCopo(40, 30, 9)}${tkCopo(232, 30, 9)}${tkCopo(78, 62, 6)}${tkCopo(194, 62, 6)}${tkCopo(18, 70, 5)}${tkCopo(254, 70, 5)}
+  <path d="M136 6 l2 4.4 4.8.5 -3.6 3.2 1 4.8 -4.2-2.4 -4.2 2.4 1-4.8 -3.6-3.2 4.8-.5z" fill="#000"/>
+  <path d="M136 18 L114 44 H124 L106 62 H118 L98 78 H174 L154 62 H166 L148 44 H158 Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M120 40 Q136 48 152 38 M112 58 Q136 68 160 56" fill="none" stroke="#000" stroke-width="1.2" stroke-dasharray="2 2"/>
+  ${[[128, 34], [146, 50], [122, 52], [138, 70], [114, 72], [158, 72]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="#000"/>`).join("")}
+  <rect x="130" y="78" width="12" height="7" fill="#000"/>
+</svg>`;
+// Devuelve lo que se agrega al ticket: CSS, encabezado (debajo del logo) y pie. Vacío si el tema no está activo.
+function ticketNavidad(cfg) {
+  if (!ticketTemaActivo(cfg)) return { css: "", arriba: "", pie: "" };
+  const anio = new Date().getMonth() === 0 ? new Date().getFullYear() : new Date().getFullYear() + 1;
+  const msj = String((cfg && cfg.mensaje_tema) || "").trim() || "¡Gracias por elegirnos esta Navidad! Que tengas unas fiestas hermosas y un feliz " + anio + ".";
+  const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return {
+    css: `.nav-tit{text-align:center;font-family:Georgia,'Times New Roman',serif;font-weight:bold;font-size:17px;letter-spacing:2px;margin:2px 0 0}
+      .nav-sub{text-align:center;font-size:10px;letter-spacing:3px;margin-bottom:2px}
+      .nav-sep{text-align:center;font-size:11px;letter-spacing:4px;margin:4px 0}
+      .nav-pie{border:1.5px solid #000;border-radius:8px;padding:6px 6px 4px;margin-top:6px}
+      .nav-msj{text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:12.5px;line-height:1.35;margin-top:2px}`,
+    arriba: `${TK_GUIRNALDA}<div class="nav-tit">✦ FELICES FIESTAS ✦</div><div class="nav-sub">NAVIDAD ${anio - 1}</div>`,
+    pie: `<div class="nav-pie">${TK_ARBOL}<div class="nav-msj">${esc(msj)}</div></div><div class="nav-sep">❄ ✦ ❄ ✦ ❄</div>`,
+  };
+}
+
 // Formato de moneda argentino: $10.000,00 (punto de miles, coma decimal, 2 decimales)
 // Monedas de Latinoamerica (y dolar/euro). "billetes" son los que se sugieren para el vuelto.
 const MONEDAS = {
@@ -4324,6 +4366,7 @@ function POS({ localId, usuario, paletaActual }) {
     const localNombre = nombreLocal(localId);
     const fecha = new Date().toLocaleString("es-AR");
     const cfg = configTicket || {};
+    const nav = ticketNavidad(cfg);
     const lineas = datos.items.map(i =>
       `<tr><td style="text-align:left">${i.cantidad}x ${i.nombre}</td><td style="text-align:right">$${(i.precio_unitario * i.cantidad).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>`
     ).join("");
@@ -4338,9 +4381,10 @@ function POS({ localId, usuario, paletaActual }) {
         hr { border: none; border-top: 1px dashed #000; margin: 6px 0; }
         .tot { font-size: 15px; font-weight: bold; }
         img.logo { width: 60mm; display: block; margin: 0 auto 4px; }
+        ${nav.css}
       </style></head><body>
         ${datos.prueba ? `<div class="c b" style="font-size:16px;border:2px solid #000;padding:4px;margin-bottom:6px">*** PRUEBA - NO VÁLIDO ***<br><span style="font-size:10px">venta de práctica, no registrada</span></div>` : ""}
-        <img class="logo" src="${cfg.logo_ticket_url || LOGO_TICKET}" />
+        ${nav.arriba ? nav.arriba.replace('<div class="nav-tit">', '<img class="logo" src="' + (cfg.logo_ticket_url || LOGO_TICKET) + '" /><div class="nav-tit">') : `<img class="logo" src="${cfg.logo_ticket_url || LOGO_TICKET}" />`}
         <div class="c">${localNombre}</div>
         ${cfg.mostrar_fecha !== false ? `<div class="c" style="font-size:10px">${fecha}</div>` : ""}
         ${(cfg.mostrar_numero !== false && datos.numero) ? `<div class="c" style="font-size:10px">Comprobante ${datos.numero}</div>` : ""}
@@ -4354,6 +4398,7 @@ function POS({ localId, usuario, paletaActual }) {
         <hr>
         <div class="c">${cfg.mensaje_pie || "Gracias por tu compra!"}</div>
         ${cfg.texto_extra ? `<div class="c" style="font-size:10px">${cfg.texto_extra}</div>` : ""}
+        ${nav.pie}
         <br><br>
       </body></html>`;
     const w = window.open("", "_blank", "width=380,height=600");
@@ -21043,6 +21088,7 @@ function Comprobantes({ localId, usuario, paletaActual }) {
   const plata = (n) => "$" + (parseFloat(n) || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const htmlTicket = (v, reimpresion = true) => {
     const cfg = configTicket || {};
+    const nav = ticketNavidad(cfg);
     const lineas = (v.items || []).map(i =>
       `<tr><td style="text-align:left">${escHtml(i.cantidad)}x ${escHtml(i.nombre)}</td><td style="text-align:right">${plata(parseFloat(i.precio_unitario) * parseFloat(i.cantidad))}</td></tr>`
     ).join("");
@@ -21057,8 +21103,9 @@ function Comprobantes({ localId, usuario, paletaActual }) {
         hr { border: none; border-top: 1px dashed #000; margin: 6px 0; }
         .tot { font-size: 15px; font-weight: bold; }
         img.logo { width: 60mm; display: block; margin: 0 auto 4px; }
+        ${nav.css}
       </style></head><body>
-        <img class="logo" src="${escHtml(cfg.logo_ticket_url || LOGO_TICKET)}" />
+        ${nav.arriba ? nav.arriba.replace('<div class="nav-tit">', '<img class="logo" src="' + escHtml(cfg.logo_ticket_url || LOGO_TICKET) + '" /><div class="nav-tit">') : `<img class="logo" src="${escHtml(cfg.logo_ticket_url || LOGO_TICKET)}" />`}
         <div class="c">${escHtml(nombreLocal(v.local_id))}</div>
         ${reimpresion || v.anulada ? `<div class="c" style="font-size:9px; color:#555">${reimpresion ? "REIMPRESIÓN" : ""}${reimpresion && v.anulada ? " · " : ""}${v.anulada ? "ANULADA" : ""}</div>` : ""}
         ${cfg.mostrar_fecha !== false ? `<div class="c" style="font-size:10px">${fmtDia(v.fecha)} ${escHtml(v.hora || "")}</div>` : ""}
@@ -21070,6 +21117,7 @@ function Comprobantes({ localId, usuario, paletaActual }) {
         <hr>
         <div class="c">${escHtml(cfg.mensaje_pie || "Gracias por tu compra!")}</div>
         ${cfg.texto_extra ? `<div class="c" style="font-size:10px">${escHtml(cfg.texto_extra)}</div>` : ""}
+        ${nav.pie}
         <br><br>
       </body></html>`;
   };
@@ -27067,6 +27115,19 @@ function ConfigInsumos({ localId, paletaActual }) {
 }
 
 
+// Ticket de ejemplo para la vista previa del diseño (con el diseño navideño aunque hoy no sea su fecha)
+function htmlTicketMuestra(cfg) {
+  const nav = ticketNavidad({ ...cfg, tema_auto: false });
+  const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const it = [["2x", "Mask Centella", "18.798"], ["1x", "Sérum Vitamina C", "29.415"], ["1x", "Protector Solar FPS 50", "20.015"]];
+  const logo = '<img class="logo" src="' + (cfg.logo_ticket_url || LOGO_TICKET) + '" />';
+  return '<html><head><meta charset="utf-8"><style>body{width:72mm;margin:0 auto;font-family:monospace;font-size:12px;color:#000;padding:6px}.c{text-align:center}table{width:100%;border-collapse:collapse}td{padding:1px 0;font-size:12px}hr{border:none;border-top:1px dashed #000;margin:6px 0}.tot{font-size:15px;font-weight:bold}img.logo{width:60mm;display:block;margin:0 auto 4px}' + nav.css + '</style></head><body>'
+    + (nav.arriba ? nav.arriba.replace('<div class="nav-tit">', logo + '<div class="nav-tit">') : logo)
+    + '<div class="c">' + esc(nombreLocal(1)) + '</div><div class="c" style="font-size:10px">' + new Date().toLocaleString("es-AR") + '</div><div class="c" style="font-size:10px">Comprobante 0001-00001234</div><hr>'
+    + '<table>' + it.map(([q, n, v]) => '<tr><td>' + q + ' ' + n + '</td><td style="text-align:right">$' + v + ',00</td></tr>').join("") + '</table><hr>'
+    + '<table><tr><td class="tot">TOTAL</td><td class="tot" style="text-align:right">$68.228,00</td></tr></table><hr>'
+    + '<div class="c">' + esc(cfg.mensaje_pie || "Gracias por tu compra!") + '</div>' + (cfg.texto_extra ? '<div class="c" style="font-size:10px">' + esc(cfg.texto_extra) + '</div>' : "") + nav.pie + '</body></html>';
+}
 function ConfigTicket({ paletaActual }) {
   const p = paletaActual || PALETA_CLARA;
   const [cfg, setCfg] = useState({ mostrar_cliente: true, mostrar_numero: true, mostrar_fecha: true, mensaje_pie: "Gracias por tu compra!", texto_extra: "" });
@@ -27115,6 +27176,28 @@ function ConfigTicket({ paletaActual }) {
             <div className="fg"><div className="fl">URL de la imagen (subida a algun hosting de imagenes)</div><input className="inp" value={cfg.logo_ticket_url || ""} onChange={e => setCfg(p => ({ ...p, logo_ticket_url: e.target.value }))} placeholder="https://..." /></div>
             {cfg.logo_ticket_url && <img src={cfg.logo_ticket_url} alt="Logo del ticket" style={{ maxWidth: 160, marginTop: 6, display: "block" }} />}
             <div style={{ fontSize: 10, color: p.textMuted, marginTop: 6 }}>Si lo dejas vacio, se usa el logo por defecto del sistema.</div>
+          </div>
+          <div className="card" style={{ gridColumn: "1 / -1" }}>
+            <div className="ct">🎄 Diseño navideño</div>
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
+              <div style={{ flex: "1 1 280px" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", cursor: "pointer", fontSize: 13.5, fontWeight: 700 }}>
+                  <input type="checkbox" checked={cfg.tema === "navidad"} onChange={e => setCfg(x => ({ ...x, tema: e.target.checked ? "navidad" : null }))} /> Usar el diseño navideño en el ticket
+                </label>
+                {cfg.tema === "navidad" && <>
+                  <label style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", cursor: "pointer", fontSize: 13 }}>
+                    <input type="checkbox" checked={cfg.tema_auto !== false} onChange={e => setCfg(x => ({ ...x, tema_auto: e.target.checked }))} /> Solo en las fiestas (del 1/12 al 6/1, se activa solo cada año)
+                  </label>
+                  <div className="fg" style={{ marginTop: 8 }}><div className="fl">Mensaje navideño (opcional)</div>
+                    <textarea className="inp" rows={3} maxLength={200} value={cfg.mensaje_tema || ""} onChange={e => setCfg(x => ({ ...x, mensaje_tema: e.target.value }))} placeholder="¡Gracias por elegirnos esta Navidad! Que tengas unas fiestas hermosas y un feliz año nuevo." /></div>
+                  <div style={{ fontSize: 11.5, color: p.textMuted, lineHeight: 1.5 }}>Guirnalda con esferas arriba, "Felices fiestas", y al pie un arbolito con copos y tu mensaje. Está pensado en negro puro, para que la impresora térmica lo imprima nítido (evitá emojis en el mensaje: la térmica no los imprime bien). Tocá <b>Guardar</b> arriba para aplicarlo.</div>
+                </>}
+              </div>
+              {cfg.tema === "navidad" && <div style={{ flex: "0 0 auto" }}>
+                <div style={{ fontSize: 11, color: p.textMuted, marginBottom: 4 }}>Vista previa</div>
+                <iframe title="Vista previa del ticket" style={{ width: 300, height: 640, border: "1px solid " + p.border, borderRadius: 8, background: "#fff" }} srcDoc={htmlTicketMuestra(cfg)} />
+              </div>}
+            </div>
           </div>
           <div className="card">
             <div className="ct">Textos del pie</div>
