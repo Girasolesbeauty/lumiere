@@ -10,8 +10,9 @@ import { BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, X
 
 const LOGO_TICKET = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAXwAAABPAQAAAADABUPQAAADzElEQVR4nO2WsW7jRhCGvx0REgMYMYGkcADD4iO4TGGc+Qh5BAF5gXuA4DwGUqSL3yB+FPouRbq4Sk0dXLikAwGhFJKTYklqSelyKVJ6CmkxO//MP7s7M3RG81XJf5YXgR9fMnhJWLsYoBGAdQTwICNrcwpWwcKsPLUCrs2scmZmcGPWwrWZXpsVwI2VnJZCBbvexWO/aOAedoHGb28Q7sC001RAZUANJTzDJgTkNEi3OpQNFNCGKgUVFCg6zQ4oUXiGFnKwMGcglwagDFS9CKj3OhKB07pbnxb00YpFGWHMipBtyzuyaMPbmf4CQHKBapfR2UlMy9VFz3ZZQONu5a2Akq281gWhZ5fU5E7LvaoWvkdKB5chyZwCSA/IA/A1why+6DcVIPXrDBysqhEgRgpgHuo061lUc0imMYR4qlLwZ1XGENdTQH7gI6nY38xIWkCmSjtiOKaUTrz4qvgTKBKIgscUWTaNoADUkFp2zPlvIAQ7IZ1fx8Zr54CtIgpb57zrFqWWqIUzGoV0zMDB3ZjSposMHK8RqhFgnQBE3c/jobmymyTtoAKDmS/XiaywCUA8SiFnesXAGegYcOLfA/DtuJq9LJRctGM3SAJ077GYNAEyEHIWg/bSo3NwxfiNLM2AKwoZOkbnslj7Szk7ZAQz9Wl2EZY5/vgLzyktoR4nmSFDucDoUTuOSVpKuJtWPv0eVx3cRoJQMRx5Mt2lu/hAJK33bvb16LOqJ5WXA0ILHTGi1r/wir8xiBu4D0v+O8pEElPue40BZmXNcwZEKBrQtAqQmHvTjqigLRBD8bgDuGtCRu2OeyTieRe2Gn9geVU5hGpDCg9OWTuntakiwjbuj8d1VdPCNgHHNgkruOKWVBwM3RGlFoi6VzadD3FHGwY32WPlc097WHjhcyATVuB6N95O4AxiuBy3XQeokIStob/CCBKIGXdexSGcwEmvSbqb1RmsYD4ZHSvmYKbc2IEUMzOz3JmZwk0B3FjNsnSfa74TeTno3p+TV8Ar4BXwfwBicJMJ4Rvr8ycAW+3+G906nj4CT2njlG/ABQ1tTymHfV/6UoAiBQwd9cthIl3AsvtgWvxM/Mc5LHI+XDVvcs5zrg8jAPsmayNVaDQBnPeLmG5W1rdjiwHwMWNNm/RMM4LvjBbeH48wTFFJgKUnWPCU7U0GwEXOEt6N+BUApKC8+UQOPSXScC/8UPm3p+EAokm3HgO2f8EPOrbIIApU+1OCNaDRT8PeAwDvM8iPnVIGECHBGEzxU3MWRjyYPb8PqxczM/tgtlya63TlPz7qiaBHsxEpAAAAAElFTkSuQmCC";
 
-// ===== Ticket con diseño navideño (impresora térmica: todo en negro, sin grises) =====
-// Se activa en Configuración › Ticket. Con "solo en las fiestas" vale del 1/12 al 6/1 de cada año.
+// ===== Ticket con detalle navideño (impresora térmica: todo en negro, sin grises) =====
+// El ticket de siempre con un gorrito de Papá Noel sobre el logo y unas estrellitas. Se activa en Configuración › Ticket;
+// con "solo en las fiestas" vale del 1/12 al 6/1 de cada año.
 const ticketTemaActivo = (cfg) => {
   if (!cfg || cfg.tema !== "navidad") return false;
   if (cfg.tema_auto === false) return true;
@@ -19,37 +20,28 @@ const ticketTemaActivo = (cfg) => {
   const m = d.getMonth() + 1, dia = d.getDate();
   return m === 12 || (m === 1 && dia <= 6);
 };
-// Guarda tejida tipo "sweater navideño" en píxeles (copos y arbolitos): bloques negros que la térmica imprime nítidos
-const TK_COPO = ["X..X..X", ".X.X.X.", "..XXX..", "XXX.XXX", "..XXX..", ".X.X.X.", "X..X..X"];
-const TK_PINO = ["...X...", "..XXX..", ".XXXXX.", "..XXX..", ".XXXXX.", "XXXXXXX", "...X..."];
-function tkSweater(invertida) {
-  const px = 4, cols = 68, filas = [];
-  const linea = Array(cols).fill("X").join(""), puntos = Array.from({ length: cols }, (_, i) => i % 2 ? "." : "X").join(""), vacia = Array(cols).fill(".").join("");
-  const motivos = Array.from({ length: 7 }, (_, r) => { let s = ""; for (let m = 0; s.length < cols; m++) s += "." + (m % 2 ? TK_PINO : TK_COPO)[r] + ".."; return s.slice(0, cols); });
-  // centra los motivos (7 de ancho cada 10)
-  const arriba = [linea, puntos, vacia], abajo = [vacia, puntos, linea];
-  (invertida ? [...abajo.slice().reverse(), ...motivos, ...arriba.slice().reverse()] : [...arriba, ...motivos, ...abajo]).forEach(f => filas.push(f));
-  const rects = filas.map((f, y) => [...f].map((c, x) => c === "X" ? `<rect x="${x * px}" y="${y * px}" width="${px}" height="${px}"/>` : "").join("")).join("");
-  return `<svg viewBox="0 0 ${cols * px} ${filas.length * px}" width="100%" shape-rendering="crispEdges" style="display:block;margin:0 auto" xmlns="http://www.w3.org/2000/svg"><g fill="#000">${rects}</g></svg>`;
-}
-const TK_SWEATER = tkSweater(false);
-// Título en banda negra con letras blancas (en SVG, así se imprime aunque la impresora no imprima fondos)
-const tkBanda = (txt, sub) => `<svg viewBox="0 0 272 ${sub ? 46 : 32}" width="100%" style="display:block;margin:6px auto 4px" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="272" height="${sub ? 46 : 32}" rx="4" fill="#000"/>
-  <text x="136" y="22" text-anchor="middle" fill="#fff" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="19" letter-spacing="3">${txt}</text>
-  ${sub ? `<text x="136" y="38" text-anchor="middle" fill="#fff" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="9.5" letter-spacing="3.5">${sub}</text>` : ""}
+// Gorrito: cuerpo negro, borde de "piel" blanco con contorno y pompón
+const TK_GORRO = `<svg class="nav-gorro" viewBox="0 0 60 52" xmlns="http://www.w3.org/2000/svg">
+  <path d="M8 38 C10 22 20 8 36 6 C46 5 52 10 54 18 C50 14 45 13 42 16 C38 20 40 30 42 38 Z" fill="#000"/>
+  <circle cx="54" cy="21" r="6" fill="#fff" stroke="#000" stroke-width="2.2"/>
+  <rect x="3" y="35" width="44" height="12" rx="6" fill="#fff" stroke="#000" stroke-width="2.2"/>
+  <path d="M10 41 h2 M18 40 h2 M26 42 h2 M34 40 h2 M40 42 h2" stroke="#000" stroke-width="1.4" stroke-linecap="round"/>
 </svg>`;
-// Devuelve lo que se agrega al ticket: CSS, encabezado (con el logo más chico) y pie. Vacío si el tema no está activo.
+// Estrellita de 4 puntas (brillo)
+const tkEstrella = (cls) => `<svg class="${cls}" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 0 C11 7 13 9 20 10 C13 11 11 13 10 20 C9 13 7 11 0 10 C7 9 9 7 10 0 Z" fill="#000"/></svg>`;
+// Devuelve lo que se agrega al ticket: CSS, encabezado (el logo con el gorrito; el logo entra donde está .nav-tit) y pie.
 function ticketNavidad(cfg) {
   if (!ticketTemaActivo(cfg)) return { css: "", arriba: "", pie: "" };
-  const hoy = new Date(), anio = hoy.getMonth() === 0 ? hoy.getFullYear() : hoy.getFullYear() + 1;
-  const msj = String((cfg && cfg.mensaje_tema) || "").trim() || "¡Gracias por elegirnos esta Navidad! Que tengas unas fiestas hermosas y un feliz " + anio + ".";
+  const msj = String((cfg && cfg.mensaje_tema) || "").trim() || "¡Felices fiestas!";
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return {
-    css: `img.logo{width:36mm!important;margin:6px auto 2px!important}
-      .nav-msj{text-align:center;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:12px;line-height:1.35;margin:8px 2px 8px;text-transform:none}`,
-    arriba: `${TK_SWEATER}<div class="nav-tit"></div>${tkBanda("FELICES FIESTAS", "NAVIDAD " + (anio - 1) + " · AÑO NUEVO " + anio)}`,
-    pie: `<div class="nav-msj">${esc(msj)}</div>${tkSweater(true)}`,
+    css: `.nav-logo{position:relative;width:60mm;margin:36px auto 0}
+      .nav-gorro{position:absolute;left:-4mm;top:-8.5mm;width:12.5mm;transform:rotate(-16deg)}
+      .nav-e1{position:absolute;right:-2mm;top:-4mm;width:4mm}.nav-e2{position:absolute;right:4mm;top:-6.5mm;width:2.5mm}.nav-e3{position:absolute;right:-4mm;top:2mm;width:2.2mm}
+      .nav-pie{text-align:center;margin-top:6px;font-weight:bold;font-size:12px}
+      .nav-pie svg{width:3mm;vertical-align:middle;margin:0 4px}`,
+    arriba: `<div class="nav-logo"><div class="nav-tit"></div>${TK_GORRO}${tkEstrella("nav-e1")}${tkEstrella("nav-e2")}${tkEstrella("nav-e3")}</div>`,
+    pie: `<div class="nav-pie">${tkEstrella("")}${esc(msj)}${tkEstrella("")}</div>`,
   };
 }
 
@@ -27192,8 +27184,8 @@ function ConfigTicket({ paletaActual }) {
                     <input type="checkbox" checked={cfg.tema_auto !== false} onChange={e => setCfg(x => ({ ...x, tema_auto: e.target.checked }))} /> Solo en las fiestas (del 1/12 al 6/1, se activa solo cada año)
                   </label>
                   <div className="fg" style={{ marginTop: 8 }}><div className="fl">Mensaje navideño (opcional)</div>
-                    <textarea className="inp" rows={3} maxLength={200} value={cfg.mensaje_tema || ""} onChange={e => setCfg(x => ({ ...x, mensaje_tema: e.target.value }))} placeholder="¡Gracias por elegirnos esta Navidad! Que tengas unas fiestas hermosas y un feliz año nuevo." /></div>
-                  <div style={{ fontSize: 11.5, color: p.textMuted, lineHeight: 1.5 }}>Guirnalda con esferas arriba, "Felices fiestas", y al pie un arbolito con copos y tu mensaje. Está pensado en negro puro, para que la impresora térmica lo imprima nítido (evitá emojis en el mensaje: la térmica no los imprime bien). Tocá <b>Guardar</b> arriba para aplicarlo.</div>
+                    <textarea className="inp" rows={3} maxLength={200} value={cfg.mensaje_tema || ""} onChange={e => setCfg(x => ({ ...x, mensaje_tema: e.target.value }))} placeholder="¡Felices fiestas!" /></div>
+                  <div style={{ fontSize: 11.5, color: p.textMuted, lineHeight: 1.5 }}>El ticket de siempre con un gorrito de Papá Noel sobre el logo, unas estrellitas y tu mensaje al pie. Está pensado en negro puro, para que la impresora térmica lo imprima nítido (evitá emojis en el mensaje: la térmica no los imprime bien). Tocá <b>Guardar</b> arriba para aplicarlo.</div>
                 </>}
               </div>
               {cfg.tema === "navidad" && <div style={{ flex: "0 0 auto" }}>
