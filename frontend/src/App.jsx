@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { getProductos, createVenta, getClientes, getFlujo, getPuntoEquilibrio, agregarEgreso, getResumenFinanzas, getVentas, getAlertasStock, getCupones, createCupon, updateCupon, getRanking, getReglas, createRegla as createReglaWA, updateRegla as updateReglaWA, login, register } from "./api";
 import API from "./api";
 import { ADV_ILUS } from "./advIlus";
+import { sAbrirVentana, sRegalo, sSelloDia, sEstrella, sCascabeles, sNevada, sHover, sClic, sPop, sBurbuja, sPapel, sCinta, sSuave, sBrillo, sNota } from "./advSonidos";
 import JsBarcode from "jsbarcode";
 import { BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart, ReferenceLine } from "recharts";
 
@@ -34245,7 +34246,7 @@ function TwCyberBarra({ cy }) {
 // con moño y una entrada con alfombra roja). Una ventana por día: 5 pisos de 5 ventanas, de arriba hacia abajo.
 // Lienzo de 360 de ancho: la fachada ocupa de 0 a 560 y en el video el árbol de Rockefeller va adelante (hasta 700)
 const ADV_LUCES = ["#ff3b4e", "#ffd23f", "#33d17a", "#3fa9ff", "#ff7ad9", "#ff9f1c"];
-const ADV_VW = 38, ADV_VH = 54, ADV_VX0 = 36, ADV_VDX = 50, ADV_VY0 = 128, ADV_VDY = 88, ADV_COLS = 6, ADV_PISOS = 4;
+const ADV_VW = 34, ADV_VH = 44, ADV_VX0 = 88, ADV_VDX = 50, ADV_VY0 = 122, ADV_VDY = 58, ADV_COLS = 4, ADV_PISOS = 6;
 // Espacio arriba del edificio para el penthouse del día 25 (todo el edificio baja esto)
 const ADV_TOP = 84, ADV_PW = 50, ADV_PH = 58, ADV_PY = 26;
 // Alto de la escena en la tienda (termina en la vereda; el árbol solo va en la bienvenida y en el video)
@@ -34284,7 +34285,7 @@ const advDestello = (cx, cy, r) => { let d = ""; for (let i = 0; i < 16; i++) { 
 const ADV_FACHADA_SVG = (() => {
   const L = ADV_LUCES, r1 = (n) => Math.round(n * 10) / 10;
   let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 ' + ADV_ALTO + '" preserveAspectRatio="xMidYMid meet"><defs>' +
-    '<linearGradient id="afPiedra" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a99272"/><stop offset=".5" stop-color="#cdb791"/><stop offset="1" stop-color="#ead5ad"/></linearGradient>' +
+    '<linearGradient id="afPiedra" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9d3c4"/><stop offset=".5" stop-color="#f1ede2"/><stop offset="1" stop-color="#fffdf6"/></linearGradient>' +
     '<linearGradient id="afTecho" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6b5c"/><stop offset="1" stop-color="#5d9c86"/></linearGradient>' +
     '<linearGradient id="afVid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3d1"/><stop offset=".6" stop-color="#ffc766"/><stop offset="1" stop-color="#ff9a3c"/></linearGradient>' +
     '<linearGradient id="afPuerta" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe7a8"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>' +
@@ -34314,41 +34315,54 @@ const ADV_FACHADA_SVG = (() => {
     [[.3, -.1], [.45, .2], [.6, -.25], [.7, .25], [.82, -.05], [.88, .35], [.9, -.38]].map(([f, o], i) => foco(cx + o * w * f, base - h + h * f, i + 2, 1.3)).join("") +
     '<path class="a2" d="' + advDestello(cx, base - h - 1, 4) + '" fill="#ffe08a"/>';
 
-  // Edificios del fondo: uno alto tipo Empire State, con la punta de colores
-  s += '<g opacity=".95"><path d="M54 70 V22 H60 V8 H64 V-4 H66 V8 H70 V22 H76 V70Z" fill="#241d47"/><rect x="62" y="10" width="6" height="3" fill="#ff3b4e" class="a1"/><rect x="62" y="15" width="6" height="3" fill="#33d17a" class="a2"/><circle cx="65" cy="-4" r="4" fill="url(#afL0)" class="a3"/></g>';
-  s += '<path d="M268 70 V30 H300 V70Z" fill="#1d1840"/><path d="M276 30 V18 H292 V30Z" fill="#1d1840"/>' + [0, 1, 2].map(i => '<rect x="' + (272 + i * 9) + '" y="38" width="3" height="4" fill="#ffd98a" opacity=".6"/>').join("");
-  // Techo mansarda con buhardillas, banderas y una gran estrella de luz arriba
-  s += '<path d="M24 96 L40 58 H320 L336 96Z" fill="url(#afTecho)"/>';
-  [92, 268].forEach(x => { s += '<path d="M' + (x - 13) + ' 96 V74 L' + x + ' 62 L' + (x + 13) + ' 74 V96Z" fill="#cdb791"/><rect x="' + (x - 7) + '" y="74" width="14" height="18" rx="7" fill="url(#afVid)"/><path d="M' + (x - 7) + ' 83 H' + (x + 7) + ' M' + x + ' 74 V92" stroke="#8a6a3a" stroke-width=".8"/>'; });
-  [[44, 1], [316, -1]].forEach(([x, k]) => { s += '<line x1="' + x + '" y1="60" x2="' + x + '" y2="22" stroke="#d8c08a" stroke-width="1.2"/><path class="afBand" d="M' + x + ' 23 q' + (k * 9) + ' -3 ' + (k * 18) + ' 1 v11 q' + (-k * 9) + ' -4 ' + (-k * 18) + ' -1Z" fill="#d61e33"/>'; });
-  s += tira(40, 58, 320, 58, 6) + tira(40, 58, 24, 96, 6) + tira(320, 58, 336, 96, 6);
-
+  // ── Hotel Plaza: piedra blanca, techo de cobre verde con buhardillas, dos pabellones con frontón triangular a los costados
+  // y torrecitas en las esquinas. Al centro, las ventanas del calendario; en los pabellones, habitaciones prendidas con luces.
+  s += '<path d="M92 98 L106 58 H254 L268 98Z" fill="url(#afTecho)"/>';
+  for (let i = 0; i < 4; i++) { const x = 118 + i * 42; s += '<path d="M' + (x - 9) + ' 96 V76 L' + x + ' 66 L' + (x + 9) + ' 76 V96Z" fill="#f1ede2" stroke="#cfc8b6" stroke-width=".8"/><rect x="' + (x - 5) + '" y="76" width="10" height="16" rx="5" fill="url(#afVid)"/><path d="M' + x + ' 76 V92" stroke="#b9ad90" stroke-width=".7"/>'; }
+  s += tira(106, 58, 254, 58, 6) + tira(92, 98, 106, 58, 6) + tira(268, 98, 254, 58, 6);
+  [[14, 92], [268, 346]].forEach(([x1, x2], i) => {
+    const cx = (x1 + x2) / 2;
+    s += '<path d="M' + (x1 - 4) + ' 99 L' + cx + ' 22 L' + (x2 + 4) + ' 99Z" fill="#2f6b5c"/><path d="M' + (x1 + 5) + ' 97 L' + cx + ' 36 L' + (x2 - 5) + ' 97Z" fill="#f4f0e6"/>' +
+      '<path d="M' + (x1 + 16) + ' 97 L' + cx + ' 52 L' + (x2 - 16) + ' 97Z" fill="none" stroke="#d6cfbd" stroke-width="1"/>' +
+      '<circle cx="' + cx + '" cy="68" r="9" fill="url(#afVid)" stroke="#cfc8b6" stroke-width="2"/><path d="M' + (cx - 9) + ' 68 H' + (cx + 9) + ' M' + cx + ' 59 V77" stroke="#b9ad90" stroke-width=".8"/>' +
+      tira(x1 - 4, 99, cx, 22, 6) + tira(cx, 22, x2 + 4, 99, 6) +
+      '<line x1="' + cx + '" y1="24" x2="' + cx + '" y2="6" stroke="#d8c08a" stroke-width="1.2"/><path class="afBand" d="M' + cx + ' 7 q' + (i ? -9 : 9) + ' -3 ' + (i ? -18 : 18) + ' 1 v11 q' + (i ? 9 : -9) + ' -4 ' + (i ? 18 : -18) + ' -1Z" fill="' + (i ? "#1f3a6b" : "#c4122f") + '"/>' +
+      foco(cx, 22, i * 2 + 1, 2);
+  });
+  [14, 346].forEach((x, i) => { s += '<rect x="' + (x - 9) + '" y="74" width="18" height="40" fill="#f1ede2"/><rect x="' + (x - 9) + '" y="74" width="4" height="40" fill="#d9d3c4" opacity=".7"/><path d="M' + (x - 12) + ' 76 L' + x + ' 42 L' + (x + 12) + ' 76Z" fill="url(#afTecho)"/>' + foco(x, 42, i * 3 + 4, 1.8) + tira(x - 12, 76, x, 42, 5, 2) + tira(x, 42, x + 12, 76, 5, 2); });
   // Cornisa con lucecitas de colores y carámbanos de luz
-  s += '<rect x="14" y="94" width="332" height="11" fill="#c2a97f"/><rect x="14" y="94" width="332" height="2.5" fill="#e6d2a7"/>' + tira(16, 100, 344, 100, 5, 2.6);
+  s += '<rect x="10" y="94" width="340" height="11" fill="#e2dccb"/><rect x="10" y="94" width="340" height="2.5" fill="#fffdf6"/>' + tira(12, 100, 348, 100, 5, 2.6);
   for (let x = 20; x < 342; x += 6) s += '<line class="a' + (1 + (x % 3)) + '" x1="' + x + '" y1="106" x2="' + x + '" y2="' + (108 + (x * 7) % 6) + '" stroke="#cfeaff" stroke-width="1.1" stroke-linecap="round" opacity=".85"/>';
-  // Cuerpo de piedra, esquinas y pisos
-  s += '<rect x="20" y="105" width="320" height="455" fill="url(#afPiedra)"/>';
-  for (let y = 110; y < 486; y += 14) s += '<rect x="20" y="' + y + '" width="' + (y % 28 === 26 ? 12 : 8) + '" height="10" fill="#b39c78" opacity=".55"/><rect x="' + (340 - (y % 28 === 26 ? 12 : 8)) + '" y="' + y + '" width="' + (y % 28 === 26 ? 12 : 8) + '" height="10" fill="#b39c78" opacity=".55"/>';
-  s += tira(23, 108, 23, 486, 6, 2.2) + tira(337, 108, 337, 486, 6, 2.2);
+  // Cuerpo de piedra blanca: el centro un poco más claro, con hiladas de piedra y esquinas con luces
+  s += '<rect x="14" y="105" width="332" height="455" fill="url(#afPiedra)"/><rect x="92" y="105" width="176" height="455" fill="#fffdf6" opacity=".4"/><rect x="90" y="105" width="3" height="455" fill="#cfc8b6"/><rect x="267" y="105" width="3" height="455" fill="#cfc8b6"/>';
+  for (let y = 112; y < 480; y += 14) s += '<rect x="14" y="' + y + '" width="332" height="1" fill="#d6cfbd" opacity=".7"/>';
+  s += tira(17, 108, 17, 486, 6, 2.2) + tira(343, 108, 343, 486, 6, 2.2);
   for (let f = 0; f < ADV_PISOS; f++) {
     const y = ADV_VY0 + f * ADV_VDY;
-    if (f > 0) s += '<rect x="20" y="' + (y - 20) + '" width="320" height="3" fill="#a48c69" opacity=".55"/>' + guirnalda(y - 20, 26, 334, 28, 3, 3.6, true);
+    if (f > 0) s += '<rect x="14" y="' + (y - 16) + '" width="332" height="3" fill="#cfc8b6"/>' + guirnalda(y - 16, 20, 340, 28, 3, 3.4, true);
     for (let c = 0; c < ADV_COLS; c++) {
       const x = ADV_VX0 + c * ADV_VDX;
-      // marco de piedra, toldo y marco de lucecitas doradas
-      s += '<rect x="' + (x - 4) + '" y="' + (y - 2) + '" width="' + (ADV_VW + 8) + '" height="' + (ADV_VH + 6) + '" fill="#9c8564" opacity=".5"/>' + toldo(x - 4, y - 13, ADV_VW + 8, 11) +
-        '<rect x="' + (x - 3) + '" y="' + (y - 2) + '" width="' + (ADV_VW + 6) + '" height="' + (ADV_VH + 5) + '" fill="none" stroke="#ffb84d" stroke-width="6" opacity=".22"/>' +
-        '<rect class="a' + (1 + ((c + f) % 3)) + '" x="' + (x - 3) + '" y="' + (y - 2) + '" width="' + (ADV_VW + 6) + '" height="' + (ADV_VH + 5) + '" fill="none" stroke="#ffe08a" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="0 4.6"/>' +
-        '<rect x="' + (x - 6) + '" y="' + (y + ADV_VH + 3) + '" width="' + (ADV_VW + 12) + '" height="3" fill="#e6d2a7"/>';
-      // estrellas de luz entre ventanas
-      if (c < ADV_COLS - 1) { const sx = x + ADV_VW + 6, sy = y + 18 + ((c + f) % 2) * 14, col = ["#ffe08a", "#fff6dd", "#ff9ad5", "#9fd8ff"][(c + f) % 4]; s += '<circle class="a' + (1 + (c % 3)) + '" cx="' + sx + '" cy="' + sy + '" r="11" fill="url(#afBr)" opacity=".8"/><path class="afEst" style="animation-delay:' + ((c * 3 + f) % 7) * .3 + 's" d="' + advDestello(sx, sy, 7) + '" fill="' + col + '"/>'; }
+      // ventana del calendario: marco de piedra, marco de lucecitas doradas, alféizar
+      s += '<rect x="' + (x - 4) + '" y="' + (y - 4) + '" width="' + (ADV_VW + 8) + '" height="' + (ADV_VH + 8) + '" fill="#cfc8b6" opacity=".7"/>' +
+        '<rect x="' + (x - 3) + '" y="' + (y - 3) + '" width="' + (ADV_VW + 6) + '" height="' + (ADV_VH + 6) + '" fill="none" stroke="#ffb84d" stroke-width="6" opacity=".22"/>' +
+        '<rect class="a' + (1 + ((c + f) % 3)) + '" x="' + (x - 3) + '" y="' + (y - 3) + '" width="' + (ADV_VW + 6) + '" height="' + (ADV_VH + 6) + '" fill="none" stroke="#ffe08a" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="0 4.6"/>' +
+        '<rect x="' + (x - 6) + '" y="' + (y + ADV_VH + 3) + '" width="' + (ADV_VW + 12) + '" height="3" fill="#e6dfcb"/>';
+      if (c < ADV_COLS - 1) { const sx = x + ADV_VW + 8, sy = y + 12 + ((c + f) % 2) * 14, col = ["#ffe08a", "#fff6dd", "#ff9ad5", "#9fd8ff"][(c + f) % 4]; s += '<circle class="a' + (1 + (c % 3)) + '" cx="' + sx + '" cy="' + sy + '" r="9" fill="url(#afBr)" opacity=".8"/><path class="afEst" style="animation-delay:' + ((c * 3 + f * 2) * .21).toFixed(2) + 's" d="' + advDestello(sx, sy, 6) + '" fill="' + col + '"/>'; }
     }
-    s += corona(29, y + 24, 5) + corona(331, y + 24, 5);
+    // habitaciones de los pabellones: simplemente prendidas, con lucecitas navideñas (no son botones)
+    [24, 58, 284, 318].forEach((hx, k) => {
+      const hy = y + 4, hw = 18, hh = 36, col = L[(k + f * 2) % L.length];
+      s += '<rect x="' + (hx - 3) + '" y="' + (hy - 3) + '" width="' + (hw + 6) + '" height="' + (hh + 6) + '" fill="#cfc8b6"/><rect x="' + hx + '" y="' + hy + '" width="' + hw + '" height="' + hh + '" fill="url(#afVid)" opacity=".92"/>' +
+        '<path d="M' + (hx + hw / 2) + ' ' + hy + ' V' + (hy + hh) + ' M' + hx + ' ' + (hy + hh * .4) + ' H' + (hx + hw) + '" stroke="#b9ad90" stroke-width=".9"/>' +
+        '<rect class="a' + (1 + ((k + f) % 3)) + '" x="' + (hx - 2) + '" y="' + (hy - 2) + '" width="' + (hw + 4) + '" height="' + (hh + 4) + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linecap="round" stroke-dasharray="0 4.2"/>' +
+        '<rect x="' + (hx - 4) + '" y="' + (hy + hh + 3) + '" width="' + (hw + 8) + '" height="2.5" fill="#e6dfcb"/>';
+    });
+    s += corona(96 - 10, y - 24, 4.6) + corona(264 + 10 - 0, y - 24, 4.6);
   }
   // Planta baja: gran guirnalda con bolas doradas y moños, vidrieras con regalos, entrada con alfombra roja
-  s += '<rect x="20" y="482" width="320" height="78" fill="#e9d4aa"/>';
-  for (let y = 494; y < 560; y += 10) s += '<line x1="20" y1="' + y + '" x2="340" y2="' + y + '" stroke="#c8b087" stroke-width=".8"/>';
-  [[30, 50], [88, 50], [222, 50], [280, 50]].forEach(([x, w], i) => {
+  s += '<rect x="14" y="482" width="332" height="78" fill="#ece6d6"/>';
+  for (let y = 494; y < 560; y += 10) s += '<line x1="14" y1="' + y + '" x2="346" y2="' + y + '" stroke="#cfc8b6" stroke-width=".8"/>';
+  [[24, 52], [104, 40], [216, 40], [284, 52]].forEach(([x, w], i) => {
     s += '<rect x="' + (x - 2) + '" y="504" width="' + (w + 4) + '" height="50" fill="#7d0c1c"/><rect x="' + x + '" y="506" width="' + w + '" height="46" fill="url(#afVid)"/>' + toldo(x - 4, 494, w + 8, 12);
     [[6, 14, 0], [20, 20, 3], [34, 12, 1]].forEach(([dx, h, k]) => { s += '<rect x="' + (x + dx) + '" y="' + (552 - h) + '" width="' + (h * .9) + '" height="' + h + '" fill="' + L[(k + i) % L.length] + '"/><rect x="' + (x + dx + h * .38) + '" y="' + (552 - h) + '" width="' + (h * .14) + '" height="' + h + '" fill="#fff6dd" opacity=".9"/>'; });
     s += '<rect class="a' + (1 + (i % 3)) + '" x="' + (x - 1) + '" y="505" width="' + (w + 2) + '" height="48" fill="none" stroke="#fff3c4" stroke-width="2" stroke-linecap="round" stroke-dasharray="0 4"/>';
@@ -34380,8 +34394,8 @@ const ADV_FACHADA_SVG = (() => {
   s += '</g>';
   const T = ADV_TOP, px = 180 - 44, pw = 88, py = ADV_PY, ph = T + 58 - py; // del alto del penthouse hasta el techo (58 + T)
   s += '<circle class="afLat" cx="180" cy="' + (py - 10) + '" r="26" fill="url(#afBr)"/>' +
-    '<rect x="' + (px - 10) + '" y="' + (T + 52) + '" width="' + (pw + 20) + '" height="8" fill="#c2a97f"/>' + tira(px - 10, T + 52, px + pw + 10, T + 52, 5, 2.4) +
-    '<rect x="' + px + '" y="' + py + '" width="' + pw + '" height="' + ph + '" fill="#e9d4aa"/>' +
+    '<rect x="' + (px - 10) + '" y="' + (T + 52) + '" width="' + (pw + 20) + '" height="8" fill="#e2dccb"/>' + tira(px - 10, T + 52, px + pw + 10, T + 52, 5, 2.4) +
+    '<rect x="' + px + '" y="' + py + '" width="' + pw + '" height="' + ph + '" fill="#f1ede2"/>' +
     '<rect x="' + px + '" y="' + py + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="#b8892e" stroke-width="2.4"/>' +
     '<rect x="' + (px - 5) + '" y="' + (py - 6) + '" width="' + (pw + 10) + '" height="8" rx="2" fill="url(#afTecho)"/>' + tira(px - 5, py - 2, px + pw + 5, py - 2, 5, 2.4) +
     [0, 1].map(i => '<rect x="' + (i ? px + pw - 15 : px + 5) + '" y="' + (py + 12) + '" width="10" height="' + (ph - 24) + '" fill="url(#afVid)" opacity=".85"/>').join("") +
@@ -34494,45 +34508,15 @@ function advInfo(d, hoy, vista) {
 // Sonidos (campanitas, el sello, las puertas, el trineo, la nevada) y vibración del celular. Todos tonales y suaves
 // (cajita musical / marimba / burbuja), sin ruido ni "barridos": ataque lento, cola larga y volumen bajo
 const twAdvSon = {
-  // Nota de cajita musical: fundamental + un armónico brillante que se apaga rápido
-  nota(c, f, cuando = 0, vol = .04, dur = 1.2) {
-    try {
-      const t = c.currentTime + .01 + cuando, g = c.createGain(), o = c.createOscillator(), o2 = c.createOscillator(), g2 = c.createGain();
-      o.type = "sine"; o.frequency.value = f; o2.type = "sine"; o2.frequency.value = f * 3.01;
-      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-      g2.gain.setValueAtTime(.0001, t); g2.gain.exponentialRampToValueAtTime(vol * .25, t + .008); g2.gain.exponentialRampToValueAtTime(.0001, t + dur * .35);
-      o.connect(g).connect(c.destination); o2.connect(g2).connect(c.destination);
-      o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
-    } catch (e) {}
-  },
-  // Golpecito de marimba (madera suave y grave)
-  madera(c, f = 330, cuando = 0, vol = .07) { this.nota(c, f, cuando, vol, .35); },
-  // Burbuja suave que se abre ("blup")
-  burbuja(c, cuando = 0, vol = .06) { twTono(c, { f1: 260, f2: 620, dur: .18, vol, cuando }); },
-  campanita() { const c = twSonidoOn() && twCtx(); if (!c) return; this.nota(c, 2093, 0, .035, .9); this.nota(c, 3136, .05, .012, .6); twVibrar(8); },
-  // Regalo que se abre: dos golpecitos de madera (la caja), una burbuja (la tapa) y una cascada de cajita musical
-  regalo() {
-    const c = twSonidoOn() && twCtx(); if (!c) return;
-    this.madera(c, 294, .8); this.madera(c, 349, 1.05);
-    this.burbuja(c, 2.3, .07);
-    [1047, 1319, 1568, 2093, 2637, 3136].forEach((f, i) => this.nota(c, f, 2.45 + i * .09, .03, 1.4));
-    setTimeout(() => twVibrar(15), 2300);
-  },
-  abrir() {
-    const c = twSonidoOn() && twCtx(); if (!c) return;
-    [784, 988, 1175].forEach((f, i) => this.nota(c, f, .75 + i * .1, .03, .9)); // se prende la luz
-    this.burbuja(c, 1.15, .07); this.madera(c, 523, 1.15, .05); setTimeout(() => twVibrar(12), 1150); // el sello se suelta
-    // las puertas: un acorde cálido y la cascada de brillos, bien suave
-    [262, 330, 392].forEach(f => this.nota(c, f, 1.45, .025, 2.2));
-    [1047, 1319, 1568, 2093, 2637, 3136].forEach((f, i) => this.nota(c, f, 1.5 + i * .08, .028, 1.5));
-    setTimeout(() => twVibrar([8, 30, 8]), 1450);
-  },
-  sello() { const c = twSonidoOn() && twCtx(); if (!c) return; this.madera(c, 196, 0, .09); [1568, 2093, 2637].forEach((f, i) => this.nota(c, f, .12 + i * .09, .035, 1)); twVibrar([20, 40, 20]); },
-  estrella() { const c = twSonidoOn() && twCtx(); if (!c) return; [2093, 2349, 2637, 3136, 3520, 4186].forEach((f, i) => this.nota(c, f, i * .06, .025, .9)); twVibrar(12); },
-  // Cascabeles del trineo: notitas agudas muy suaves que se alejan
-  trineo() { const c = twSonidoOn() && twCtx(); if (!c) return; for (let i = 0; i < 10; i++) this.nota(c, [2637, 3136][i % 2], i * .17 + (i % 3) * .03, .018 - i * .0012, .4); },
-  // Nevada: notas que caen despacito, como copos
-  nevada() { const c = twSonidoOn() && twCtx(); if (!c) return; [3136, 2637, 2349, 1976, 1568].forEach((f, i) => this.nota(c, f, i * .18, .022, 1.2)); this.nota(c, 392, 0, .02, 2); twVibrar([15, 60, 15]); },
+  campanita() { const c = twSonidoOn() && twCtx(); if (!c) return; sHover(c, c.destination, c.currentTime + .01); twVibrar(8); },
+  // Regalo que se abre: papel que cruje, la cinta que se suelta, el pop de la tapa y un brillito
+  regalo() { const c = twSonidoOn() && twCtx(); if (!c) return; sRegalo(c, c.destination, c.currentTime + .01); setTimeout(() => twVibrar(15), 2300); },
+  // La ventana: clic, clic, clic de la luz, el sello que hace pop y las hojas que se abren
+  abrir() { const c = twSonidoOn() && twCtx(); if (!c) return; sAbrirVentana(c, c.destination, c.currentTime + .01); setTimeout(() => twVibrar(12), 1150); setTimeout(() => twVibrar([8, 30, 8]), 1450); },
+  sello() { const c = twSonidoOn() && twCtx(); if (!c) return; sSelloDia(c, c.destination, c.currentTime + .01); twVibrar([20, 40, 20]); },
+  estrella() { const c = twSonidoOn() && twCtx(); if (!c) return; sEstrella(c, c.destination, c.currentTime + .01); twVibrar(12); },
+  trineo() { const c = twSonidoOn() && twCtx(); if (!c) return; sCascabeles(c, c.destination, c.currentTime + .01); },
+  nevada() { const c = twSonidoOn() && twCtx(); if (!c) return; sNevada(c, c.destination, c.currentTime + .01); twVibrar([15, 60, 15]); },
 };
 // Nevada fuerte (sacudiendo el celular, o doble clic en la compu): como un globo de nieve
 // Nevada al sacudir el celular: cada sacudida suma una capa de nieve (hasta 4), cada vez más copos y más grandes,
@@ -34548,11 +34532,11 @@ const TwAdvNevada = ({ capas, seVa }) => createPortal(
 // entre las ventanas, y el 25 todo dorado con fuegos artificiales
 function TwAdvProgreso({ n }) {
   const nieve = (d) => <path d={d} fill="#fff" />;
-  const toldos = [0, 1, 2, 3].filter(f => n >= 8 + f * 3);
+  const toldos = [];
   const cortinas = [26, 80, 130, 180, 230, 280, 334].slice(0, Math.min(7, Math.floor(n / 3.5)));
   return (
     <svg className="tw-adv-prog" viewBox={"0 0 360 " + ADV_ALTO} preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g transform={"translate(0 " + ADV_TOP + ")"}>
-      {n >= 3 && <g className="np">{nieve("M38 60 Q60 50 80 58 Q100 50 120 58 Q140 51 160 58 Q180 49 200 58 Q220 51 240 58 Q260 50 280 58 Q300 51 322 60 L322 63 L38 63Z")}{[92, 268].map(x => <path key={x} d={"M" + (x - 14) + " 75 L" + x + " 60 L" + (x + 14) + " 75 Q" + x + " 70 " + (x - 14) + " 75Z"} fill="#fff" />)}</g>}
+      {n >= 3 && <g className="np">{nieve("M104 60 Q124 51 144 58 Q164 50 184 58 Q204 51 224 58 Q240 51 256 60 L256 63 L104 63Z")}{[118, 160, 202, 244].map(x => <path key={x} d={"M" + (x - 9) + " 76 L" + x + " 66 L" + (x + 9) + " 76 Q" + x + " 72 " + (x - 9) + " 76Z"} fill="#fff" />)}</g>}
       {n >= 6 && <g className="np">{nieve("M14 95 Q30 89 46 94 Q66 88 86 94 Q106 89 126 94 Q146 88 166 94 Q186 89 206 94 Q226 88 246 94 Q266 89 286 94 Q306 88 326 94 Q338 90 346 95 L346 98 L14 98Z")}{[30, 70, 118, 166, 214, 262, 304, 338].map(x => <path key={x} d={"M" + (x - 3) + " 97 Q" + x + " 106 " + (x + 3) + " 97Z"} fill="#fff" />)}</g>}
       {toldos.map(f => { const y = ADV_VY0 + f * ADV_VDY - 13; return <g key={f} className="np">{Array.from({ length: ADV_COLS }, (_, c) => { const x = ADV_VX0 + c * ADV_VDX - 4, w = ADV_VW + 8; return <path key={c} d={"M" + x + " " + (y + 1) + " Q" + (x + w * .25) + " " + (y - 5) + " " + (x + w * .5) + " " + (y - 1) + " Q" + (x + w * .75) + " " + (y - 6) + " " + (x + w) + " " + (y + 1) + "Z"} fill="#fff" />; })}</g>; })}
       {cortinas.map((x, k) => <g key={x} className="cortina" style={{ "--k": k }}><line x1={x} y1="108" x2={x} y2="486" stroke="#3b2f1f" strokeWidth=".6" opacity=".6" />
@@ -41091,7 +41075,10 @@ function flyDibujar(ctx, W, H, t, d) {
 }
 // Halloween en la tienda online: fechas, textos, juego "¿Dulce o truco?" (premios) y sector "Tu look de Halloween"
 // ── Calendario de Adviento: carga de los 25 días y video de la ventana del día encendiéndose (para Instagram) ──
-const ADV_VID = 10;
+const ADV_VID = 15;
+// Tiempo de la animación según el tiempo real del video: la apertura de la ventana va más despacio para que se vea todo
+const advWarp = (t) => t < 2.2 ? t : t < 9 ? 2.2 + (t - 2.2) * (4.8 / 6.8) : 7 + (t - 9);
+const advRealDe = (ta) => ta < 2.2 ? ta : ta < 7 ? 2.2 + (ta - 2.2) * (6.8 / 4.8) : 9 + (ta - 7);
 const ADV_FUENTES = [["TwPF", "url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFRD-vYSZviVYUb_rj3ij__anPXDTnCjmHKM4nYO7KN_pqTXtHA-Q.woff2)", { style: "italic", weight: "500" }], ["TwJS", "url(https://fonts.gstatic.com/s/josefinsans/v34/Qw3aZQNVED7rKGKxtqIqX5EUDXx4.woff2)", { weight: "400 700" }], ["TwCG", "url(https://fonts.gstatic.com/s/cormorantgaramond/v21/co3umX5slCNuHLi8bLeY9MK7whWMhyjypVO7abI26QOD_iE9GnM.ttf)", { weight: "600" }], ["TwJ3", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mz9JQVG.ttf)", {}], ["TwJ4", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myjJQVG.ttf)", {}], ["TwJ5", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myRJQVG.ttf)", {}], ["TwJ6", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mx9IgVG.ttf)", {}]];
 const advFont = (peso, px) => peso + " " + Math.round(px) + "px TwJS, 'Helvetica Neue', Helvetica, Arial, sans-serif";
 const advSerif = (px) => "italic 500 " + Math.round(px) + "px TwPF, Georgia, serif";
@@ -41126,16 +41113,36 @@ const advFachadaImg = () => { if (!ADV_FACH_IMG && typeof Image !== "undefined")
 function advCiudadCanvas(ctx, W, H, ox, oy, s, prendidas, t) {
   const brillo = Math.min(1, prendidas / 25), X = (v) => ox + v * s, Y = (v) => oy + (v + ADV_TOP) * s;
   // edificios de atrás, a todo lo ancho
-  const kx = W / 360;
+  const kx = W / 360, gy = oy + (ADV_ALTO - 4) * s;
+  // más ciudad al fondo: edificios lejanos con muchas luces encendidas
+  for (let i = 0; i < 18; i++) {
+    const bw = (34 + (i * 29) % 34) * kx, bx = i * (W / 16) - 14 * kx, bh = (70 + (i * 53) % 170) * s;
+    ctx.fillStyle = i % 2 ? "#19143e" : "#1f1a4a"; ctx.fillRect(bx, gy - bh, bw, bh + 4 * s);
+    for (let r = 0; r < Math.floor(bh / (13 * s)); r++) for (let c = 0; c < Math.floor(bw / (9 * kx)); c++) if (((r * 5 + c * 11 + i * 7) % 7) < 3) { ctx.fillStyle = (r + c + i) % 5 === 0 ? "#fff1c4" : "#ffd98a"; ctx.globalAlpha = (r + c + i) % 4 === 0 ? .25 + .5 * (1 + Math.sin(t * 2 + r * 3 + c + i)) / 2 : .6; ctx.fillRect(bx + 4 * kx + c * 9 * kx, gy - bh + 6 * s + r * 13 * s, 4 * kx, 5 * s); }
+    ctx.globalAlpha = 1;
+  }
   ADV_SKY.forEach(([x, w, h, k], i) => {
     ctx.fillStyle = k ? "#221b48" : "#1a1538"; ctx.fillRect(x * kx, H - h * s, w * kx, h * s);
     ctx.fillStyle = "#ffd98a";
     for (let r = 0; r < Math.floor(h / 12); r++) for (let c = 0; c < Math.floor((w - 6) / 7); c++) if (((r * 7 + c * 13 + i * 5) % 9) < 2) { ctx.globalAlpha = (r + c + i) % 4 === 0 ? .15 + .4 * (1 + Math.sin(t * 2 + r + c)) / 2 : .5; ctx.fillRect((x + 4 + c * 7) * kx, H - h * s + (8 + r * 12) * s, 3 * kx, 4 * s); }
     ctx.globalAlpha = 1;
   });
+  // el suelo: Central Park detrás (árboles con lucecitas), la vereda nevada y la calle, para que el hotel no flote
+  for (let i = 0; i < 22; i++) {
+    const tx = (i + .5) * (W / 22) + Math.sin(i * 5) * 6 * kx, tr = (24 + (i * 13) % 14) * s, ty = gy - 14 * s - (i % 3) * 8 * s;
+    ctx.fillStyle = "#0f1f33"; ctx.fillRect(tx - 3 * s, ty, 6 * s, gy - ty); ctx.fillStyle = i % 2 ? "#12283d" : "#0d1c30"; ctx.beginPath(); ctx.arc(tx, ty - tr * .3, tr, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = ["#ffd98a", "#ff9fb0", "#9fdcff", "#fff2cf"][i % 4]; for (let k = 0; k < 5; k++) { const an = k * 1.3 + i; ctx.globalAlpha = .55 + .4 * Math.sin(t * 2.4 + i + k); ctx.beginPath(); ctx.arc(tx + Math.cos(an) * tr * .7, ty - tr * .3 + Math.sin(an) * tr * .6, 1.7 * s, 0, Math.PI * 2); ctx.fill(); } ctx.globalAlpha = 1;
+  }
+  const gg = ctx.createLinearGradient(0, gy, 0, H); gg.addColorStop(0, "#3a4278"); gg.addColorStop(.12, "#252b5c"); gg.addColorStop(1, "#0f1230"); ctx.fillStyle = gg; ctx.fillRect(0, gy, W, H - gy);
+  ctx.fillStyle = "rgba(238,244,255,.9)"; ctx.fillRect(0, gy, W, 4 * s);
+  ctx.fillStyle = "#0a0c22"; ctx.fillRect(0, gy + 62 * s, W, H - gy - 62 * s);
+  ctx.fillStyle = "rgba(255,236,176,.55)"; for (let x = 6 * kx; x < W; x += 56 * kx) ctx.fillRect(x, gy + 100 * s, 26 * kx, 2.6 * s);
+  ctx.fillStyle = "rgba(255,255,255,.1)"; ctx.fillRect(0, gy + 62 * s, W, 3 * s);
   // la fachada iluminada (la misma de la tienda)
   const fach = advFachadaImg();
   if (fach && fach.complete && fach.naturalWidth) ctx.drawImage(fach, ox, oy, 360 * s, ADV_ALTO * s);
+  // farolas de la vereda
+  [.045, .955].forEach((fx, i) => { const px = W * fx; ctx.fillStyle = "#0b1230"; ctx.fillRect(px - 3 * s, gy - 74 * s, 6 * s, 74 * s); ctx.fillRect(px - 8 * s, gy - 78 * s, 16 * s, 8 * s); advGlowCanvas(ctx, px, gy - 86 * s, 52 * s, .7 + .15 * Math.sin(t * 2 + i)); ctx.fillStyle = "#ffe9a6"; ctx.beginPath(); ctx.arc(px, gy - 86 * s, 5 * s, 0, Math.PI * 2); ctx.fill(); });
   // árbol de luces
   const A = ADV_ARB;
   advGlowCanvas(ctx, X(180), Y(625), 92 * s, .1 + brillo * .3);
@@ -41183,6 +41190,39 @@ function advAceboCanvas(ctx, x, y, w, espejo) {
   A.acebo.forEach(([p, c]) => { ctx.fillStyle = c; ctx.fill(p); });
   A.bayas.forEach(([bx, by, r, c]) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill(); });
   ctx.restore();
+}
+// Regalito que se abre en el lienzo: cae, se sacude, se suelta el moño, salta la tapa y sale una luz (p de 0 a 1)
+function advRegaloCanvas(ctx, cx, cy, s, p, u) {
+  const caida = flyEase(p / .26), dy = (1 - caida) * -s * 1.1, sac = p > .26 && p < .56 ? Math.sin((p - .26) * 85) * .09 * (1 - (p - .26) / .3 * .5) : 0;
+  const tapa = flyEase((p - .56) / .14), fade = 1 - flyEase((p - .7) / .14);
+  if (fade <= 0) return;
+  const b = s * .74;
+  ctx.save(); ctx.translate(cx, cy + dy + s * .08); ctx.rotate(sac); ctx.globalAlpha *= Math.min(1, p / .12) * fade;
+  if (p > .54) { const gl = ctx.createRadialGradient(0, -b * .1, 0, 0, -b * .1, s * .85); gl.addColorStop(0, "rgba(255,236,170," + Math.min(.9, (p - .54) * 4) + ")"); gl.addColorStop(1, "rgba(255,200,110,0)"); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, -b * .1, s * .85, 0, Math.PI * 2); ctx.fill(); }
+  const gb = ctx.createLinearGradient(-b / 2, 0, b / 2, 0); gb.addColorStop(0, "#252b5c"); gb.addColorStop(.5, "#3a4384"); gb.addColorStop(1, "#252b5c");
+  ctx.fillStyle = gb; flyRect(ctx, -b / 2, -b * .28, b, b * .78, 14 * u); ctx.fill();
+  ctx.fillStyle = "#d9bd7e"; ctx.fillRect(-b * .07, -b * .28, b * .14, b * .78);
+  ctx.save(); ctx.translate(0, -b * .28 - tapa * s * .75); ctx.rotate(-tapa * .55); ctx.globalAlpha *= 1 - tapa * .35;
+  ctx.fillStyle = "#4a549a"; flyRect(ctx, -b * .56, -b * .2, b * 1.12, b * .24, 12 * u); ctx.fill(); ctx.fillStyle = "#d9bd7e"; ctx.fillRect(-b * .07, -b * .2, b * .14, b * .24);
+  ctx.fillStyle = "#e6cf94"; [-1, 1].forEach(k => { ctx.beginPath(); ctx.ellipse(k * b * .17, -b * .27, b * .16, b * .1, -k * .4, 0, Math.PI * 2); ctx.fill(); }); ctx.beginPath(); ctx.arc(0, -b * .25, b * .06, 0, Math.PI * 2); ctx.fill();
+  ctx.restore(); ctx.restore();
+  if (p > .56 && p < .95) { const k = (p - .56) / .39; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, rr = s * (.3 + .6 * k) * (.8 + (i % 3) * .15); ctx.save(); ctx.globalAlpha = (1 - k) * .9; advGlowCanvas(ctx, cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * .8 - s * .1, 14 * u, 1); ctx.restore(); } }
+}
+// Los sonidos del video (clics, pops, papel de regalo, brillos), programados en el mismo momento que cada parte de la animación
+function advAudioVideo(ctx, out, t0, d) {
+  const T = (ta) => t0 + advRealDe(ta), dia = d.dia, nF = Math.min(3, ((d.di || {}).productos || []).length);
+  for (let n = 1; n < dia; n++) sClic(ctx, out, T(.5 + n * .06 + .12), .2, 2800 + (n % 5) * 320);
+  sBrillo(ctx, out, T(1.5), .2); sBrillo(ctx, out, T(2.0), .25); sSuave(ctx, out, T(2.2), .9, .3);
+  [3.0, 3.14, 3.21, 3.35].forEach((ta, i) => sClic(ctx, out, T(ta), .42 + i * .04, 3000 + i * 300));
+  sPop(ctx, out, T(3.3), .5); sBurbuja(ctx, out, T(3.35), .3);
+  sClic(ctx, out, T(3.75), .55, 2400); sClic(ctx, out, T(3.85), .5, 2800); sSuave(ctx, out, T(3.8), .9, .35);
+  sBrillo(ctx, out, T(4.2), .35); sPop(ctx, out, T(4.4), .4); sBrillo(ctx, out, T(4.5), .3);
+  [784, 988, 1175, 1568, 1976].forEach((f, i) => sNota(ctx, out, T(4.0 + i * .1), f, .02, 1.4));
+  sSuave(ctx, out, T(5.2), .8, .25); sBurbuja(ctx, out, T(5.5), .35);
+  for (let i = 0; i < 5; i++) sPop(ctx, out, T(5.7 + i * .22), .18);
+  for (let i = 0; i < nF; i++) { const a0 = 6.0 + i * .5; sPop(ctx, out, T(a0 + .57), .3); sPapel(ctx, out, T(a0 + .65), .7, .4); sCinta(ctx, out, T(a0 + 1.1), .4, .3); sPop(ctx, out, T(a0 + 1.24), .55); sBurbuja(ctx, out, T(a0 + 1.26), .3); sBrillo(ctx, out, T(a0 + 1.35), .4); }
+  if (d.peli) { sPop(ctx, out, T(9.0), .35); sBrillo(ctx, out, T(9.1), .25); }
+  sBrillo(ctx, out, T(9.9), .3); sNota(ctx, out, T(9.95), 1568, .03, 1.5);
 }
 // La ventana de hoy de cerca (x, y, w, h), como en la tienda: dos hojas con vidrios que se prenden y se abren (abre de 0 a 1),
 // el sello dorado con el número (sello de 0 a 1: se agranda y desaparece), la rendija de luz y la escena del día (aparece de 0 a 1)
@@ -41285,10 +41325,13 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
     const gap = 28 * u, fs = Math.min(250 * u, (cw - 120 * u - (nF - 1) * gap) / nF), mas = (di.productos || []).length - nF;
     ctx.font = advMS(600, 26 * u); const nombres = (d.prodsInfo || []).slice(0, nF).map(p => flyLineas(ctx, p.nombre || "", fs + 24 * u, 2)); while (nombres.length < nF) nombres.push([]);
     const hn = Math.max(0, ...nombres.map(l => l.length)) * 33 * u;
-    B.push({ h: fs + 20 * u + hn + (mas > 0 ? 50 * u : 0) + 24 * u, f: (yy) => {
+    B.push({ propio: true, h: fs + 20 * u + hn + (mas > 0 ? 50 * u : 0) + 24 * u, f: (yy) => {
       for (let i = 0; i < nF; i++) {
-        const fx = mx - (nF * fs + (nF - 1) * gap) / 2 + i * (fs + gap), a = flyEase((t - 5.6 - i * .15) / .5), fy = yy + (1 - a) * 60 * u, im = (d.fotos || [])[i];
-        ctx.save(); ctx.globalAlpha *= a;
+        const fx = mx - (nF * fs + (nF - 1) * gap) / 2 + i * (fs + gap), im = (d.fotos || [])[i], p = Math.max(0, Math.min(1, (t - 6.0 - i * .5) / 2.2)), q = flyEase((p - .62) / .3);
+        if (p > 0 && q < 1) advRegaloCanvas(ctx, fx + fs / 2, yy + fs / 2, fs, p, u);
+        if (q <= 0) continue;
+        ctx.save(); ctx.translate(fx + fs / 2, yy + fs / 2 + (1 - q) * 46 * u); const sc = .7 + .3 * q; ctx.scale(sc, sc); ctx.globalAlpha *= q; ctx.translate(-(fx + fs / 2), -(yy + fs / 2));
+        const fy = yy;
         ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; ctx.fillStyle = "#fff"; flyRect(ctx, fx, fy, fs, fs, 26 * u); ctx.fill(); sombra(false);
         ctx.strokeStyle = "rgba(224,181,79,.9)"; ctx.lineWidth = 3 * u; ctx.stroke(); ctx.clip();
         if (im) { const k = Math.min(fs / im.width, fs / im.height) * .88; ctx.drawImage(im, fx + fs / 2 - im.width * k / 2, fy + fs / 2 - im.height * k / 2, im.width * k, im.height * k); }
@@ -41298,7 +41341,26 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
         ctx.font = advMS(600, 26 * u); ctx.fillStyle = txt; ctx.textAlign = "center"; sombra(foto); nombres[i].forEach((l, j) => ctx.fillText(l, fx + fs / 2, fy + fs + 38 * u + j * 33 * u));
         ctx.restore();
       }
-      if (mas > 0) { ctx.save(); ctx.font = advMS(600, 28 * u); ctx.fillStyle = "#d9bd7e"; ctx.textAlign = "center"; sombra(foto); ctx.globalAlpha *= flyEase((t - 6.1) / .5); ctx.fillText("y " + mas + (mas === 1 ? " producto más" : " productos más"), mx, yy + fs + 20 * u + hn + 34 * u); ctx.restore(); }
+      if (mas > 0) { ctx.save(); ctx.font = advMS(600, 28 * u); ctx.fillStyle = "#d9bd7e"; ctx.textAlign = "center"; sombra(foto); ctx.globalAlpha *= flyEase((t - 8.6) / .5); ctx.fillText("y " + mas + (mas === 1 ? " producto más" : " productos más"), mx, yy + fs + 20 * u + hn + 34 * u); ctx.restore(); }
+    } });
+  }
+  // la película que toca ver ese día (como el globo de la tienda)
+  if (d.peli) {
+    const pw = cw - 120 * u, iw = pw - 64 * u;
+    ctx.font = advMS(800, 36 * u); const lT = flyLineas(ctx, d.peli.titulo + (d.peli.anio ? " (" + d.peli.anio + ")" : ""), iw, 2);
+    ctx.font = advMS(500, 28 * u); const lE = d.peli.escena ? flyLineas(ctx, "Buscá la escena: " + d.peli.escena, iw, 3) : [];
+    const ph = 30 * u + 34 * u + 44 * u + lT.length * 44 * u + (lE.length ? 10 * u + lE.length * 36 * u : 0) + 26 * u;
+    B.push({ propio: true, h: ph + 30 * u, f: (yy) => {
+      const a = flyEase((t - 9.0) / .6); if (a <= 0) return;
+      const x0 = mx - pw / 2, y0 = yy + (1 - a) * 40 * u;
+      ctx.save(); ctx.globalAlpha *= a; ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 24 * u; ctx.shadowOffsetY = 8 * u; ctx.fillStyle = "#fffdf6"; flyRect(ctx, x0, y0, pw, ph, 36 * u); ctx.fill(); sombra(false);
+      ctx.strokeStyle = "#d9bd7e"; ctx.lineWidth = 4 * u; ctx.stroke();
+      ctx.textAlign = "left"; let y2 = y0 + 30 * u + 28 * u;
+      ctx.font = advMS(700, 24 * u); ctx.letterSpacing = (2.4 * u) + "px"; ctx.fillStyle = "#b8892e"; ctx.fillText("🎬 MARATÓN NAVIDEÑA · DÍA " + d.dia, x0 + 32 * u, y2); ctx.letterSpacing = "0px"; y2 += 44 * u;
+      ctx.font = advMS(500, 30 * u); ctx.fillStyle = "#3a2a24"; ctx.fillText("Hoy toca ver", x0 + 32 * u, y2); y2 += 6 * u;
+      ctx.font = advMS(800, 36 * u); ctx.fillStyle = "#8e1530"; lT.forEach((l, i) => ctx.fillText(l + (i === lT.length - 1 ? " 🍿" : ""), x0 + 32 * u, y2 + 40 * u + i * 44 * u)); y2 += lT.length * 44 * u + 10 * u;
+      if (lE.length) { ctx.font = advMS(500, 28 * u); ctx.fillStyle = "#6b4a3a"; lE.forEach((l, i) => ctx.fillText(l, x0 + 32 * u, y2 + 30 * u + i * 36 * u)); }
+      ctx.restore();
     } });
   }
   const alto = 78 * u + B.reduce((a, b) => a + b.h, 0) + 56 * u;
@@ -41323,12 +41385,12 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
   ctx.restore();
   advAceboCanvas(ctx, cx + 14 * u, 24 * u, 134 * u, false); advAceboCanvas(ctx, cx + cw - 14 * u - 134 * u, 24 * u, 134 * u, true);
   advMonoCanvas(ctx, mx, -70 * u, 230 * u);
-  let yy = 78 * u; B.forEach(b => { b.f(yy); yy += b.h; });
+  let yy = 78 * u; B.forEach((b, i) => { const al = b.propio ? 1 : flyEase((t - 5.4 - i * .22) / .5); ctx.save(); ctx.globalAlpha *= al; ctx.translate(0, (1 - al) * 34 * u); b.f(yy); ctx.restore(); yy += b.h; });
   ctx.restore();
   return alto * esc;
 }
-function advDibujarVideo(ctx, W, H, t, d) {
-  const u = W / 1080, dia = d.dia;
+function advDibujarVideo(ctx, W, H, tReal, d) {
+  const t = advWarp(tReal), u = W / 1080, dia = d.dia;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0f0c2e"); g.addColorStop(.45, "#241a52"); g.addColorStop(.8, "#4a2768"); g.addColorStop(1, "#7a3466");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill();
@@ -41378,6 +41440,14 @@ function advDibujarVideo(ctx, W, H, t, d) {
     ctx.restore();
     if (rayo > 0 && t < 6.5) for (let i = 0; i < 46; i++) { const a = i / 46 * Math.PI * 2, dist = (300 + (i % 6) * 70) * u * flyEase((t - 4.4) / 1.3), px = x + w / 2 + Math.cos(a) * dist, py = y + h / 2 + Math.sin(a) * dist * .85 + Math.pow(Math.max(0, t - 4.7), 2) * 120 * u;
       ctx.save(); ctx.globalAlpha = Math.max(0, 1 - (t - 4.4) / 2.1); advGlowCanvas(ctx, px, py, 16 * u, 1); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(px, py, 4 * u, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+    // confeti que salta cuando se abre la ventana
+    if (t > 4.3 && t < 8.2) for (let i = 0; i < 90; i++) {
+      const k = t - 4.3, al = Math.max(0, 1 - k / 3.4); if (al <= 0) continue;
+      const an = -Math.PI / 2 + (((i * 73) % 100) / 100 - .5) * 2.7, v = (360 + (i * 37) % 440) * u, px = x + w / 2 + Math.cos(an) * v * k, py = y + h / 2 + Math.sin(an) * v * k + 260 * u * k * k;
+      ctx.save(); ctx.globalAlpha = al * (1 - tarjeta * .6); ctx.translate(px, py); ctx.rotate(k * (3 + i % 5) + i); ctx.fillStyle = ["#ffd56b", "#ff8aa0", "#7ad7ff", "#ffffff", "#c79bff", "#8ef0b0"][i % 6];
+      if (i % 3 === 0) ctx.fillRect(-4 * u, -9 * u, 8 * u, 18 * u); else if (i % 3 === 1) { ctx.beginPath(); ctx.arc(0, 0, 6 * u, 0, Math.PI * 2); ctx.fill(); } else { ctx.rotate(Math.PI / 4); ctx.fillRect(-6 * u, -6 * u, 12 * u, 12 * u); }
+      ctx.restore();
+    }
   }
   // nieve
   ctx.fillStyle = "rgba(255,255,255,.75)";
@@ -41385,7 +41455,7 @@ function advDibujarVideo(ctx, W, H, t, d) {
   // tarjeta con la sorpresa
   if (tarjeta > 0) {
     advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u);
-    const fin = flyEase((t - 7.0) / .7);
+    const fin = flyEase((t - 9.9) / .7);
     if (fin > 0 && d.web) { ctx.save(); ctx.globalAlpha = fin; ctx.textAlign = "center"; ctx.fillStyle = "#e8cf8f"; ctx.font = advMS(600, 36 * u); ctx.fillText("Encendé tu ventana en", W / 2, H - 180 * u); ctx.restore(); ctx.save(); ctx.globalAlpha = fin; ctx.font = advMS(600, 38 * u); const ww = ctx.measureText(d.web).width + 80 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, W / 2 - ww / 2, H - 150 * u, ww, 76 * u, 38 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.web, W / 2, H - 150 * u + 40 * u); ctx.textBaseline = "alphabetic"; ctx.restore(); }
     if (d.credito) { ctx.save(); ctx.globalAlpha = tarjeta * .7; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = advMS(500, 22 * u); ctx.fillText(d.credito, W / 2, H - 40 * u); ctx.restore(); }
   }
@@ -41398,6 +41468,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const [imgs, setImgs] = useState({});
   const [fotoEsc, setFotoEsc] = useState(null);
   const [grabando, setGrabando] = useState(0);
+  const [conSonido, setConSonido] = useState(true);
   const [video, setVideo] = useState(null);
   const [error, setError] = useState("");
   const lienzo = useRef(null), inicio = useRef(performance.now()), grab = useRef(null);
@@ -41410,6 +41481,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const datos = { dia, di, foto: fotoEsc, credito: ADV_FOTOS[escK] && fotoEsc ? "📷 " + ADV_FOTOS[escK][0] + " · " + ADV_FOTOS[escK][1] + " · Wikimedia Commons" : "",
     alcance: [...(di.categorias || []), ...(di.proveedores || []).map(id => ((provs || []).find(x => x.id === id) || {}).nombre).filter(Boolean)],
     prodsInfo: (di.productos || []).slice(0, 3).map(id => (productos || []).find(x => x.id === id) || {}),
+    peli: (() => { const pe = ADV_PELIS[escK] || [], m = /^(.*?)\s*\((\d{4})\)$/.exec(pe[0] || ""); return pe[0] ? { titulo: m ? m[1] : pe[0], anio: m ? m[2] : "", escena: pe[1] || "" } : null; })(),
     titulo: d.titulo, iconos: d.dias.map(x => x.icono), icono: di.icono, tituloDia: di.titulo, detalle: di.detalle, codigo: di.codigo, logo, fotos: (di.productos || []).slice(0, 3).map(id => imgs[id] || null), web: dominio ? String(dominio).replace(/^https?:\/\//, "") : "Link en la bio" };
   const dRef = useRef(datos); dRef.current = datos;
   useEffect(() => { advFachadaImg(); if (!window.FontFace || !document.fonts) return; ADV_FUENTES.forEach(([fam, src, o]) => { if ([...document.fonts].some(f => f.family === fam)) return; const ff = new FontFace(fam, src, o); ff.load().then(x => document.fonts.add(x)).catch(() => {}); }); }, []);
@@ -41422,17 +41494,23 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const grabar = () => {
     const tp = tipo(); if (!tp) return setError("Este navegador no puede grabar video. Probá con Chrome.");
     setError(""); setVideo(null);
-    let rec; try { rec = new MediaRecorder(lienzo.current.captureStream(30), { mimeType: tp, videoBitsPerSecond: 8000000 }); } catch (e) { return setError("No se pudo grabar: " + e.message); }
+    let rec, actx = null;
+    const armar = (conAudio) => {
+      const flujo = lienzo.current.captureStream(30);
+      if (conAudio) { actx = new (window.AudioContext || window.webkitAudioContext)(); const dest = actx.createMediaStreamDestination(); advAudioVideo(actx, dest, actx.currentTime + .15, dRef.current); dest.stream.getAudioTracks().forEach(tr => flujo.addTrack(tr)); }
+      return new MediaRecorder(flujo, { mimeType: tp, videoBitsPerSecond: 8000000 });
+    };
+    try { rec = armar(conSonido); } catch (e) { try { if (actx) actx.close(); } catch (x) {} actx = null; try { rec = armar(false); } catch (e2) { return setError("No se pudo grabar: " + e2.message); } }
     const partes = []; rec.ondataavailable = e => { if (e.data && e.data.size) partes.push(e.data); };
-    rec.onstop = () => { const blob = new Blob(partes, { type: tp.split(";")[0] }); setVideo({ url: URL.createObjectURL(blob), blob, ext: tp.includes("mp4") ? "mp4" : "webm" }); setGrabando(0); };
-    inicio.current = performance.now(); grab.current = rec; rec.start(250); setGrabando(1);
+    rec.onstop = () => { const blob = new Blob(partes, { type: tp.split(";")[0] }); setVideo({ url: URL.createObjectURL(blob), blob, ext: tp.includes("mp4") ? "mp4" : "webm" }); setGrabando(0); try { if (actx) setTimeout(() => actx.close(), 500); } catch (e) {} };
+    inicio.current = performance.now() + 150; grab.current = rec; rec.start(250); setGrabando(1);
   };
   const nombre = "adviento-dia-" + dia + "." + (video ? video.ext : "mp4");
   const puedeCompartir = video && navigator.canShare && (() => { try { return navigator.canShare({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) { return false; } })();
   return (
     <div style={{ border: "1px solid " + p.border, borderRadius: 12, padding: 12, marginTop: 16 }}>
       <div style={{ fontWeight: 800, fontSize: 14 }}>🎬 Video del día para Instagram</div>
-      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre y muestra la sorpresa (formato historia/reel). Guardá los cambios del día antes de crear el video.</div>
+      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, 15 segundos). Guardá los cambios del día antes de crear el video.</div>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
         <div style={{ minWidth: 220, flex: "1 1 220px" }}>
           <div className="fl">Día</div>
@@ -41440,8 +41518,10 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
             {d.dias.map(x => <option key={x.dia} value={x.dia}>Día {x.dia}{x.titulo ? " · " + x.titulo : " · (sin cargar)"}</option>)}
           </select>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12, alignItems: "flex-start" }}>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={conSonido} onChange={e => setConSonido(e.target.checked)} /> 🔊 Con sonidos (clics, pops, papel de regalo)</label>
+            {conSonido && <div style={{ fontSize: 11, color: p.textMuted, maxWidth: 280 }}>Si subís el video a Instagram con una canción, ese audio se reemplaza. Para escuchar los sonidos y la canción juntos, armalo en CapCut con el video y la canción en pistas separadas.</div>}
             <button className="btn btn-p" disabled={grabando > 0} onClick={grabar}>{grabando ? "Creando video… " + grabando + "%" : "🎬 Crear video"}</button>
-            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 10 segundos).</div>}
+            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 15 segundos).</div>}
             {video && <><a className="btn btn-g" href={video.url} download={nombre}>⬇️ Descargar video</a>
               {puedeCompartir && <button className="btn btn-g" onClick={async () => { try { await navigator.share({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) {} }}>📲 Compartir</button>}
               {video.ext !== "mp4" && <div style={{ fontSize: 11.5, color: p.warn, maxWidth: 280 }}>Este navegador lo grabó en WEBM; para MP4 crealo desde Chrome actualizado o desde el celular.</div>}</>}
