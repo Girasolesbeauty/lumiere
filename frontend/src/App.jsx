@@ -19,36 +19,37 @@ const ticketTemaActivo = (cfg) => {
   const m = d.getMonth() + 1, dia = d.getDate();
   return m === 12 || (m === 1 && dia <= 6);
 };
-// Guirnalda con esferas y estrellas, abeto y copos: dibujos simples en negro que la térmica imprime nítidos
-const TK_GUIRNALDA = `<svg viewBox="0 0 272 44" width="100%" style="display:block;margin:0 auto 2px" xmlns="http://www.w3.org/2000/svg">
-  <path d="M2 6 Q36 26 68 8 T136 8 T204 8 T270 6" fill="none" stroke="#000" stroke-width="1.6"/>
-  ${[[24,15,"e"],[52,14,"l"],[84,15,"e"],[118,13,"l"],[152,14,"e"],[186,14,"l"],[218,15,"e"],[248,13,"l"]].map(([x, y, t]) => `<g><rect x="${x - 2.5}" y="${y}" width="5" height="4" fill="#000"/><circle cx="${x}" cy="${y + 11}" r="7" ${t === "e" ? 'fill="#000"' : 'fill="#fff" stroke="#000" stroke-width="1.6"'}/>${t === "e" ? `<path d="M${x - 4} ${y + 8} q4 -3 8 0" stroke="#fff" stroke-width="1.2" fill="none"/>` : `<path d="M${x - 7} ${y + 11} h14 M${x} ${y + 4} v14" stroke="#000" stroke-width="1"/>`}</g>`).join("")}
-  <path d="M4 1 l1.6 3.4 3.7.4 -2.8 2.5 .8 3.7 -3.3-1.9 -3.3 1.9 .8-3.7 -2.8-2.5 3.7-.4z" transform="translate(-1 0)" fill="#000"/>
-  <path d="M268 1 l1.6 3.4 3.7.4 -2.8 2.5 .8 3.7 -3.3-1.9 -3.3 1.9 .8-3.7 -2.8-2.5 3.7-.4z" transform="translate(-1 0)" fill="#000"/>
+// Guarda tejida tipo "sweater navideño" en píxeles (copos y arbolitos): bloques negros que la térmica imprime nítidos
+const TK_COPO = ["X..X..X", ".X.X.X.", "..XXX..", "XXX.XXX", "..XXX..", ".X.X.X.", "X..X..X"];
+const TK_PINO = ["...X...", "..XXX..", ".XXXXX.", "..XXX..", ".XXXXX.", "XXXXXXX", "...X..."];
+function tkSweater(invertida) {
+  const px = 4, cols = 68, filas = [];
+  const linea = Array(cols).fill("X").join(""), puntos = Array.from({ length: cols }, (_, i) => i % 2 ? "." : "X").join(""), vacia = Array(cols).fill(".").join("");
+  const motivos = Array.from({ length: 7 }, (_, r) => { let s = ""; for (let m = 0; s.length < cols; m++) s += "." + (m % 2 ? TK_PINO : TK_COPO)[r] + ".."; return s.slice(0, cols); });
+  // centra los motivos (7 de ancho cada 10)
+  const arriba = [linea, puntos, vacia], abajo = [vacia, puntos, linea];
+  (invertida ? [...abajo.slice().reverse(), ...motivos, ...arriba.slice().reverse()] : [...arriba, ...motivos, ...abajo]).forEach(f => filas.push(f));
+  const rects = filas.map((f, y) => [...f].map((c, x) => c === "X" ? `<rect x="${x * px}" y="${y * px}" width="${px}" height="${px}"/>` : "").join("")).join("");
+  return `<svg viewBox="0 0 ${cols * px} ${filas.length * px}" width="100%" shape-rendering="crispEdges" style="display:block;margin:0 auto" xmlns="http://www.w3.org/2000/svg"><g fill="#000">${rects}</g></svg>`;
+}
+const TK_SWEATER = tkSweater(false);
+// Título en banda negra con letras blancas (en SVG, así se imprime aunque la impresora no imprima fondos)
+const tkBanda = (txt, sub) => `<svg viewBox="0 0 272 ${sub ? 46 : 32}" width="100%" style="display:block;margin:6px auto 4px" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="272" height="${sub ? 46 : 32}" rx="4" fill="#000"/>
+  <text x="136" y="22" text-anchor="middle" fill="#fff" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="19" letter-spacing="3">${txt}</text>
+  ${sub ? `<text x="136" y="38" text-anchor="middle" fill="#fff" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="9.5" letter-spacing="3.5">${sub}</text>` : ""}
 </svg>`;
-const tkCopo = (x, y, r) => { const k = r * .38, e = r * .62; return `<g stroke="#000" stroke-width="1.3" stroke-linecap="round" fill="none" transform="translate(${x} ${y})">${[0, 60, 120, 180, 240, 300].map(a => `<g transform="rotate(${a})"><line x1="0" y1="0" x2="0" y2="${-r}"/><path d="M${-k} ${-e - k} L0 ${-e} L${k} ${-e - k}"/></g>`).join("")}</g>`; };
-const TK_ARBOL = `<svg viewBox="0 0 272 86" width="100%" style="display:block;margin:4px auto 0" xmlns="http://www.w3.org/2000/svg">
-  ${tkCopo(40, 30, 9)}${tkCopo(232, 30, 9)}${tkCopo(78, 62, 6)}${tkCopo(194, 62, 6)}${tkCopo(18, 70, 5)}${tkCopo(254, 70, 5)}
-  <path d="M136 6 l2 4.4 4.8.5 -3.6 3.2 1 4.8 -4.2-2.4 -4.2 2.4 1-4.8 -3.6-3.2 4.8-.5z" fill="#000"/>
-  <path d="M136 18 L114 44 H124 L106 62 H118 L98 78 H174 L154 62 H166 L148 44 H158 Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M120 40 Q136 48 152 38 M112 58 Q136 68 160 56" fill="none" stroke="#000" stroke-width="1.2" stroke-dasharray="2 2"/>
-  ${[[128, 34], [146, 50], [122, 52], [138, 70], [114, 72], [158, 72]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="#000"/>`).join("")}
-  <rect x="130" y="78" width="12" height="7" fill="#000"/>
-</svg>`;
-// Devuelve lo que se agrega al ticket: CSS, encabezado (debajo del logo) y pie. Vacío si el tema no está activo.
+// Devuelve lo que se agrega al ticket: CSS, encabezado (con el logo más chico) y pie. Vacío si el tema no está activo.
 function ticketNavidad(cfg) {
   if (!ticketTemaActivo(cfg)) return { css: "", arriba: "", pie: "" };
-  const anio = new Date().getMonth() === 0 ? new Date().getFullYear() : new Date().getFullYear() + 1;
+  const hoy = new Date(), anio = hoy.getMonth() === 0 ? hoy.getFullYear() : hoy.getFullYear() + 1;
   const msj = String((cfg && cfg.mensaje_tema) || "").trim() || "¡Gracias por elegirnos esta Navidad! Que tengas unas fiestas hermosas y un feliz " + anio + ".";
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return {
-    css: `.nav-tit{text-align:center;font-family:Georgia,'Times New Roman',serif;font-weight:bold;font-size:17px;letter-spacing:2px;margin:2px 0 0}
-      .nav-sub{text-align:center;font-size:10px;letter-spacing:3px;margin-bottom:2px}
-      .nav-sep{text-align:center;font-size:11px;letter-spacing:4px;margin:4px 0}
-      .nav-pie{border:1.5px solid #000;border-radius:8px;padding:6px 6px 4px;margin-top:6px}
-      .nav-msj{text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:12.5px;line-height:1.35;margin-top:2px}`,
-    arriba: `${TK_GUIRNALDA}<div class="nav-tit">✦ FELICES FIESTAS ✦</div><div class="nav-sub">NAVIDAD ${anio - 1}</div>`,
-    pie: `<div class="nav-pie">${TK_ARBOL}<div class="nav-msj">${esc(msj)}</div></div><div class="nav-sep">❄ ✦ ❄ ✦ ❄</div>`,
+    css: `img.logo{width:36mm!important;margin:6px auto 2px!important}
+      .nav-msj{text-align:center;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:12px;line-height:1.35;margin:8px 2px 8px;text-transform:none}`,
+    arriba: `${TK_SWEATER}<div class="nav-tit"></div>${tkBanda("FELICES FIESTAS", "NAVIDAD " + (anio - 1) + " · AÑO NUEVO " + anio)}`,
+    pie: `<div class="nav-msj">${esc(msj)}</div>${tkSweater(true)}`,
   };
 }
 
