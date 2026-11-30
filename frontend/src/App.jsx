@@ -41094,7 +41094,8 @@ function advClipDibujar(ctx, W, H, v, lt) {
   ctx.drawImage(v, W / 2 - w / 2, H / 2 - h / 2, w, h); return true;
 }
 // El fondo de video completo (con fundido entre tomas). Devuelve false si todavía no cargó ninguna
-function advFondoVideo(ctx, W, H, t, d) {
+function advFondoVideo(ctx, W, H, t, d, desen) {
+  if (desen > 0) { ctx.save(); try { ctx.filter = "blur(" + Math.round(desen) + "px)"; } catch (e) {} ctx.translate(W / 2, H / 2); ctx.scale(1.12, 1.12); ctx.translate(-W / 2, -H / 2); const ok = advFondoVideo(ctx, W, H, t, d, 0); ctx.restore(); return ok; }
   const vs = d.clips || []; let i = 0; ADV_CLIPS.forEach((c, j) => { if (t >= c[1]) i = j; });
   const lt = t - ADV_CLIPS[i][1], fund = i > 0 ? flyEase(lt / .6) : 1;
   let ok = false;
@@ -41142,13 +41143,13 @@ function advCiudadCanvas(ctx, W, H, ox, oy, s, prendidas, t, conVideo) {
   // edificios de atrás, a todo lo ancho
   const kx = W / 360, gy = oy + (ADV_ALTO - 4) * s;
   // más ciudad al fondo: edificios lejanos con muchas luces encendidas
-  if (!conVideo) for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 18; i++) {
     const bw = (34 + (i * 29) % 34) * kx, bx = i * (W / 16) - 14 * kx, bh = (70 + (i * 53) % 170) * s;
     ctx.fillStyle = i % 2 ? "#19143e" : "#1f1a4a"; ctx.fillRect(bx, gy - bh, bw, bh + 4 * s);
     for (let r = 0; r < Math.floor(bh / (13 * s)); r++) for (let c = 0; c < Math.floor(bw / (9 * kx)); c++) if (((r * 5 + c * 11 + i * 7) % 7) < 3) { ctx.fillStyle = (r + c + i) % 5 === 0 ? "#fff1c4" : "#ffd98a"; ctx.globalAlpha = (r + c + i) % 4 === 0 ? .25 + .5 * (1 + Math.sin(t * 2 + r * 3 + c + i)) / 2 : .6; ctx.fillRect(bx + 4 * kx + c * 9 * kx, gy - bh + 6 * s + r * 13 * s, 4 * kx, 5 * s); }
     ctx.globalAlpha = 1;
   }
-  if (!conVideo) ADV_SKY.forEach(([x, w, h, k], i) => {
+  ADV_SKY.forEach(([x, w, h, k], i) => {
     ctx.fillStyle = k ? "#221b48" : "#1a1538"; ctx.fillRect(x * kx, H - h * s, w * kx, h * s);
     ctx.fillStyle = "#ffd98a";
     for (let r = 0; r < Math.floor(h / 12); r++) for (let c = 0; c < Math.floor((w - 6) / 7); c++) if (((r * 7 + c * 13 + i * 5) % 9) < 2) { ctx.globalAlpha = (r + c + i) % 4 === 0 ? .15 + .4 * (1 + Math.sin(t * 2 + r + c)) / 2 : .5; ctx.fillRect((x + 4 + c * 7) * kx, H - h * s + (8 + r * 12) * s, 3 * kx, 4 * s); }
@@ -41441,10 +41442,13 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   const t = advWarp(tReal), u = W / 1080, dia = d.dia;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0f0c2e"); g.addColorStop(.45, "#241a52"); g.addColorStop(.8, "#4a2768"); g.addColorStop(1, "#7a3466");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const conV = advFondoVideo(ctx, W, H, tReal, d);
+  const conV = advFondoVideo(ctx, W, H, tReal, d, 20 * u);
   if (conV) { const gvv = ctx.createLinearGradient(0, 0, 0, H); gvv.addColorStop(0, "rgba(10,8,34,.42)"); gvv.addColorStop(.5, "rgba(14,10,40,.12)"); gvv.addColorStop(1, "rgba(10,8,34,.5)"); ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H); }
   else { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
   const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((t - 5.2) / .8);
+  // el calendario aparece con un efecto: sube y se agranda un poco desde abajo mientras se prende con un destello dorado
+  const entra = conV ? flyEase((t - .15) / 1.5) : 1;
+  ctx.save(); ctx.globalAlpha *= entra; ctx.translate(W / 2, H); ctx.scale(.9 + .1 * entra, .9 + .1 * entra); ctx.translate(-W / 2, -H + (1 - entra) * 60 * u);
   // encabezado: logo + "New York Christmas" + título
   let y0 = 80 * u;
   ctx.save(); ctx.globalAlpha = flyEase(t / .6) * (1 - zoom * .6);
@@ -41462,6 +41466,9 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   for (let n = 1; n <= 25; n++) { if (n === dia) continue; const v = ADV_VENT[n]; advVentanaCanvas(ctx, ox + v.x * s, oy + v.y * s, v.w * s, v.h * s, n, prendeV(n), { icono: d.iconos && d.iconos[n - 1], k: s }); }
   const vh = ADV_VENT[dia], pul = t > 1.4 && t < 2.6 ? (.5 + .5 * Math.sin((t - 1.4) * 9)) : 0;
   if (zoom <= 0) advVentanaCanvas(ctx, ox + vh.x * s, oy + vh.y * s, vh.w * s, vh.h * s, dia, 0, { pulso: pul, k: s });
+  ctx.restore();
+  if (conV && t > .1 && t < 2.4) { const k = (t - .1) / 2.3; ctx.save(); ctx.globalCompositeOperation = "lighter"; const gb = ctx.createLinearGradient(0, H * (1.1 - k * 1.2), 0, H * (1.1 - k * 1.2) - 260 * u); gb.addColorStop(0, "rgba(255,214,140,0)"); gb.addColorStop(.5, "rgba(255,226,160," + (.22 * Math.sin(Math.PI * k)) + ")"); gb.addColorStop(1, "rgba(255,214,140,0)"); ctx.fillStyle = gb; ctx.fillRect(0, 0, W, H); ctx.restore();
+    for (let i = 0; i < 26; i++) { const px = ((i * 211) % 1000) / 1000 * W, py = H * (1 - k) - ((i * 97) % 300) * u + 160 * u; ctx.save(); ctx.globalAlpha = Math.sin(Math.PI * k) * .8; advGlowCanvas(ctx, px, py, 18 * u, 1); ctx.restore(); } }
   // la noche tapa la ciudad (el violeta de la tienda y la foto de la escena del día) y la ventana de hoy viene al centro:
   // se prende la luz, se pone el sello, se abren las dos hojas y aparece la sorpresa
   if (zoom > 0) {
