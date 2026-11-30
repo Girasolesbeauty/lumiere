@@ -34350,7 +34350,7 @@ const ADV_FACHADA_SVG = (() => {
       if (c < ADV_COLS - 1) { const sx = x + ADV_VW + 8, sy = y + 12 + ((c + f) % 2) * 14, col = ["#ffe08a", "#fff6dd", "#ff9ad5", "#9fd8ff"][(c + f) % 4]; s += '<circle class="a' + (1 + (c % 3)) + '" cx="' + sx + '" cy="' + sy + '" r="9" fill="url(#afBr)" opacity=".8"/><path class="afEst" style="animation-delay:' + ((c * 3 + f * 2) * .21).toFixed(2) + 's" d="' + advDestello(sx, sy, 6) + '" fill="' + col + '"/>'; }
     }
     // habitaciones de los pabellones: simplemente prendidas, con lucecitas navideñas (no son botones)
-    [24, 58, 284, 318].forEach((hx, k) => {
+    [34, 62, 280, 308].forEach((hx, k) => {
       const hy = y + 4, hw = 18, hh = 36, col = L[(k + f * 2) % L.length];
       s += '<rect x="' + (hx - 3) + '" y="' + (hy - 3) + '" width="' + (hw + 6) + '" height="' + (hh + 6) + '" fill="#cfc8b6"/><rect x="' + hx + '" y="' + hy + '" width="' + hw + '" height="' + hh + '" fill="url(#afVid)" opacity=".92"/>' +
         '<path d="M' + (hx + hw / 2) + ' ' + hy + ' V' + (hy + hh) + ' M' + hx + ' ' + (hy + hh * .4) + ' H' + (hx + hw) + '" stroke="#b9ad90" stroke-width=".9"/>' +
@@ -34362,7 +34362,7 @@ const ADV_FACHADA_SVG = (() => {
   // Planta baja: gran guirnalda con bolas doradas y moños, vidrieras con regalos, entrada con alfombra roja
   s += '<rect x="14" y="482" width="332" height="78" fill="#ece6d6"/>';
   for (let y = 494; y < 560; y += 10) s += '<line x1="14" y1="' + y + '" x2="346" y2="' + y + '" stroke="#cfc8b6" stroke-width=".8"/>';
-  [[24, 52], [104, 40], [216, 40], [284, 52]].forEach(([x, w], i) => {
+  [[32, 44], [104, 40], [216, 40], [270, 44]].forEach(([x, w], i) => {
     s += '<rect x="' + (x - 2) + '" y="504" width="' + (w + 4) + '" height="50" fill="#7d0c1c"/><rect x="' + x + '" y="506" width="' + w + '" height="46" fill="url(#afVid)"/>' + toldo(x - 4, 494, w + 8, 12);
     [[6, 14, 0], [20, 20, 3], [34, 12, 1]].forEach(([dx, h, k]) => { s += '<rect x="' + (x + dx) + '" y="' + (552 - h) + '" width="' + (h * .9) + '" height="' + h + '" fill="' + L[(k + i) % L.length] + '"/><rect x="' + (x + dx + h * .38) + '" y="' + (552 - h) + '" width="' + (h * .14) + '" height="' + h + '" fill="#fff6dd" opacity=".9"/>'; });
     s += '<rect class="a' + (1 + (i % 3)) + '" x="' + (x - 1) + '" y="505" width="' + (w + 2) + '" height="48" fill="none" stroke="#fff3c4" stroke-width="2" stroke-linecap="round" stroke-dasharray="0 4"/>';
