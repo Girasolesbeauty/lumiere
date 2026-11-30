@@ -31856,6 +31856,13 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-adv-regalos.compacto{flex-wrap:nowrap;gap:6px;max-width:430px;margin:4px auto 12px;padding:16px 8px 10px;border:1px solid rgba(217,189,126,.45);border-radius:18px;background:rgba(255,255,255,.06)}
 .tw .tw-adv-regalos.compacto .tw-adv-pg{width:calc(33.333% - 4px);font-size:12px}.tw-adv-regalos.compacto .tw-adv-pg .img{width:100%;height:auto;aspect-ratio:1/1}
 .tw-adv-vermas{display:block;margin:0 auto 14px;font-family:"TwJO",sans-serif;font-weight:500}
+.tw-adv-chispas{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.tw-adv-chispas i{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);background:#fff3c4;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);opacity:0;filter:drop-shadow(0 0 5px #ffd56b);animation:twAdvChispa var(--d) ease-in-out var(--del) infinite}
+@keyframes twAdvChispa{0%,100%{opacity:0;transform:scale(.2) rotate(0)}45%{opacity:.95;transform:scale(1) rotate(45deg)}}
+.tw-adv-v.prendida:not(.recien):not(.hoy){animation:twAdvTitila 4.2s ease-in-out infinite}
+.tw-adv-v.prendida:nth-child(3n):not(.recien):not(.hoy){animation-delay:-1.4s}.tw-adv-v.prendida:nth-child(3n+1):not(.recien):not(.hoy){animation-delay:-2.8s}
+@keyframes twAdvTitila{0%,100%{filter:brightness(1)}50%{filter:brightness(1.14) drop-shadow(0 0 6px rgba(255,208,110,.75))}}
+@media (prefers-reduced-motion:reduce){.tw-adv-chispas i{animation:none;opacity:.5}.tw-adv-v.prendida{animation:none!important}}
 .tw-adv-alcance{margin:6px 0 10px!important;font-size:13px;opacity:.95}.tw-adv-alcance b{color:#ffe39a}
 /* Con muchos productos en la ventana: la tarjeta se ensancha en la compu y en el celular los productos van de a tres, así no queda una columna larguísima */
 .tw-adv-escena.muchos{max-width:760px}
@@ -34404,6 +34411,9 @@ function TwAdvCiudad() {
 }
 // Copos de nieve (HTML, para que caigan con CSS)
 const ADV_NIEVE = Array.from({ length: 46 }, (_, i) => ({ l: ((i * 137) % 100) + "%", s: (1 + (i % 3)) + "px", o: .35 + (i % 4) * .15, d: (9 + (i % 6) * 2.2) + "s", del: (-(i * 1.7) % 14) + "s", x: ((i % 5) - 2) * 18 + "px" }));
+// Chispas doradas que titilan alrededor de la tarjeta
+const ADV_CHISPAS = Array.from({ length: 22 }, (_, i) => ({ x: ((i * 47 + 11) % 96) + "%", y: ((i * 31 + 7) % 92) + "%", s: (8 + (i % 4) * 5) + "px", d: (2.6 + (i % 5) * .7) + "s", del: (-(i * .63) % 6) + "s" }));
+const TwAdvChispas = () => <div className="tw-adv-chispas" aria-hidden="true">{ADV_CHISPAS.map((k, i) => <i key={i} style={{ "--x": k.x, "--y": k.y, "--s": k.s, "--d": k.d, "--del": k.del }} />)}</div>;
 const TwAdvNieve = () => <div className="tw-adv-nieve" aria-hidden="true">{ADV_NIEVE.map((k, i) => <i key={i} style={{ left: k.l, "--s": k.s, "--o": k.o, "--d": k.d, "--del": k.del, "--x": k.x }} />)}</div>;
 // ── Lo que se ve adentro de cada ventana: 25 escenas de Navidad en Nueva York y de películas navideñas (caja de 100x100).
 // En la carga del día se elige una (o un emoji propio); por defecto, una distinta para cada día
@@ -34976,6 +34986,7 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
             <a className="tw-adv-credito" href={f[2]} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>📷 {f[0]} · {f[1]} · Wikimedia Commons</a>
           </> : null; })()}
           <TwAdvNieve />
+          <TwAdvChispas />
           <div className={"tw-adv-escena " + abriendo.fase + (prods.length > 4 ? " muchos" : "")} onClick={e => e.stopPropagation()}>
             <button className="tw-adv-cerrar" onClick={cerrarDia} aria-label="Cerrar">×</button>
             <div className="tw-adv-rayos" aria-hidden="true" />
