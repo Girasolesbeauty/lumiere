@@ -34337,6 +34337,13 @@ const ADV_FACHADA_SVG = (() => {
   s += '<rect x="14" y="105" width="332" height="455" fill="url(#afPiedra)"/><rect x="92" y="105" width="176" height="455" fill="#fffdf6" opacity=".4"/><rect x="90" y="105" width="3" height="455" fill="#cfc8b6"/><rect x="267" y="105" width="3" height="455" fill="#cfc8b6"/>';
   for (let y = 112; y < 480; y += 14) s += '<rect x="14" y="' + y + '" width="332" height="1" fill="#d6cfbd" opacity=".7"/>';
   s += tira(17, 108, 17, 486, 6, 2.2) + tira(343, 108, 343, 486, 6, 2.2);
+  // las torrecitas de las esquinas son cilindros que bajan por todo el edificio, con ventanitas angostas en cada piso
+  [14, 346].forEach((x, i) => {
+    s += '<rect x="' + (x - 10) + '" y="74" width="20" height="486" fill="#efe9dc"/><rect x="' + (x - 10) + '" y="74" width="6" height="486" fill="#d3ccba" opacity=".8"/><rect x="' + (x + 5) + '" y="74" width="5" height="486" fill="#fffdf6" opacity=".7"/>';
+    for (let y = 96; y < 482; y += 14) s += '<rect x="' + (x - 10) + '" y="' + y + '" width="20" height="1" fill="#cfc8b6" opacity=".8"/>';
+    for (let f = 0; f < ADV_PISOS; f++) { const wy = ADV_VY0 + f * ADV_VDY + 6; s += '<rect x="' + (x - 4.5) + '" y="' + wy + '" width="9" height="30" rx="4.5" fill="#b9ad90"/><rect x="' + (x - 3.2) + '" y="' + (wy + 1.3) + '" width="6.4" height="27.4" rx="3.2" fill="url(#afVid)" opacity=".92"/><path d="M' + (x - 3.2) + ' ' + (wy + 12) + ' H' + (x + 3.2) + '" stroke="#b9ad90" stroke-width=".7"/>'; }
+    s += tira(x - 8.5, 96, x - 8.5, 482, 6, 2) + tira(x + 8.5, 96, x + 8.5, 482, 6, 2);
+  });
   for (let f = 0; f < ADV_PISOS; f++) {
     const y = ADV_VY0 + f * ADV_VDY;
     if (f > 0) s += '<rect x="14" y="' + (y - 16) + '" width="332" height="3" fill="#cfc8b6"/>' + guirnalda(y - 16, 20, 340, 28, 3, 3.4, true);
