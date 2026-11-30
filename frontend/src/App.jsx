@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect, useLayoutEffect, useRef, useMemo, Fragment, Component } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { getProductos, createVenta, getClientes, getFlujo, getPuntoEquilibrio, agregarEgreso, getResumenFinanzas, getVentas, getAlertasStock, getCupones, createCupon, updateCupon, getRanking, getReglas, createRegla as createReglaWA, updateRegla as updateReglaWA, login, register } from "./api";
 import API from "./api";
 import { ADV_ILUS } from "./advIlus";
@@ -41082,44 +41083,25 @@ function flyDibujar(ctx, W, H, t, d) {
 }
 // Halloween en la tienda online: fechas, textos, juego "¿Dulce o truco?" (premios) y sector "Tu look de Halloween"
 // ── Calendario de Adviento: carga de los 25 días y video de la ventana del día encendiéndose (para Instagram) ──
-// Apertura con tomas reales del Hotel Plaza (public/adviento/fachada.mp4 y entrada.mp4) y después el calendario (15 s)
-const ADV_INTRO = 7, ADV_VID = 15 + ADV_INTRO;
-const ADV_CLIPS = [["fachada", 0, 4], ["entrada", 4, 7]];
+// Fondo con tomas reales del Hotel Plaza (public/adviento/fondo1-4.mp4) durante todo el video; encima va el calendario
+const ADV_VID = 15;
+const ADV_CLIPS = [["fondo1", 0], ["fondo2", 4.2], ["fondo3", 7.7], ["fondo4", 11.4]];
 // Pone el clip en el segundo que toca sin trabar la reproducción (si se desfasó, lo corrige)
-function advClipDibujar(ctx, W, H, v, lt, zoomIni) {
-  if (!v || v.readyState < 2) return false;
-  try { if (v.paused || Math.abs(v.currentTime - lt) > .3) { v.currentTime = Math.max(0, lt); v.play().catch(() => {}); } } catch (e) {}
-  const k = Math.max(W / v.videoWidth, H / v.videoHeight) * (zoomIni + .06 * Math.min(1, lt / 4)), w = v.videoWidth * k, h = v.videoHeight * k;
+function advClipDibujar(ctx, W, H, v, lt) {
+  if (!v || !v.videoWidth) return false;
+  try { if (v.paused || Math.abs(v.currentTime - lt) > .3) { v.currentTime = Math.max(0, Math.min(lt, (v.duration || lt) - .05)); v.play().catch(() => {}); } } catch (e) {}
+  const k = Math.max(W / v.videoWidth, H / v.videoHeight) * (1 + .05 * Math.min(1, lt / 4)), w = v.videoWidth * k, h = v.videoHeight * k;
   ctx.drawImage(v, W / 2 - w / 2, H / 2 - h / 2, w, h); return true;
 }
-function advIntroCanvas(ctx, W, H, t, d) {
-  const u = W / 1080, i = t < ADV_CLIPS[0][2] ? 0 : 1, c = ADV_CLIPS[i], lt = t - c[1], vs = d.clips || [];
-  ctx.fillStyle = "#0b0a14"; ctx.fillRect(0, 0, W, H);
-  ctx.save(); const cf = i === 1 ? flyEase(lt / .5) : 1;
-  if (i === 1) advClipDibujar(ctx, W, H, vs[0], vs[0] && vs[0].duration ? Math.min(vs[0].duration - .05, c[2] - ADV_CLIPS[0][1]) : 0, 1);
-  ctx.globalAlpha = cf; advClipDibujar(ctx, W, H, vs[i], lt, 1); ctx.restore();
-  // velo para que la letra se lea sobre la foto
-  const gv = ctx.createLinearGradient(0, 0, 0, H); gv.addColorStop(0, "rgba(8,6,20,.55)"); gv.addColorStop(.3, "rgba(8,6,20,.1)"); gv.addColorStop(.6, "rgba(8,6,20,.15)"); gv.addColorStop(1, "rgba(8,6,20,.6)"); ctx.fillStyle = gv; ctx.fillRect(0, 0, W, H);
-  // logo
-  const la = flyEase(t / .8);
-  if (d.logo) { ctx.save(); ctx.globalAlpha = la; ctx.beginPath(); ctx.arc(W / 2, 150 * u, 60 * u, 0, Math.PI * 2); ctx.clip(); const k = Math.max(120 * u / d.logo.width, 120 * u / d.logo.height); ctx.drawImage(d.logo, W / 2 - d.logo.width * k / 2, 150 * u - d.logo.height * k / 2, d.logo.width * k, d.logo.height * k); ctx.restore(); ctx.save(); ctx.globalAlpha = la; ctx.strokeStyle = "#e8cf8f"; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.arc(W / 2, 150 * u, 61 * u, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
-  const linea = (txt, y, fuente, color, ini, sp) => { const a = flyEase((t - ini) / .8); if (a <= 0) return; ctx.save(); ctx.globalAlpha = a * (t > ADV_INTRO - .5 ? Math.max(0, (ADV_INTRO - t) / .5) : 1); ctx.translate(0, (1 - a) * 24 * u); ctx.textAlign = "center"; ctx.font = fuente; ctx.fillStyle = color; ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 24 * u; if (sp) ctx.letterSpacing = sp * u + "px"; ctx.fillText(txt, W / 2 + (sp ? sp * u / 2 : 0), y); ctx.restore(); };
-  if (t < ADV_CLIPS[0][2] - .2) { linea("NAVIDAD EN NUEVA YORK", H * .62, advFont(600, 34 * u), "#f3e3b8", .8, 10); linea("Te esperan", H * .69, advSerif(76 * u), "#fff", 1.3); linea("25 ventanas", H * .76, advSerif(120 * u), "#e8cf8f", 1.9); }
-  else { linea("y detrás de cada ventana…", H * .66, advSerif(70 * u), "#fff", 4.4); linea("una sorpresa", H * .74, advSerif(112 * u), "#e8cf8f", 5.1); linea("te espera", H * .81, advSerif(70 * u), "#fff", 5.7); }
-  // polvo dorado
-  for (let n = 0; n < 40; n++) { const sx = ((n * 211) % 1000) / 1000 * W + Math.sin(t * .8 + n) * 18 * u, sy = H - (((n * 137) % 1000) / 1000 * H + t * (30 + (n % 5) * 14) * u) % H; ctx.fillStyle = "rgba(255,226,150," + (.25 + (n % 4) * .12) + ")"; ctx.beginPath(); ctx.arc(sx, sy, (1.5 + (n % 3)) * u, 0, Math.PI * 2); ctx.fill(); }
-}
-function advDibujarVideo(ctx, W, H, tReal, d) {
-  const hayClips = d.clips && d.clips.some(v => v && v.readyState >= 2);
-  if (!hayClips) return advDibujarCalendario(ctx, W, H, Math.max(0, tReal - ADV_INTRO), d);
-  if (tReal < ADV_INTRO) {
-    advDibujarCalendario(ctx, W, H, 0, d);
-    const sale = tReal > ADV_INTRO - .6 ? (ADV_INTRO - tReal) / .6 : 1;
-    ctx.save(); ctx.globalAlpha = flyEase(Math.min(1, sale)); advIntroCanvas(ctx, W, H, tReal, d); ctx.restore();
-    return;
-  }
-  d.clips.forEach(v => { try { if (v && !v.paused) v.pause(); } catch (e) {} });
-  advDibujarCalendario(ctx, W, H, tReal - ADV_INTRO, d);
+// El fondo de video completo (con fundido entre tomas). Devuelve false si todavía no cargó ninguna
+function advFondoVideo(ctx, W, H, t, d) {
+  const vs = d.clips || []; let i = 0; ADV_CLIPS.forEach((c, j) => { if (t >= c[1]) i = j; });
+  const lt = t - ADV_CLIPS[i][1], fund = i > 0 ? flyEase(lt / .6) : 1;
+  let ok = false;
+  if (i > 0 && fund < 1) ok = advClipDibujar(ctx, W, H, vs[i - 1], t - ADV_CLIPS[i - 1][1]);
+  ctx.save(); ctx.globalAlpha = fund; const ok2 = advClipDibujar(ctx, W, H, vs[i], lt); ctx.restore();
+  vs.forEach((v, j) => { if (j !== i && j !== i - 1) { try { if (v && !v.paused) v.pause(); } catch (e) {} } });
+  return ok || ok2;
 }
 // Tiempo de la animación según el tiempo real del video: la apertura de la ventana va más despacio para que se vea todo
 const advWarp = (t) => t < 2.2 ? t : t < 9 ? 2.2 + (t - 2.2) * (4.8 / 6.8) : 7 + (t - 9);
@@ -41155,18 +41137,18 @@ function advVentanaCanvas(ctx, x, y, w, h, n, prendida, opts) {
 let ADV_FACH_IMG = null;
 const advFachadaImg = () => { if (!ADV_FACH_IMG && typeof Image !== "undefined") { ADV_FACH_IMG = new Image(); ADV_FACH_IMG.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ADV_FACHADA_SVG); } return ADV_FACH_IMG; };
 // Ciudad, fachada y árbol en (ox, oy) con escala s (lienzo de 360x700). prendidas: cuántas ventanas (puede ser con coma)
-function advCiudadCanvas(ctx, W, H, ox, oy, s, prendidas, t) {
+function advCiudadCanvas(ctx, W, H, ox, oy, s, prendidas, t, conVideo) {
   const brillo = Math.min(1, prendidas / 25), X = (v) => ox + v * s, Y = (v) => oy + (v + ADV_TOP) * s;
   // edificios de atrás, a todo lo ancho
   const kx = W / 360, gy = oy + (ADV_ALTO - 4) * s;
   // más ciudad al fondo: edificios lejanos con muchas luces encendidas
-  for (let i = 0; i < 18; i++) {
+  if (!conVideo) for (let i = 0; i < 18; i++) {
     const bw = (34 + (i * 29) % 34) * kx, bx = i * (W / 16) - 14 * kx, bh = (70 + (i * 53) % 170) * s;
     ctx.fillStyle = i % 2 ? "#19143e" : "#1f1a4a"; ctx.fillRect(bx, gy - bh, bw, bh + 4 * s);
     for (let r = 0; r < Math.floor(bh / (13 * s)); r++) for (let c = 0; c < Math.floor(bw / (9 * kx)); c++) if (((r * 5 + c * 11 + i * 7) % 7) < 3) { ctx.fillStyle = (r + c + i) % 5 === 0 ? "#fff1c4" : "#ffd98a"; ctx.globalAlpha = (r + c + i) % 4 === 0 ? .25 + .5 * (1 + Math.sin(t * 2 + r * 3 + c + i)) / 2 : .6; ctx.fillRect(bx + 4 * kx + c * 9 * kx, gy - bh + 6 * s + r * 13 * s, 4 * kx, 5 * s); }
     ctx.globalAlpha = 1;
   }
-  ADV_SKY.forEach(([x, w, h, k], i) => {
+  if (!conVideo) ADV_SKY.forEach(([x, w, h, k], i) => {
     ctx.fillStyle = k ? "#221b48" : "#1a1538"; ctx.fillRect(x * kx, H - h * s, w * kx, h * s);
     ctx.fillStyle = "#ffd98a";
     for (let r = 0; r < Math.floor(h / 12); r++) for (let c = 0; c < Math.floor((w - 6) / 7); c++) if (((r * 7 + c * 13 + i * 5) % 9) < 2) { ctx.globalAlpha = (r + c + i) % 4 === 0 ? .15 + .4 * (1 + Math.sin(t * 2 + r + c)) / 2 : .5; ctx.fillRect((x + 4 + c * 7) * kx, H - h * s + (8 + r * 12) * s, 3 * kx, 4 * s); }
@@ -41200,6 +41182,19 @@ function advCiudadCanvas(ctx, W, H, ox, oy, s, prendidas, t) {
     if (on < 1) { ctx.fillStyle = "#e8c77a"; ctx.globalAlpha = .35 * (1 - on); ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), r * .8, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; } });
   advGlowCanvas(ctx, X(180), Y(A.top), (16 + brillo * 18) * s, .45 + brillo * .55);
   ctx.save(); ctx.translate(X(180), Y(A.top)); ctx.scale(s, s); const ge = ctx.createLinearGradient(0, -16, 0, 16); ge.addColorStop(0, "#fff6da"); ge.addColorStop(1, "#e2b75c"); ctx.fillStyle = ge; ctx.globalAlpha = .6 + brillo * .4; ctx.fill(new Path2D(advEstrella(13 + brillo * 3))); ctx.restore();
+}
+// El personaje navideño del día como imagen para el lienzo (se arma una vez con el mismo dibujo de la tienda)
+const ADV_PERS_IMG = {};
+function advPersonajeImg(dia) {
+  const k = (Math.max(1, dia) - 1) % ADV_PERSONAJES.length;
+  if (!ADV_PERS_IMG[k] && typeof Image !== "undefined" && typeof document !== "undefined") {
+    try {
+      const div = document.createElement("div"), root = createRoot(div);
+      flushSync(() => root.render(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 100" width="240" height="300">{ADV_PERSONAJES[k][2]}</svg>));
+      const im = new Image(); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(div.innerHTML); ADV_PERS_IMG[k] = im; setTimeout(() => { try { root.unmount(); } catch (e) {} }, 0);
+    } catch (e) {}
+  }
+  return ADV_PERS_IMG[k];
 }
 // Escenas como imágenes para el lienzo del video (se cargan una vez)
 const ADV_ESC_IMG = {};
@@ -41391,20 +41386,28 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
   }
   // la película que toca ver ese día (como el globo de la tienda)
   if (d.peli) {
-    const pw = cw - 120 * u, iw = pw - 64 * u;
-    ctx.font = advMS(800, 36 * u); const lT = flyLineas(ctx, d.peli.titulo + (d.peli.anio ? " (" + d.peli.anio + ")" : ""), iw, 2);
-    ctx.font = advMS(500, 28 * u); const lE = d.peli.escena ? flyLineas(ctx, "Buscá la escena: " + d.peli.escena, iw, 3) : [];
-    const ph = 30 * u + 34 * u + 44 * u + lT.length * 44 * u + (lE.length ? 10 * u + lE.length * 36 * u : 0) + 26 * u;
+    const pw = cw - 120 * u, zp = 190 * u, iw = pw - 64 * u - zp;
+    ctx.font = advMS(800, 36 * u); const lT = flyLineas(ctx, d.peli.titulo + (d.peli.anio ? " (" + d.peli.anio + ")" : ""), iw, 3);
+    ctx.font = advMS(500, 28 * u); const lE = d.peli.escena ? flyLineas(ctx, "Buscá la escena: " + d.peli.escena, iw, 4) : [];
+    const ph = Math.max(30 * u + 34 * u + 44 * u + lT.length * 44 * u + (lE.length ? 10 * u + lE.length * 36 * u : 0) + 26 * u, 250 * u);
     B.push({ propio: true, h: ph + 30 * u, f: (yy) => {
       const a = flyEase((t - 9.0) / .6); if (a <= 0) return;
       const x0 = mx - pw / 2, y0 = yy + (1 - a) * 40 * u;
       ctx.save(); ctx.globalAlpha *= a; ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 24 * u; ctx.shadowOffsetY = 8 * u; ctx.fillStyle = "#fffdf6"; flyRect(ctx, x0, y0, pw, ph, 36 * u); ctx.fill(); sombra(false);
       ctx.strokeStyle = "#d9bd7e"; ctx.lineWidth = 4 * u; ctx.stroke();
+      // el personajito del día: se asoma con un rebote y saluda moviéndose de lado a lado
+      const pim = advPersonajeImg(d.dia);
+      if (pim && pim.complete && pim.naturalWidth) {
+        const pa = flyEase((t - 9.3) / .6), ph2 = 210 * u, pw2 = ph2 * .8, bob = Math.sin(t * 3.2) * .05;
+        ctx.save(); ctx.beginPath(); flyRect(ctx, x0, y0, pw, ph, 36 * u); ctx.clip();
+        ctx.translate(x0 + 24 * u + pw2 / 2, y0 + ph - 14 * u + (1 - pa) * 220 * u); ctx.rotate(bob); ctx.drawImage(pim, -pw2 / 2, -ph2, pw2, ph2); ctx.restore();
+      }
+      const tx = x0 + 32 * u + zp;
       ctx.textAlign = "left"; let y2 = y0 + 30 * u + 28 * u;
-      ctx.font = advMS(700, 24 * u); ctx.letterSpacing = (2.4 * u) + "px"; ctx.fillStyle = "#b8892e"; ctx.fillText("🎬 MARATÓN NAVIDEÑA · DÍA " + d.dia, x0 + 32 * u, y2); ctx.letterSpacing = "0px"; y2 += 44 * u;
-      ctx.font = advMS(500, 30 * u); ctx.fillStyle = "#3a2a24"; ctx.fillText("Hoy toca ver", x0 + 32 * u, y2); y2 += 6 * u;
-      ctx.font = advMS(800, 36 * u); ctx.fillStyle = "#8e1530"; lT.forEach((l, i) => ctx.fillText(l + (i === lT.length - 1 ? " 🍿" : ""), x0 + 32 * u, y2 + 40 * u + i * 44 * u)); y2 += lT.length * 44 * u + 10 * u;
-      if (lE.length) { ctx.font = advMS(500, 28 * u); ctx.fillStyle = "#6b4a3a"; lE.forEach((l, i) => ctx.fillText(l, x0 + 32 * u, y2 + 30 * u + i * 36 * u)); }
+      ctx.font = advMS(700, 22 * u); ctx.letterSpacing = (2 * u) + "px"; ctx.fillStyle = "#b8892e"; ctx.fillText("🎬 MARATÓN NAVIDEÑA · DÍA " + d.dia, tx, y2); ctx.letterSpacing = "0px"; y2 += 44 * u;
+      ctx.font = advMS(500, 30 * u); ctx.fillStyle = "#3a2a24"; ctx.fillText("Hoy toca ver", tx, y2); y2 += 6 * u;
+      ctx.font = advMS(800, 36 * u); ctx.fillStyle = "#8e1530"; lT.forEach((l, i) => ctx.fillText(l + (i === lT.length - 1 ? " 🍿" : ""), tx, y2 + 40 * u + i * 44 * u)); y2 += lT.length * 44 * u + 10 * u;
+      if (lE.length) { ctx.font = advMS(500, 28 * u); ctx.fillStyle = "#6b4a3a"; lE.forEach((l, i) => ctx.fillText(l, tx, y2 + 30 * u + i * 36 * u)); }
       ctx.restore();
     } });
   }
@@ -41434,11 +41437,13 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
   ctx.restore();
   return alto * esc;
 }
-function advDibujarCalendario(ctx, W, H, tReal, d) {
+function advDibujarVideo(ctx, W, H, tReal, d) {
   const t = advWarp(tReal), u = W / 1080, dia = d.dia;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0f0c2e"); g.addColorStop(.45, "#241a52"); g.addColorStop(.8, "#4a2768"); g.addColorStop(1, "#7a3466");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill();
+  const conV = advFondoVideo(ctx, W, H, tReal, d);
+  if (conV) { const gvv = ctx.createLinearGradient(0, 0, 0, H); gvv.addColorStop(0, "rgba(10,8,34,.42)"); gvv.addColorStop(.5, "rgba(14,10,40,.12)"); gvv.addColorStop(1, "rgba(10,8,34,.5)"); ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H); }
+  else { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
   const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((t - 5.2) / .8);
   // encabezado: logo + "New York Christmas" + título
   let y0 = 80 * u;
@@ -41453,7 +41458,7 @@ function advDibujarCalendario(ctx, W, H, tReal, d) {
   const prendeV = (n) => n < dia ? flyEase((t - .5 - n * .06) / .25) : 0;
   let encendidas = 0; for (let n = 1; n < dia; n++) encendidas += prendeV(n);
   const flick = [1, 0, 0, 1, 0, 1, 1, 1], tf = (t - 3.0) / .07, luzHoy = t < 3.0 ? 0 : tf >= flick.length ? 1 : flick[Math.floor(tf)];
-  advCiudadCanvas(ctx, W, H, ox, oy, s, encendidas + (t > 4.2 ? 1 : 0), t);
+  advCiudadCanvas(ctx, W, H, ox, oy, s, encendidas + (t > 4.2 ? 1 : 0), t, conV);
   for (let n = 1; n <= 25; n++) { if (n === dia) continue; const v = ADV_VENT[n]; advVentanaCanvas(ctx, ox + v.x * s, oy + v.y * s, v.w * s, v.h * s, n, prendeV(n), { icono: d.iconos && d.iconos[n - 1], k: s }); }
   const vh = ADV_VENT[dia], pul = t > 1.4 && t < 2.6 ? (.5 + .5 * Math.sin((t - 1.4) * 9)) : 0;
   if (zoom <= 0) advVentanaCanvas(ctx, ox + vh.x * s, oy + vh.y * s, vh.w * s, vh.h * s, dia, 0, { pulso: pul, k: s });
@@ -41461,17 +41466,18 @@ function advDibujarCalendario(ctx, W, H, tReal, d) {
   // se prende la luz, se pone el sello, se abren las dos hojas y aparece la sorpresa
   if (zoom > 0) {
     ctx.save(); ctx.globalAlpha = zoom;
-    const gv = ctx.createRadialGradient(W / 2, H * .35, 0, W / 2, H * .35, H * .75); gv.addColorStop(0, "rgba(74,39,104,.97)"); gv.addColorStop(1, "rgba(15,12,46,.98)"); ctx.fillStyle = gv; ctx.fillRect(0, 0, W, H);
-    if (d.foto && d.foto.complete && d.foto.naturalWidth) {
+    if (conV) { advFondoVideo(ctx, W, H, tReal, d); const gvv = ctx.createRadialGradient(W / 2, H * .4, 0, W / 2, H * .4, H * .8); gvv.addColorStop(0, "rgba(14,10,44,.3)"); gvv.addColorStop(1, "rgba(8,6,28,.62)"); ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H); }
+    else { const gv = ctx.createRadialGradient(W / 2, H * .35, 0, W / 2, H * .35, H * .75); gv.addColorStop(0, "rgba(74,39,104,.97)"); gv.addColorStop(1, "rgba(15,12,46,.98)"); ctx.fillStyle = gv; ctx.fillRect(0, 0, W, H); }
+    if (!conV && d.foto && d.foto.complete && d.foto.naturalWidth) {
       ctx.save(); ctx.globalAlpha *= flyEase((t - 2.2) / 1.2); try { if ("filter" in ctx) ctx.filter = "blur(" + Math.round(5 * u) + "px) saturate(1.1)"; } catch (e) {}
       advCubrir(ctx, d.foto, -20 * u, -20 * u, W + 40 * u, H + 40 * u, .5, 1 + .12 * (1 - flyEase((t - 2.2) / 5))); ctx.restore();
       const gf = ctx.createRadialGradient(W / 2, H * .4, 0, W / 2, H * .4, H * .8); gf.addColorStop(0, "rgba(30,16,60,.25)"); gf.addColorStop(.8, "rgba(12,8,36,.7)"); gf.addColorStop(1, "rgba(12,8,36,.7)"); ctx.fillStyle = gf; ctx.fillRect(0, 0, W, H);
     }
     ctx.restore();
-    const bw = 840 * u, bh = 784 * u, bx = W / 2 - bw / 2, by = H * .42 - bh / 2 - tarjeta * 380 * u;
+    const bw = 840 * u, bh = 784 * u, bx = W / 2 - bw / 2, by = H * .42 - bh / 2;
     const x = ox + vh.x * s + (bx - ox - vh.x * s) * zoom, y = oy + vh.y * s + (by - oy - vh.y * s) * zoom, w = vh.w * s + (bw - vh.w * s) * zoom, h = vh.h * s + (bh - vh.h * s) * zoom;
     const sello = flyEase((t - 3.3) / .5), abre = flyEaseInOut((t - 3.8) / .9), rendija = Math.min(1, Math.max(0, (t - 3.8) / .9)), rayo = flyEase((t - 4.4) / .6), aparece = flyEase((t - 4.2) / .5), brillo = flyEase((t - 3.3) / .8);
-    ctx.save(); ctx.globalAlpha = 1 - tarjeta;
+    ctx.save(); ctx.globalAlpha = 1 - flyEase((t - 5.0) / .45);
     if (rayo > 0) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(t * .35); ctx.globalAlpha *= rayo * .9;
       for (let i = 0; i < 18; i++) { ctx.rotate(Math.PI * 2 / 18); const gr = ctx.createLinearGradient(0, 0, 0, -980 * u); gr.addColorStop(0, "rgba(255,224,150,.5)"); gr.addColorStop(1, "rgba(255,224,150,0)"); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-48 * u, -980 * u); ctx.lineTo(48 * u, -980 * u); ctx.closePath(); ctx.fill(); }
       ctx.restore(); }
@@ -41528,6 +41534,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     prodsInfo: (di.productos || []).slice(0, 3).map(id => (productos || []).find(x => x.id === id) || {}),
     peli: (() => { const pe = ADV_PELIS[escK] || [], m = /^(.*?)\s*\((\d{4})\)$/.exec(pe[0] || ""); return pe[0] ? { titulo: m ? m[1] : pe[0], anio: m ? m[2] : "", escena: pe[1] || "" } : null; })(),
     titulo: d.titulo, iconos: d.dias.map(x => x.icono), icono: di.icono, tituloDia: di.titulo, detalle: di.detalle, codigo: di.codigo, logo, fotos: (di.productos || []).slice(0, 3).map(id => imgs[id] || null), web: dominio ? String(dominio).replace(/^https?:\/\//, "") : "Link en la bio" };
+  useEffect(() => { const h = setTimeout(() => advPersonajeImg(dia), 0); return () => clearTimeout(h); }, [dia]);
   const [clips, setClips] = useState([]);
   useEffect(() => { const vs = ADV_CLIPS.map(([n]) => { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.src = "/adviento/" + n + ".mp4"; v.load(); return v; }); setClips(vs); return () => vs.forEach(v => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} }); }, []);
   datos.clips = clips;
@@ -41545,7 +41552,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     let rec, actx = null;
     const armar = (conAudio) => {
       const flujo = lienzo.current.captureStream(30);
-      if (conAudio) { actx = new (window.AudioContext || window.webkitAudioContext)(); const dest = actx.createMediaStreamDestination(); advAudioVideo(actx, dest, actx.currentTime + .15 + (dRef.current.clips && dRef.current.clips.some(v => v && v.readyState >= 2) ? ADV_INTRO : 0), dRef.current); dest.stream.getAudioTracks().forEach(tr => flujo.addTrack(tr)); }
+      if (conAudio) { actx = new (window.AudioContext || window.webkitAudioContext)(); const dest = actx.createMediaStreamDestination(); advAudioVideo(actx, dest, actx.currentTime + .15, dRef.current); dest.stream.getAudioTracks().forEach(tr => flujo.addTrack(tr)); }
       return new MediaRecorder(flujo, { mimeType: tp, videoBitsPerSecond: 8000000 });
     };
     try { rec = armar(conSonido); } catch (e) { try { if (actx) actx.close(); } catch (x) {} actx = null; try { rec = armar(false); } catch (e2) { return setError("No se pudo grabar: " + e2.message); } }
@@ -41558,7 +41565,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   return (
     <div style={{ border: "1px solid " + p.border, borderRadius: 12, padding: 12, marginTop: 16 }}>
       <div style={{ fontWeight: 800, fontSize: 14 }}>🎬 Video del día para Instagram</div>
-      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 22 segundos: empieza con tomas reales del Hotel Plaza). Guardá los cambios del día antes de crear el video.</div>
+      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 15 segundos, sobre tomas reales del Hotel Plaza). Guardá los cambios del día antes de crear el video.</div>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
         <div style={{ minWidth: 220, flex: "1 1 220px" }}>
           <div className="fl">Día</div>
@@ -41569,7 +41576,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={conSonido} onChange={e => setConSonido(e.target.checked)} /> 🔊 Con sonidos (clics, pops, papel de regalo)</label>
             {conSonido && <div style={{ fontSize: 11, color: p.textMuted, maxWidth: 280 }}>Si subís el video a Instagram con una canción, ese audio se reemplaza. Para escuchar los sonidos y la canción juntos, armalo en CapCut con el video y la canción en pistas separadas.</div>}
             <button className="btn btn-p" disabled={grabando > 0} onClick={grabar}>{grabando ? "Creando video… " + grabando + "%" : "🎬 Crear video"}</button>
-            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 22 segundos).</div>}
+            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 15 segundos).</div>}
             {video && <><a className="btn btn-g" href={video.url} download={nombre}>⬇️ Descargar video</a>
               {puedeCompartir && <button className="btn btn-g" onClick={async () => { try { await navigator.share({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) {} }}>📲 Compartir</button>}
               {video.ext !== "mp4" && <div style={{ fontSize: 11.5, color: p.warn, maxWidth: 280 }}>Este navegador lo grabó en WEBM; para MP4 crealo desde Chrome actualizado o desde el celular.</div>}</>}
