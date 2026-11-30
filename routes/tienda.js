@@ -626,6 +626,17 @@ router.post('/pedidos/:id/vencimiento', async (req, res) => {
     res.json(r.rows[0]);
   } catch (e) { res.status(500).json({ error: 'No se pudo guardar' }); }
 });
+// Pedido de cancelación de la clienta (ya pagado): el local lo resuelve. Si se cancela, alcanza con cancelar el pedido;
+// si no (ej. se arrepintió de arrepentirse), se marca "no se cancela" con quién lo resolvió
+router.post('/pedidos/:id/cancelacion-resuelta', async (req, res) => {
+  try {
+    const u = req.usuario || {};
+    const por = u.nombre || (u.id ? ((await pool.query('SELECT nombre FROM usuarios WHERE id = $1', [u.id]).catch(() => ({ rows: [] }))).rows[0] || {}).nombre : null) || 'Local';
+    const r = await pool.query(`UPDATE tienda_pedidos SET pide_cancelar_resuelto = $1 WHERE id = $2 AND pide_cancelar_en IS NOT NULL RETURNING pide_cancelar_resuelto`, ['No se cancela · ' + por, parseInt(req.params.id)]);
+    if (!r.rows.length) return res.status(404).json({ error: 'No se encontró el pedido' });
+    res.json(r.rows[0]);
+  } catch (e) { res.status(500).json({ error: 'No se pudo guardar' }); }
+});
 router.post('/pedidos/:id/notas', async (req, res) => {
   try {
     const texto = String((req.body && req.body.texto) || '').trim().slice(0, 300);

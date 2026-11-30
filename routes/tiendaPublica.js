@@ -1234,7 +1234,7 @@ router.get('/:slug/cuenta', conCuenta, async (req, res) => {
       cuentas.premiosDeCliente(req.clienteId).catch(() => []),
       cuentas.canjesDeCliente(req.clienteId).catch(() => []),
       // Con transferencia sin pagar, el pedido trae los datos para transferir (cuando el local marca el pago, ya no)
-      pool.query(`SELECT codigo, numero, estado, total, creado_en, entrega, tipo, pago, pagado, vence_en,
+      pool.query(`SELECT codigo, numero, estado, total, creado_en, entrega, tipo, pago, pagado, vence_en, pide_cancelar_en, pide_cancelar_resuelto,
           (SELECT string_agg(i.cantidad || ' × ' || i.nombre || COALESCE(' (' || i.variante_valor || ')', ''), ', ' ORDER BY i.id) FROM tienda_pedido_items i WHERE i.pedido_id = tienda_pedidos.id) AS resumen
         FROM tienda_pedidos WHERE cliente_id = $1 ORDER BY creado_en DESC LIMIT 20`, [req.clienteId])
         .then(r => r.rows.map(x => ({ ...x, transferencia: x.pago === 'transferencia' && !x.pagado && x.estado !== 'cancelado' ? (req.tienda.transferencia_datos || '') : null }))).catch(() => []),
@@ -1340,6 +1340,45 @@ router.post('/:slug/diagnostico', async (req, res) => {
     res.status(500).json({ error: 'No se pudo reservar. Probá de nuevo.' });
   } finally { client.release(); }
 });
+// Mis pedidos: la clienta cancela sola un pedido que todavía no pagó (o que quedó con el pago trabado/rechazado) y que
+// el local no armó; vuelve el stock, el cupón y la gift card. Si ya lo pagó, en vez de cancelar pide la cancelación:
+// le llega al local como aviso en el pedido y queda también como pedido de arrepentimiento (Res. 424/2020).
+const sePuedeCancelar = (p) => !p.pagado && ['pendiente_pago', 'confirmado'].includes(p.estado);
+router.post('/:slug/cuenta/pedidos/:codigo/cancelar', conCuenta, async (req, res) => {
+  try {
+    await tienda.asegurar();
+    let p = (await pool.query('SELECT * FROM tienda_pedidos WHERE codigo = $1 AND cliente_id = $2', [String(req.params.codigo || '').toUpperCase(), req.clienteId])).rows[0];
+    if (!p) return res.status(404).json({ error: 'No encontramos ese pedido' });
+    // Por si el pago de Mercado Pago entró recién: se revisa antes de cancelar
+    if (p.pago === 'mp' && !p.pagado && p.estado === 'pendiente_pago') p = await tienda.revisarPagoMP(p, true).catch(() => p) || p;
+    if (p.pagado) return res.status(400).json({ error: 'Este pedido ya está pagado: podés pedir la cancelación y te escribimos', pagado: true });
+    if (!sePuedeCancelar(p)) return res.status(400).json({ error: 'Este pedido ya no se puede cancelar desde acá. Escribinos y te ayudamos' });
+    const ok = await tienda.cancelar(p.id, 'La clienta lo canceló desde Mi cuenta');
+    if (!ok) return res.status(400).json({ error: 'Este pedido ya no se puede cancelar' });
+    res.json({ ok: true });
+  } catch (e) { console.error('[tienda] cancelar pedido cliente:', e.message); res.status(500).json({ error: 'No se pudo cancelar. Probá de nuevo o escribinos' }); }
+});
+router.post('/:slug/cuenta/pedidos/:codigo/pedir-cancelar', conCuenta, async (req, res) => {
+  try {
+    await tienda.asegurar();
+    const p = (await pool.query('SELECT * FROM tienda_pedidos WHERE codigo = $1 AND cliente_id = $2', [String(req.params.codigo || '').toUpperCase(), req.clienteId])).rows[0];
+    if (!p) return res.status(404).json({ error: 'No encontramos ese pedido' });
+    if (p.estado === 'cancelado') return res.status(400).json({ error: 'Este pedido ya está cancelado' });
+    if (p.pide_cancelar_en && !p.pide_cancelar_resuelto) return res.json({ ok: true, ya: true });
+    const motivo = String((req.body || {}).motivo || '').trim().slice(0, 500) || null;
+    await pool.query('UPDATE tienda_pedidos SET pide_cancelar_en = NOW(), pide_cancelar_motivo = $1, pide_cancelar_resuelto = NULL WHERE id = $2', [motivo, p.id]);
+    // También en la lista de arrepentimientos (con su constancia)
+    let codigo = null;
+    for (let i = 0; i < 5 && !codigo; i++) {
+      const c = 'ARR-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+      const r = await pool.query('INSERT INTO tienda_arrepentimientos (codigo, nombre, contacto, pedido, motivo) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (codigo) DO NOTHING RETURNING codigo',
+        [c, p.nombre || 'Cliente', p.telefono || p.email || '-', p.codigo, motivo]).catch(() => ({ rows: [] }));
+      if (r.rows.length) codigo = c;
+    }
+    res.json({ ok: true, codigo });
+  } catch (e) { console.error('[tienda] pedir cancelar:', e.message); res.status(500).json({ error: 'No se pudo enviar. Probá de nuevo o escribinos' }); }
+});
+
 // El cliente cancela su turno desde Mi cuenta
 router.post('/:slug/cuenta/turnos/:id/cancelar', conCuenta, async (req, res) => {
   try {
