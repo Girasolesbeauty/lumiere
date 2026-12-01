@@ -41176,7 +41176,7 @@ function advFondoVideo(ctx, W, H, t, d, desen) {
   const lt = t - ADV_CLIPS[i][1], fund = i > 0 ? flyEase(lt / .6) : 1;
   let ok = false;
   if (i > 0 && fund < 1) ok = advClipDibujar(ctx, W, H, vs[i - 1], t - ADV_CLIPS[i - 1][1]);
-  ctx.save(); ctx.globalAlpha = fund; const ok2 = advClipDibujar(ctx, W, H, vs[i], lt); ctx.restore();
+  ctx.save(); ctx.globalAlpha *= fund; const ok2 = advClipDibujar(ctx, W, H, vs[i], lt); ctx.restore();
   vs.forEach((v, j) => { if (j !== i && j !== i - 1) { try { if (v && !v.paused) v.pause(); } catch (e) {} } });
   return ok || ok2;
 }
@@ -41514,17 +41514,39 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
   ctx.restore();
   return alto * esc;
 }
+// Luces de ciudad desenfocadas (bokeh) sobre el video difuminado: puntos cálidos que titilan y se mueven apenas
+function advBokehCiudad(ctx, W, H, t, u, fuerza = 1) {
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  const cols = ["255,206,130", "255,236,200", "255,180,110", "200,210,255"];
+  for (let i = 0; i < 38; i++) {
+    const x = ((i * 263) % 1000) / 1000 * W + Math.sin(t * .25 + i) * 18 * u, y = ((i * 157 + 90) % 1000) / 1000 * H;
+    const r = (18 + (i * 37) % 54) * u, a = (.07 + .1 * (.5 + .5 * Math.sin(t * 1.2 + i * 1.7))) * fuerza;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r), c = cols[i % cols.length];
+    g.addColorStop(0, "rgba(" + c + "," + a + ")"); g.addColorStop(.6, "rgba(" + c + "," + a * .55 + ")"); g.addColorStop(1, "rgba(" + c + ",0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+// Fondo oscuro de ciudad: el video del Hotel Plaza muy difuminado y oscurecido (casi no se distingue), con luces bokeh
+function advFondoOscuro(ctx, W, H, tReal, d, u) {
+  const ok = advFondoVideo(ctx, W, H, tReal, d, 38 * u);
+  // el oscurecido va siempre (aunque el video justo esté cambiando de toma), así nunca se ve el hotel claro
+  const gvv = ctx.createLinearGradient(0, 0, 0, H); gvv.addColorStop(0, "rgba(8,6,28,.74)"); gvv.addColorStop(.5, "rgba(10,8,32,.62)"); gvv.addColorStop(1, "rgba(8,6,26,.8)");
+  ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H);
+  advBokehCiudad(ctx, W, H, tReal, u);
+  return ok;
+}
 function advDibujarVideo(ctx, W, H, tReal, d) {
   const t = advWarp(tReal), u = W / 1080, dia = d.dia;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0f0c2e"); g.addColorStop(.45, "#241a52"); g.addColorStop(.8, "#4a2768"); g.addColorStop(1, "#7a3466");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const conV = advFondoVideo(ctx, W, H, tReal, d, 20 * u);
-  if (conV) { const gvv = ctx.createLinearGradient(0, 0, 0, H); gvv.addColorStop(0, "rgba(10,8,34,.42)"); gvv.addColorStop(.5, "rgba(14,10,40,.12)"); gvv.addColorStop(1, "rgba(10,8,34,.5)"); ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H); }
-  else { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
+  const conV = advFondoOscuro(ctx, W, H, tReal, d, u);
+  if (!conV) { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
   const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((t - 5.2) / .8);
-  // el calendario aparece con un efecto: sube y se agranda un poco desde abajo mientras se prende con un destello dorado
-  const entra = conV ? flyEase((t - .15) / 1.5) : 1;
-  ctx.save(); ctx.globalAlpha *= entra; ctx.translate(W / 2, H); ctx.scale(.9 + .1 * entra, .9 + .1 * entra); ctx.translate(-W / 2, -H + (1 - entra) * 60 * u);
+  // el calendario aparece con zoom: crece desde el centro (con un rebotecito suave al final) mientras aparece
+  const kz = Math.max(0, Math.min(1, (t - .1) / 1.3)), zb = 1 + 2.2 * Math.pow(kz - 1, 3) + 1.2 * Math.pow(kz - 1, 2); // ease-out con rebote
+  const entra = conV ? zb : 1, aparece = conV ? flyEase(kz / .5) : 1;
+  ctx.save(); ctx.globalAlpha *= aparece; ctx.translate(W / 2, H * .55); ctx.scale(.25 + .75 * entra, .25 + .75 * entra); ctx.translate(-W / 2, -H * .55);
   // encabezado: logo + "New York Christmas" + título
   let y0 = 80 * u;
   ctx.save(); ctx.globalAlpha = flyEase(t / .6) * (1 - zoom * .6);
@@ -41549,7 +41571,7 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   // se prende la luz, se pone el sello, se abren las dos hojas y aparece la sorpresa
   if (zoom > 0) {
     ctx.save(); ctx.globalAlpha = zoom;
-    if (conV) { advFondoVideo(ctx, W, H, tReal, d); const gvv = ctx.createRadialGradient(W / 2, H * .4, 0, W / 2, H * .4, H * .8); gvv.addColorStop(0, "rgba(14,10,44,.3)"); gvv.addColorStop(1, "rgba(8,6,28,.62)"); ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H); }
+    if (conV) advFondoOscuro(ctx, W, H, tReal, d, u);
     else { const gv = ctx.createRadialGradient(W / 2, H * .35, 0, W / 2, H * .35, H * .75); gv.addColorStop(0, "rgba(74,39,104,.97)"); gv.addColorStop(1, "rgba(15,12,46,.98)"); ctx.fillStyle = gv; ctx.fillRect(0, 0, W, H); }
     if (!conV && d.foto && d.foto.complete && d.foto.naturalWidth) {
       ctx.save(); ctx.globalAlpha *= flyEase((t - 2.2) / 1.2); try { if ("filter" in ctx) ctx.filter = "blur(" + Math.round(5 * u) + "px) saturate(1.1)"; } catch (e) {}
