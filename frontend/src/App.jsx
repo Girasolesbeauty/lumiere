@@ -41189,7 +41189,7 @@ function advFondoVideo(ctx, W, H, t, d, desen) {
 // Tiempo de la animación según el tiempo real del video: la apertura de la ventana va más despacio para que se vea todo
 const advWarp = (t) => t < 2.2 ? t : t < 9 ? 2.2 + (t - 2.2) * (4.8 / 6.8) : 7 + (t - 9);
 const advRealDe = (ta) => ta < 2.2 ? ta : ta < 7 ? 2.2 + (ta - 2.2) * (6.8 / 4.8) : 9 + (ta - 7);
-const ADV_FUENTES = [["TwPF", "url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFRD-vYSZviVYUb_rj3ij__anPXDTnCjmHKM4nYO7KN_pqTXtHA-Q.woff2)", { style: "italic", weight: "500" }], ["TwJS", "url(https://fonts.gstatic.com/s/josefinsans/v34/Qw3aZQNVED7rKGKxtqIqX5EUDXx4.woff2)", { weight: "400 700" }], ["TwCG", "url(https://fonts.gstatic.com/s/cormorantgaramond/v21/co3umX5slCNuHLi8bLeY9MK7whWMhyjypVO7abI26QOD_iE9GnM.ttf)", { weight: "600" }], ["TwJ3", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mz9JQVG.ttf)", {}], ["TwJ4", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myjJQVG.ttf)", {}], ["TwJ5", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myRJQVG.ttf)", {}], ["TwJ6", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mx9IgVG.ttf)", {}]];
+const ADV_FUENTES = [["TwPF9", "url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFvD-vYSZviVYUb_rj3ij__anPXJzDwcbmjWBN2PKfsunDXbtM.woff2)", { weight: "900" }], ["TwPF", "url(https://fonts.gstatic.com/s/playfairdisplay/v40/nuFRD-vYSZviVYUb_rj3ij__anPXDTnCjmHKM4nYO7KN_pqTXtHA-Q.woff2)", { style: "italic", weight: "500" }], ["TwJS", "url(https://fonts.gstatic.com/s/josefinsans/v34/Qw3aZQNVED7rKGKxtqIqX5EUDXx4.woff2)", { weight: "400 700" }], ["TwCG", "url(https://fonts.gstatic.com/s/cormorantgaramond/v21/co3umX5slCNuHLi8bLeY9MK7whWMhyjypVO7abI26QOD_iE9GnM.ttf)", { weight: "600" }], ["TwJ3", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mz9JQVG.ttf)", {}], ["TwJ4", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myjJQVG.ttf)", {}], ["TwJ5", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myRJQVG.ttf)", {}], ["TwJ6", "url(https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mx9IgVG.ttf)", {}]];
 const advFont = (peso, px) => peso + " " + Math.round(px) + "px TwJS, 'Helvetica Neue', Helvetica, Arial, sans-serif";
 const advSerif = (px) => "italic 500 " + Math.round(px) + "px TwPF, Georgia, serif";
 // Las mismas tipografías de la tarjeta de la tienda: DM Serif para los títulos y Montserrat para el resto
@@ -41681,6 +41681,158 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   ctx.restore();
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.letterSpacing = "0px";
 }
+// ===== Video del producto del día (historia/reel de 16 s) =====
+// La ventana violeta con el número del día se abre y aparece la foto del producto, el sello con el %, el nombre, el precio
+// tachado y el nuevo, "Solo hoy" y la web. Lo último queda quieto ~10 s para que se lea.
+const ADV_PROD_VID = 16;
+const advPF9 = (px) => "900 " + Math.round(px) + "px TwPF9, 'Playfair Display', Georgia, serif";
+const advRnd = (a) => { const x = Math.sin(a * 999) * 10000; return x - Math.floor(x); };
+// "AZELAIC ACID SERUM" → "Azelaic Acid Serum" (si viene todo en mayúsculas)
+const advMayusTitulo = (txt) => { const t = String(txt || "").trim(); return t && t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s\-/(])([a-záéíóúñü])/g, (m, a, b) => a + b.toUpperCase()) : t; };
+function advTextoEsp(ctx, txt, x, y, esp) { // texto centrado con espacio entre letras
+  if ("letterSpacing" in ctx) { ctx.letterSpacing = esp + "px"; const w = ctx.measureText(txt).width; ctx.textAlign = "left"; ctx.fillText(txt, x - (w - esp) / 2, y); ctx.letterSpacing = "0px"; ctx.textAlign = "center"; return; }
+  ctx.fillText(txt, x, y);
+}
+function advDibujarProducto(ctx, W, H, t, d) {
+  const u = W / 1080, di = d.di || {}, dia = d.dia || 1, R = advRnd;
+  const sube = (a, dur = .7) => flyEase((t - a) / dur);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.textBaseline = "alphabetic"; ctx.textAlign = "center";
+  // cámara que se acerca apenas
+  const cz = 1.04 - .04 * Math.min(1, t / 14); ctx.translate(W / 2, H / 2); ctx.scale(cz, cz); ctx.translate(-W / 2, -H / 2);
+  // cielo violeta de noche con halos
+  const gc = ctx.createRadialGradient(W / 2, 0, 0, W / 2, 0, H * .85); gc.addColorStop(0, "#3b2577"); gc.addColorStop(.45, "#1d1247"); gc.addColorStop(1, "#0d0827"); ctx.fillStyle = gc; ctx.fillRect(-W * .1, -H * .1, W * 1.2, H * 1.2);
+  const halo = (x, y, r, col, a) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col.replace("A", a)); g.addColorStop(1, col.replace("A", 0)); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, 2 * r, 2 * r); };
+  halo(60 * u, 180 * u, 520 * u, "rgba(124,77,255,A)", .35); halo(W - 40 * u, H - 160 * u, 520 * u, "rgba(194,24,91,A)", .25);
+  halo(W / 2, 930 * u, (560 + 50 * Math.sin(t * 1.25)) * u, "rgba(255,207,110,A)", .2);
+  // nieve y destellos
+  for (let i = 0; i < 90; i++) { const z = (3 + R(i + 1) * 9) * u, dur = 8 + R(i + 5) * 9, f = ((t / dur) + R(i + 6)) % 1; ctx.globalAlpha = .35 + R(i + 3) * .55; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(R(i + 2) * W + (R(i + 4) - .5) * 160 * u * f, -20 * u + f * 2000 * u, z / 2, 0, 7); ctx.fill(); }
+  for (let i = 0; i < 22; i++) { const dur = 1.8 + R(i + 43) * 1.6, f = ((t / dur) + R(i + 42)) % 1, a = Math.sin(Math.PI * f); ctx.globalAlpha = a; ctx.fillStyle = "#ffe9b8"; ctx.shadowColor = "rgba(255,220,140,.8)"; ctx.shadowBlur = 14 * u; ctx.beginPath(); ctx.arc(R(i + 40) * W, R(i + 41) * H, 3 * u * (.4 + .8 * a), 0, 7); ctx.fill(); }
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  // guirnalda de luces arriba
+  const gy = (x) => { const k = Math.floor((x + 20 * u) / (280 * u)), q = (x + 20 * u - k * 280 * u) / (280 * u); return (40 * (1 - q) * (1 - q) + 2 * q * (1 - q) * 110 + 40 * q * q) * u; };
+  ctx.strokeStyle = "#2c4a2a"; ctx.lineWidth = 5 * u; ctx.beginPath(); for (let x = -20 * u; x <= W + 20 * u; x += 6 * u) { if (x === -20 * u) ctx.moveTo(x, gy(x)); else ctx.lineTo(x, gy(x)); } ctx.stroke();
+  const cols = ["#ffd56b", "#ff5a6e", "#7ee0a1", "#7cc4ff", "#ffd56b"];
+  for (let i = 0; i < 20; i++) { const x = (i * 56 + 8) * u, y = gy(x) + 17 * u, a = .45 + .55 * (.5 + .5 * Math.sin(t * Math.PI / 1.6 * 2 + i * 1.6)); ctx.globalAlpha = a; ctx.fillStyle = cols[i % 5]; ctx.shadowColor = cols[i % 5]; ctx.shadowBlur = 18 * u; ctx.beginPath(); ctx.ellipse(x, y, 11 * u, 15 * u, 0, 0, 7); ctx.fill(); }
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  const pinta = (al, fn, dy = 34) => { if (al <= 0) return; ctx.save(); ctx.globalAlpha = al; ctx.translate(0, (1 - al) * dy * u); fn(); ctx.restore(); };
+  // cartelito "Calendario de Adviento · Día N"
+  pinta(sube(.15, .6), () => { const txt = "🎄 Calendario de Adviento · Día " + dia; ctx.font = advMS(700, 30 * u); const tw = ctx.measureText(txt).width + 90 * u, th = 66 * u, y = 150 * u;
+    ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.strokeStyle = "rgba(255,233,184,.45)"; ctx.lineWidth = 2 * u; flyRect(ctx, W / 2 - tw / 2, y, tw, th, th / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffe9b8"; advTextoEsp(ctx, txt, W / 2, y + th / 2 + 11 * u, 1.8 * u); });
+  // "La sorpresa / de hoy"
+  ctx.font = advPF9(104 * u);
+  pinta(sube(.45), () => { ctx.fillStyle = "#fff"; ctx.fillText("La sorpresa", W / 2, 330 * u); });
+  pinta(sube(.75), () => { const g = ctx.createLinearGradient(W / 2 - 200 * u, 0, W / 2 + 200 * u, 0), b = t < 2 ? -1 : ((t - 2) % 3) / 3 / .4 - 1.2; g.addColorStop(0, "#ffd56b"); g.addColorStop(Math.min(.99, Math.max(.01, .5 + b * .5)), "#fff6dc"); g.addColorStop(1, "#ffb3a6");
+    ctx.shadowColor = "rgba(255,213,107,.45)"; ctx.shadowBlur = 24 * u; ctx.fillStyle = g; ctx.fillText("de hoy", W / 2, 437 * u); ctx.shadowBlur = 0; });
+  // la ventana
+  const ex = 190 * u, ey = 520 * u, es = 700 * u, ae = sube(1.1, .8);
+  if (ae > 0) {
+    ctx.save(); ctx.globalAlpha = ae; ctx.translate(0, (1 - ae) * 34 * u);
+    ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 80 * u; ctx.shadowOffsetY = 30 * u; ctx.fillStyle = "#f6ead0"; flyRect(ctx, ex, ey, es, es, 26 * u); ctx.fill();
+    ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.strokeStyle = "#d9b56a"; ctx.lineWidth = 3 * u; flyRect(ctx, ex + 1.5 * u, ey + 1.5 * u, es - 3 * u, es - 3 * u, 25 * u); ctx.stroke();
+    // vidrio: la foto (o el ícono del día)
+    const vx = ex + 26 * u, vy = ey + 26 * u, vs = es - 52 * u;
+    ctx.save(); flyRect(ctx, vx, vy, vs, vs, 12 * u); ctx.clip(); ctx.fillStyle = "#f3ead6"; ctx.fillRect(vx, vy, vs, vs);
+    const fotos = (d.fotos || []).filter(Boolean), zf = 1.25 - .25 * flyEase((t - 3.2) / 1.6);
+    if (fotos.length) {
+      const n = fotos.length, cw = vs / n;
+      fotos.forEach((im, i) => { const cx = vx + cw * i, sc = Math.max(cw / im.width, vs / im.height) * zf, w = im.width * sc, h = im.height * sc;
+        ctx.save(); ctx.beginPath(); ctx.rect(cx, vy, cw, vs); ctx.clip(); ctx.drawImage(im, cx + cw / 2 - w / 2, vy + vs / 2 - h / 2, w, h); ctx.restore();
+        if (i) { ctx.fillStyle = "#f6ead0"; ctx.fillRect(cx - 4 * u, vy, 8 * u, vs); } });
+    } else { ctx.save(); ctx.translate(vx + vs / 2, vy + vs / 2); ctx.scale(zf, zf); advIconoCanvas(ctx, di.icono, 0, 0, vs * .62); ctx.restore(); }
+    // fogonazo de luz al abrir
+    const fl = (t - 2.9) / 1.4; if (fl > 0 && fl < 1) { const a = fl < .3 ? fl / .3 : 1 - (fl - .3) / .7, g = ctx.createRadialGradient(vx + vs / 2, vy + vs / 2, 0, vx + vs / 2, vy + vs / 2, vs * .46); g.addColorStop(0, "rgba(255,240,200," + (.95 * a) + ")"); g.addColorStop(1, "rgba(255,240,200,0)"); ctx.fillStyle = g; ctx.fillRect(vx, vy, vs, vs); }
+    // las dos hojas violetas con la cruz crema, que giran hacia afuera
+    const ab = flyEaseInOut((t - 2.7) / 1.5), ang = ab * 118 * Math.PI / 180, cw2 = Math.cos(ang);
+    if (cw2 > 0) for (let l = 0; l < 2; l++) {
+      const hw = vs / 2 * cw2, hx = l ? vx + vs - hw : vx, b = 4 * u;
+      const g = ctx.createLinearGradient(hx, vy, hx + hw * .6, vy + vs); g.addColorStop(0, "#6a3fc7"); g.addColorStop(1, "#4b2a9a"); ctx.fillStyle = g; ctx.fillRect(hx, vy, hw, vs);
+      ctx.fillStyle = "#f6ead0"; ctx.fillRect(hx + hw / 2 - 7 * u * cw2, vy, 14 * u * cw2, vs); ctx.fillRect(hx, vy + vs / 2 - 7 * u, hw, 14 * u);
+      ctx.strokeStyle = "#f6ead0"; ctx.lineWidth = b; ctx.strokeRect(hx + b / 2, vy + b / 2, hw - b, vs - b);
+      ctx.fillStyle = "rgba(0,0,0," + (ab * .45) + ")"; ctx.fillRect(hx, vy, hw, vs);
+    }
+    // el número del día: late y después se agranda y desaparece
+    const ns = Math.min(1, Math.max(0, (t - 2.5) / .5));
+    if (ns < 1) { const late = t > .9 && t < 2.9 ? 1 + .08 * Math.sin(Math.PI * Math.min(1, (t - .9))) * (t < 1.9 ? 1 : 0) + .08 * Math.sin(Math.PI * Math.max(0, Math.min(1, t - 1.9))) : 1, e = late * (1 + ns * .6);
+      ctx.save(); ctx.globalAlpha *= 1 - ns; ctx.translate(vx + vs / 2, vy + vs / 2); ctx.scale(e, e);
+      ctx.shadowColor = "rgba(255,213,107,.8)"; ctx.shadowBlur = 40 * u; ctx.fillStyle = "rgba(255,213,107,.6)"; ctx.beginPath(); ctx.arc(0, 0, 93 * u, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = "#f6ead0"; ctx.beginPath(); ctx.arc(0, 0, 85 * u, 0, 7); ctx.fill();
+      ctx.fillStyle = "#4b2a9a"; ctx.font = advPF9((dia > 9 ? 92 : 110) * u); ctx.textBaseline = "middle"; ctx.fillText(String(dia), 0, 6 * u); ctx.textBaseline = "alphabetic"; ctx.restore(); }
+    ctx.restore();
+    // foquitos alrededor del marco
+    for (let i = 0; i < 24; i++) { const per = i / 24 * 4, sg = Math.floor(per), f = per - sg, L = es - 8 * u; let x, y; if (sg === 0) { x = f * L; y = 0; } else if (sg === 1) { x = L; y = f * L; } else if (sg === 2) { x = L - f * L; y = L; } else { x = 0; y = L - f * L; }
+      ctx.globalAlpha = ae * (.45 + .55 * (.5 + .5 * Math.sin(t * Math.PI / 1.3 + (i % 3) * 1.2))); ctx.fillStyle = "#ffd56b"; ctx.shadowColor = "rgba(255,213,107,.9)"; ctx.shadowBlur = 12 * u; ctx.beginPath(); ctx.arc(ex + x + 4 * u, ey + y + 4 * u, 8 * u, 0, 7); ctx.fill(); }
+    ctx.shadowBlur = 0; ctx.restore();
+  }
+  // sello rojo con el % (o "Regalo")
+  const pop = (a, dur) => { const x = (t - a) / dur; if (x <= 0) return null; if (x < .7) { const k = flyEase(x / .7); return { e: .4 + .72 * k, r: -12 + 16 * k, a: Math.min(1, x / .35) }; } const k = flyEase((x - .7) / .3); return { e: 1.12 - .12 * k, r: 4 - 10 * k, a: 1 }; };
+  const sel = d.sello, ps = sel ? pop(4.3, .7) : null;
+  if (ps) { ctx.save(); ctx.globalAlpha = ps.a; ctx.translate(ex + es + 56 * u - 125 * u, ey - 60 * u + 125 * u); ctx.rotate(ps.r * Math.PI / 180); ctx.scale(ps.e, ps.e);
+    ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 40 * u; ctx.shadowOffsetY = 18 * u; const g = ctx.createRadialGradient(-40 * u, -50 * u, 0, 0, 0, 125 * u); g.addColorStop(0, "#ff6b6b"); g.addColorStop(.7, "#c3122f"); g.addColorStop(1, "#c3122f");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 125 * u, 0, 7); ctx.fill(); ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.strokeStyle = "#ffd56b"; ctx.lineWidth = 6 * u; ctx.beginPath(); ctx.arc(0, 0, 122 * u, 0, 7); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = advMS(900, (sel.grande.length > 3 ? 74 : 92) * u); ctx.fillText(sel.grande, 0, 18 * u); ctx.font = advMS(900, 34 * u); advTextoEsp(ctx, sel.chico, 0, 62 * u, 4 * u); ctx.restore(); }
+  // moño en la esquina de la ventana
+  const pl = pop(4.6, .6);
+  if (pl) { ctx.save(); ctx.globalAlpha = pl.a; ctx.translate(ex - 40 * u + 75 * u, ey + es + 34 * u - 55 * u); ctx.rotate(pl.r * Math.PI / 180); ctx.scale(pl.e * u, pl.e * u); ctx.translate(-75, -55);
+    ctx.lineJoin = "round"; ctx.strokeStyle = "#ffd56b";
+    ctx.fillStyle = "#a50e27"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(70, 58); ctx.lineTo(48, 105); ctx.lineTo(64, 98); ctx.lineTo(72, 108); ctx.closePath(); ctx.moveTo(80, 58); ctx.lineTo(102, 105); ctx.lineTo(86, 98); ctx.lineTo(78, 108); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#c3122f"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(75, 55); ctx.bezierCurveTo(40, 10, 5, 20, 15, 50); ctx.bezierCurveTo(22, 72, 55, 66, 75, 55); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(75, 55); ctx.bezierCurveTo(110, 10, 145, 20, 135, 50); ctx.bezierCurveTo(128, 72, 95, 66, 75, 55); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffd56b"; ctx.beginPath(); ctx.arc(75, 56, 13, 0, 7); ctx.fill(); ctx.restore(); }
+  // marca y nombre
+  pinta(sube(4.9), () => {
+    if (d.marcaProd) { ctx.font = advMS(700, 30 * u); ctx.fillStyle = "#ffe9b8"; advTextoEsp(ctx, d.marcaProd.toUpperCase(), W / 2, 1300 * u, 9.6 * u); }
+    let fs = 62; ctx.font = advMS(900, fs * u); while (fs > 40 && ctx.measureText(d.nombre || "").width > 960 * u) { fs -= 2; ctx.font = advMS(900, fs * u); }
+    ctx.fillStyle = "#fff"; const ls = flyLineas(ctx, d.nombre || "", 960 * u, 2); ls.forEach((l, i) => ctx.fillText(l, W / 2, (d.marcaProd ? 1375 : 1340) * u + i * fs * 1.1 * u - (ls.length - 1) * fs * .55 * u));
+  });
+  // precio (tachado y el nuevo) o la bajada
+  pinta(sube(5.4), () => {
+    if (d.precioAntes && d.precioNuevo) {
+      ctx.font = advMS(600, 46 * u); const a = d.precioAntes, wa = ctx.measureText(a).width; ctx.font = advMS(900, 92 * u); const wn = ctx.measureText(d.precioNuevo).width, x0 = W / 2 - (wa + 30 * u + wn) / 2, y = 1500 * u;
+      ctx.textAlign = "left"; ctx.font = advMS(600, 46 * u); ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.fillText(a, x0, y - 6 * u); ctx.fillRect(x0, y - 22 * u, wa, 4 * u);
+      const pu = t > 6.2 ? 1 + .05 * Math.sin(((t - 6.2) / 2.2) * Math.PI) ** 2 : 1; ctx.save(); ctx.translate(x0 + wa + 30 * u + wn / 2, y - 30 * u); ctx.scale(pu, pu); ctx.textAlign = "center";
+      ctx.font = advMS(900, 92 * u); ctx.fillStyle = "#ffd56b"; ctx.shadowColor = "rgba(255,213,107,.5)"; ctx.shadowBlur = 30 * u; ctx.fillText(d.precioNuevo, 0, 30 * u); ctx.restore(); ctx.textAlign = "center";
+    } else if (d.bajada) { ctx.font = advMS(700, 44 * u); ctx.fillStyle = "#ffd56b"; flyLineas(ctx, d.bajada, 940 * u, 2).forEach((l, i) => ctx.fillText(l, W / 2, 1480 * u + i * 54 * u)); }
+  });
+  // "Solo hoy · N de diciembre"
+  pinta(sube(5.9), () => { ctx.font = advMS(900, 38 * u); const txt = d.cuando, esp = 5.3 * u; let tw = ctx.measureText(txt).width + ("letterSpacing" in ctx ? esp * txt.length : 0); const pw = tw + 72 * u, ph = 70 * u, y = 1580 * u;
+    ctx.fillStyle = "#ffd56b"; flyRect(ctx, W / 2 - pw / 2, y, pw, ph, 14 * u); ctx.fill(); ctx.fillStyle = "#2a1660"; advTextoEsp(ctx, txt, W / 2, y + ph / 2 + 13 * u, esp); });
+  // la web y la invitación a abrir el calendario
+  pinta(sube(6.4), () => { ctx.font = advMS(800, 36 * u); const tw = ctx.measureText(d.web).width + 72 * u, th = 74 * u, y = 1712 * u;
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.strokeStyle = "rgba(255,213,107,.8)"; ctx.lineWidth = 2 * u; flyRect(ctx, W / 2 - tw / 2, y, tw, th, th / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.fillText(d.web, W / 2, y + th / 2 + 13 * u);
+    ctx.font = advMS(600, 27 * u); ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.fillText("Abrí una ventana nueva cada día hasta Navidad ✨", W / 2, 1840 * u); });
+  ctx.restore();
+}
+function advAudioProducto(ctx, out, t0, d) {
+  const T = (x) => t0 + x;
+  [1568, 1318.5, 1046.5].forEach((f, i) => sNota(ctx, out, T(.2 + i * .3), f, .035, 1.4));
+  [1.15, 1.3, 1.45, 1.6].forEach((x, i) => sClic(ctx, out, T(x), .3, 2600 + i * 300));
+  sBrillo(ctx, out, T(2.6), .3); sSuave(ctx, out, T(2.75), 1.2, .3); sClic(ctx, out, T(2.9), .4, 2400); sClic(ctx, out, T(3.0), .35, 2800); sBrillo(ctx, out, T(3.1), .35);
+  [1046.5, 1318.5, 1568, 2093].forEach((f, i) => sNota(ctx, out, T(3.3 + i * .2), f, .035, 1.6));
+  if (d.sello) { sPop(ctx, out, T(4.3), .55); sBurbuja(ctx, out, T(4.35), .35); }
+  sPop(ctx, out, T(4.6), .35);
+  [4.9, 5.4, 5.9, 6.4].forEach((x, i) => sClic(ctx, out, T(x), .3, 3000 + i * 200)); sBrillo(ctx, out, T(5.45), .3);
+  [7.5, 9.5, 11.5, 13.5].forEach(x => sBrillo(ctx, out, T(x), .15));
+  for (let k = 0; k < 10; k++) sNota(ctx, out, T(6.8 + k * .9), [1318.5, 1568, 1174.7, 1046.5][k % 4], .01, 1.0);
+}
+// Los textos del video del producto según el tipo de sorpresa del día
+function advDatosProducto(di, dia, precios, fotos, web) {
+  const ids = di.productos || [], p0 = ids.length === 1 ? precios[ids[0]] : null, pct = Number(di.pct) || 0;
+  const pesos = (n) => "$" + Math.round(n).toLocaleString("es-AR");
+  const o = { dia, di, fotos, web, cuando: di.vale === "navidad" ? "VALE HASTA NAVIDAD" : "SOLO HOY · " + dia + " DE DICIEMBRE", nombre: "", marcaProd: "", sello: null, precioAntes: "", precioNuevo: "", bajada: "" };
+  if (p0) { o.nombre = advMayusTitulo(p0.nombre); o.marcaProd = p0.marca || ""; } else o.nombre = di.detalle || di.titulo || "Sorpresa del día";
+  if ((di.tipo === "descuento" || di.tipo === "codigo") && pct > 0) {
+    o.sello = { grande: pct + "%", chico: "OFF" };
+    if (p0 && p0.precio > 0 && di.tipo === "descuento") { o.precioAntes = pesos(p0.precio); o.precioNuevo = pesos(p0.precio * (1 - pct / 100)); }
+    else if (di.tipo === "codigo" && di.codigo) o.bajada = "Usá el código " + String(di.codigo).toUpperCase();
+    else if (!p0 && ids.length > 1) o.bajada = "En productos seleccionados";
+  } else if (di.tipo === "regalo") {
+    o.sello = { grande: "🎁", chico: "REGALO" }; o.nombre = di.regalo || o.nombre;
+    o.bajada = "De regalo con tu compra" + (Number(di.minimo) > 0 ? " desde " + pesos(di.minimo) : "");
+  } else { o.cuando = "DÍA " + dia + " DE 25"; if (p0 && di.detalle) o.bajada = di.detalle; }
+  return o;
+}
 // Arma un MP4 cuadro por cuadro (WebCodecs + mp4-muxer), sin grabar la pantalla en tiempo real: el video dura siempre
 // lo que tiene que durar aunque el celular sea lento (Safari en iPhone recortaba los tramos quietos al grabar en vivo).
 // dibujar(t) pinta el cuadro del segundo t en el lienzo; audio(ctx, out) programa los sonidos en un OfflineAudioContext.
@@ -41746,7 +41898,12 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const [conSonido, setConSonido] = useState(true);
   const [video, setVideo] = useState(null);
   const [error, setError] = useState("");
-  const lienzo = useRef(null), inicio = useRef(performance.now()), grab = useRef(null), armando = useRef(false);
+  // "calendario": el video de la ventana del hotel; "producto": el del producto del día con su precio
+  const [modo, setModo] = useState("calendario");
+  const [precios, setPrecios] = useState({});
+  const lienzo = useRef(null), inicio = useRef(performance.now()), grab = useRef(null), armando = useRef(false), modoRef = useRef("calendario");
+  modoRef.current = modo;
+  useEffect(() => { if (!slug) return; fetch(base + "/tienda-publica/" + encodeURIComponent(slug) + "/productos").then(r => r.json()).then(r => { const L = Array.isArray(r) ? r : (r.productos || []), m = {}; L.forEach(x => { m[x.id] = { nombre: x.nombre, marca: x.marca, precio: Number(x.precio) || 0 }; }); setPrecios(m); }).catch(() => {}); }, [slug]);
   useEffect(() => { if (!slug) return; fetch(base + "/tienda-publica/" + encodeURIComponent(slug)).then(r => r.json()).then(t => { if (t.titulo) setMarcaT(t.titulo); if (t.logo) { const im = new Image(); if (!t.logo.startsWith("data:")) im.crossOrigin = "anonymous"; im.onload = () => setLogo(im); im.src = t.logo; } }).catch(() => {}); }, [slug]);
   const di = d.dias[dia - 1];
   useEffect(() => { (di.productos || []).slice(0, 3).forEach(id => { if (imgs[id] !== undefined) return; const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => setImgs(m => ({ ...m, [id]: im })); im.onerror = () => setImgs(m => ({ ...m, [id]: null })); im.src = base + "/tienda-publica/" + encodeURIComponent(slug) + "/foto/" + id; }); }, [dia, d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -41762,11 +41919,17 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const [clips, setClips] = useState([]);
   useEffect(() => { const vs = [].map(([n]) => { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.src = "/adviento/" + n + ".mp4"; v.load(); return v; }); setClips(vs); return () => vs.forEach(v => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} }); }, []);
   datos.clips = clips;
+  // los datos del video del producto: el nombre y el precio salen de la tienda (o de los productos de Lumiere)
+  const precMap = { ...precios }; (di.productos || []).forEach(id => { if (!precMap[id]) { const x = (productos || []).find(q => q.id === id); if (x) precMap[id] = { nombre: x.nombre, marca: x.marca || "", precio: Number(x.precio) || 0 }; } });
+  datos.prod = advDatosProducto(di, dia, precMap, datos.fotos, datos.web);
   const dRef = useRef(datos); dRef.current = datos;
+  const durDe = () => modoRef.current === "producto" ? ADV_PROD_VID : ADV_VID;
+  const dibujaDe = (ctx, W, H, t) => modoRef.current === "producto" ? advDibujarProducto(ctx, W, H, t, dRef.current.prod) : advDibujarVideo(ctx, W, H, t, dRef.current);
+  const audioDe = (actx, out, t0) => modoRef.current === "producto" ? advAudioProducto(actx, out, t0, dRef.current.prod) : advAudioVideo(actx, out, t0, dRef.current);
   useEffect(() => { advFachadaImg(); if (!window.FontFace || !document.fonts) return; ADV_FUENTES.forEach(([fam, src, o]) => { if ([...document.fonts].some(f => f.family === fam)) return; const ff = new FontFace(fam, src, o); ff.load().then(x => document.fonts.add(x)).catch(() => {}); }); }, []);
   useEffect(() => {
     let id; const c = lienzo.current; if (!c) return; const ctx = c.getContext("2d");
-    const paso = () => { if (armando.current) { id = requestAnimationFrame(paso); return; } let t = (performance.now() - inicio.current) / 1000; if (grab.current) { if (t >= ADV_VID) { grab.current.stop(); grab.current = null; } else setGrabando(Math.max(1, Math.round(t / ADV_VID * 100))); } t = grab.current ? Math.min(t, ADV_VID) : t % (ADV_VID + 1); advDibujarVideo(ctx, c.width, c.height, t, dRef.current); id = requestAnimationFrame(paso); };
+    const paso = () => { if (armando.current) { id = requestAnimationFrame(paso); return; } const DV = durDe(); let t = (performance.now() - inicio.current) / 1000; if (grab.current) { if (t >= DV) { grab.current.stop(); grab.current = null; } else setGrabando(Math.max(1, Math.round(t / DV * 100))); } t = grab.current ? Math.min(t, DV) : t % (DV + 1); dibujaDe(ctx, c.width, c.height, t); id = requestAnimationFrame(paso); };
     id = requestAnimationFrame(paso); return () => cancelAnimationFrame(id);
   }, []);
   const tipo = () => ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1.42E01E", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find(x => window.MediaRecorder && MediaRecorder.isTypeSupported(x));
@@ -41774,8 +41937,8 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     setError(""); setVideo(null); setGrabando(1); armando.current = true;
     try {
       const c = lienzo.current, ctx = c.getContext("2d");
-      const blob = await armarVideoCuadros({ lienzo: c, dur: ADV_VID, fps: 30, dibujar: (t) => advDibujarVideo(ctx, c.width, c.height, t, dRef.current),
-        audio: conSonido ? (actx, out) => advAudioVideo(actx, out, .05, dRef.current) : null, onProgreso: setGrabando });
+      const blob = await armarVideoCuadros({ lienzo: c, dur: durDe(), fps: 30, dibujar: (t) => dibujaDe(ctx, c.width, c.height, t),
+        audio: conSonido ? (actx, out) => audioDe(actx, out, .05) : null, onProgreso: setGrabando });
       armando.current = false;
       if (blob) { setVideo({ url: URL.createObjectURL(blob), blob, ext: "mp4" }); setGrabando(0); inicio.current = performance.now(); return; }
     } catch (e) { console.error("[adviento video]", e); }
@@ -41789,7 +41952,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     let rec, actx = null;
     const armar = (conAudio) => {
       const flujo = lienzo.current.captureStream(30);
-      if (conAudio) { actx = new (window.AudioContext || window.webkitAudioContext)(); const dest = actx.createMediaStreamDestination(); advAudioVideo(actx, dest, actx.currentTime + .15, dRef.current); dest.stream.getAudioTracks().forEach(tr => flujo.addTrack(tr)); }
+      if (conAudio) { actx = new (window.AudioContext || window.webkitAudioContext)(); const dest = actx.createMediaStreamDestination(); audioDe(actx, dest, actx.currentTime + .15); dest.stream.getAudioTracks().forEach(tr => flujo.addTrack(tr)); }
       return new MediaRecorder(flujo, { mimeType: tp, videoBitsPerSecond: 8000000 });
     };
     try { rec = armar(conSonido); } catch (e) { try { if (actx) actx.close(); } catch (x) {} actx = null; try { rec = armar(false); } catch (e2) { return setError("No se pudo grabar: " + e2.message); } }
@@ -41797,12 +41960,16 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     rec.onstop = () => { const blob = new Blob(partes, { type: tp.split(";")[0] }); setVideo({ url: URL.createObjectURL(blob), blob, ext: tp.includes("mp4") ? "mp4" : "webm" }); setGrabando(0); try { if (actx) setTimeout(() => actx.close(), 500); } catch (e) {} };
     inicio.current = performance.now() + 150; grab.current = rec; rec.start(250); setGrabando(1);
   };
-  const nombre = "adviento-dia-" + dia + "." + (video ? video.ext : "mp4");
+  const nombre = "adviento-dia-" + dia + (modo === "producto" ? "-producto" : "") + "." + (video ? video.ext : "mp4");
   const puedeCompartir = video && navigator.canShare && (() => { try { return navigator.canShare({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) { return false; } })();
   return (
     <div style={{ border: "1px solid " + p.border, borderRadius: 12, padding: 12, marginTop: 16 }}>
-      <div style={{ fontWeight: 800, fontSize: 14 }}>🎬 Video del día para Instagram</div>
-      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 28 segundos: arranca con el hotel y los títulos, y la promo queda a la vista los últimos 10). Guardá los cambios del día antes de crear el video.</div>
+      <div style={{ fontWeight: 800, fontSize: 14 }}>🎬 Videos del día para Instagram</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "8px 0 4px" }}>
+        {[["calendario", "🏨 Calendario"], ["producto", "🎁 Producto del día"]].map(([k, l]) => <button key={k} className={"btn " + (modo === k ? "btn-p" : "btn-g")} style={{ padding: "6px 12px", fontSize: 12.5 }} disabled={grabando > 0} onClick={() => { setModo(k); setVideo(null); inicio.current = performance.now(); }}>{l}</button>)}
+      </div>
+      {modo === "producto" ? <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana violeta con el número del día se abre y aparece el producto con el %, el precio tachado y el nuevo, "Solo hoy" y la web (unos 16 segundos; lo último queda quieto 10 s). Sale del producto, la marca y el precio de la tienda: si el día tiene un solo producto se muestra su precio con el descuento.</div> :
+      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 28 segundos: arranca con el hotel y los títulos, y la promo queda a la vista los últimos 10). Guardá los cambios del día antes de crear el video.</div>}
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
         <div style={{ minWidth: 220, flex: "1 1 220px" }}>
           <div className="fl">Día</div>
@@ -41813,7 +41980,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={conSonido} onChange={e => setConSonido(e.target.checked)} /> 🔊 Con sonidos (clics, pops, papel de regalo)</label>
             {conSonido && <div style={{ fontSize: 11, color: p.textMuted, maxWidth: 280 }}>Si subís el video a Instagram con una canción, ese audio se reemplaza. Para escuchar los sonidos y la canción juntos, armalo en CapCut con el video y la canción en pistas separadas.</div>}
             <button className="btn btn-p" disabled={grabando > 0} onClick={grabar}>{grabando ? "Creando video… " + grabando + "%" : "🎬 Crear video"}</button>
-            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se arma el video (puede tardar un ratito; el video dura unos 28 segundos).</div>}
+            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se arma el video (puede tardar un ratito; el video dura unos {modo === "producto" ? 16 : 28} segundos).</div>}
             {video && <><a className="btn btn-g" href={video.url} download={nombre}>⬇️ Descargar video</a>
               {puedeCompartir && <button className="btn btn-g" onClick={async () => { try { await navigator.share({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) {} }}>📲 Compartir</button>}
               {video.ext !== "mp4" && <div style={{ fontSize: 11.5, color: p.warn, maxWidth: 280 }}>Este navegador lo grabó en WEBM; para MP4 crealo desde Chrome actualizado o desde el celular.</div>}</>}
