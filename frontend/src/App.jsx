@@ -32015,6 +32015,18 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-adv-premio.paso{background:rgba(255,255,255,.06);border-color:rgba(217,189,126,.3);color:#9a97ad}.tw-adv-premio.paso small{color:#9a97ad}.tw-adv-premio.paso b{color:#b4b1c4}
 .tw-adv-alcance b{color:#d9bd7e}
 .tw .tw-adv-pg{color:#efe6d2!important}
+/* descuento en 1 o 2 productos: foto grande y el % como etiqueta en la esquina */
+.tw .tw-adv-regalos.grande .tw-adv-pg{width:236px}.tw .tw-adv-regalos.grande.dos .tw-adv-pg{width:150px}
+.tw-adv-regalos.grande{margin:6px 0 10px;gap:16px 14px}
+.tw-adv-regalos.grande .tw-adv-pg .img{width:224px;height:224px;border-radius:28px}.tw-adv-regalos.grande.dos .tw-adv-pg .img{width:146px;height:146px;border-radius:24px}
+.tw-adv-regalos.grande .tw-adv-pg .img img{border-radius:26px}.tw-adv-regalos.grande.dos .tw-adv-pg .img img{border-radius:22px}
+.tw-adv-regalos.grande .tw-adv-pg .img em{left:-12px;top:-12px;z-index:2;display:flex;align-items:baseline;gap:3px;font-size:13px;font-weight:800;letter-spacing:.04em;color:#fff;background:linear-gradient(135deg,#e0334b,#a50e27);border:1.5px solid #f2cf7a;border-radius:12px;padding:6px 10px 5px;transform:rotate(-7deg);box-shadow:0 6px 14px rgba(0,0,0,.35)}
+.tw-adv-regalos.grande .tw-adv-pg .img em b{font-size:21px;font-weight:900;line-height:1;color:#fff;-webkit-line-clamp:unset;display:inline;letter-spacing:0}
+.tw-adv-regalos.grande.dos .tw-adv-pg .img em{font-size:11px;padding:5px 8px 4px}.tw-adv-regalos.grande.dos .tw-adv-pg .img em b{font-size:17px}
+.tw-adv-regalos.grande .tw-adv-pg small{font-size:10.5px}.tw-adv-regalos.grande .tw-adv-pg>b{font-size:15px}
+.tw-adv-premio-mini{margin:0 auto 16px;max-width:340px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.tw-adv-premio-mini small{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#e9c46a}
+.tw-adv-premio-mini span{font-size:12.5px;color:rgba(255,244,220,.82)}
 .tw-adv-btn.rojo{background:linear-gradient(180deg,#e6cf94,#c4a35c);color:#161a33!important;font-family:"TwJO",sans-serif;font-weight:600;box-shadow:0 0 0 2px rgba(217,189,126,.35),0 8px 20px rgba(0,0,0,.4)}
 .tw-adv-cod code{background:#d9bd7e;color:#161a33;font-family:"TwJO",ui-monospace,monospace}
 .tw-adv-sellado{background:rgba(34,39,80,.96);border-color:#d9bd7e}.tw-adv-sellado b{color:#f5ecd8}.tw-adv-sellado span{color:#d8d0e0}
@@ -35015,6 +35027,8 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
   // Descuento por categoría o proveedor con muchos productos: se muestran tres juntos en un solo cuadro y un botón para ver todos
   const compacto = !!sel && sel.tipo === "descuento" && (sel.alcance || []).length > 0 && prodsTodos.length > 3;
   const prods = compacto ? prodsTodos.slice(0, 3) : prodsTodos;
+  // Descuento en 1 o 2 productos: la foto va grande con el % como etiqueta en la esquina (en vez del cartel grande arriba)
+  const fotoGrande = !!sel && sel.tipo === "descuento" && sel.pct > 0 && !compacto && prods.length > 0 && prods.length <= 2;
   return (
     <section className="tw-adv" id="tw-adviento" aria-label={adv.titulo} ref={secRef}>
       <TwAdvNieve />
@@ -35074,14 +35088,15 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
               <div className="big"><i className="halo" aria-hidden="true" /><TwAdvIcono icono={sel.icono} /></div>
               <h3>{sel.titulo || "¡Sorpresa!"}</h3>
               {sel.detalle ? <p>{sel.detalle}</p> : !sel.titulo && <p>Muy pronto vas a ver acá la sorpresa de este día.</p>}
-              {info && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
+              {info && !(fotoGrande && !info.paso) && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
               {sel.tipo === "descuento" && sel.alcance && sel.alcance.length > 0 && <p className="tw-adv-alcance">Vale en todo: <b>{sel.alcance.join(" · ")}</b></p>}
               {sel.codigo && sel.tipo === "codigo" && !(info || {}).paso && <div className="tw-adv-cod"><code>{sel.codigo}</code><button className="tw-adv-btn sec" onClick={() => { try { navigator.clipboard.writeText(sel.codigo); setCopiado(true); } catch (e) {} }}>{copiado ? "✓ Copiado" : "Copiar"}</button></div>}
-              {prods.length > 0 && <div className={"tw-adv-regalos" + (compacto ? " compacto" : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
-                <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em>-{sel.pct}%</em>}<i className="moñito" aria-hidden="true" />
+              {prods.length > 0 && <div className={"tw-adv-regalos" + (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
+                <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em>{fotoGrande ? <><b>{sel.pct}%</b> OFF</> : "-" + sel.pct + "%"}</em>}<i className="moñito" aria-hidden="true" />
                   {/* Primero es un regalo que se abre (con sonido) y de adentro sale el producto */}
                   <TwAdvRegalo listo={/listo/.test(abriendo.fase)} indice={i} /></span>
                 {p.marca && <small>{p.marca}</small>}<b>{p.nombre}</b></button>)}</div>}
+              {fotoGrande && info && !info.paso && <div className="tw-adv-premio-mini"><small>{info.et}</small>{info.nota && <span>{prods.length === 1 ? String(info.nota).replace("estos productos", "este producto") : info.nota}</span>}</div>}
               {compacto && <button className="tw-adv-btn sec tw-adv-vermas" onClick={() => { cerrarDia(); onVerTodos && onVerTodos(sel); }}>Ver los {prodsTodos.length} productos con descuento →</button>}
               {premioSello && sel.dia === hoy && <div className="tw-adv-sellado"><span className="st"><TwAdvIcono icono={sel.icono} /></span><div><b>¡Sumaste el sello del día {sel.dia}!</b>{premioSello.premios && premioSello.premios.length ? <span>🎉 Ganaste {premioSello.premios.reduce((t, h) => t + h.puntos, 0).toLocaleString("es-AR")} puntos por juntar {premioSello.premios[premioSello.premios.length - 1].dias} {premioSello.premios[premioSello.premios.length - 1].dias === 1 ? "sello" : "sellos"}</span> : <span>Llevás {(premioSello.sellos || []).length} de 25 en tu álbum</span>}</div></div>}
               {!cuenta.logueada && sel.dia === hoy && vigente && adv.constancia && adv.constancia.activo && <div className="tw-adv-ingresa">🎖️ <button className="tw-adv-link" onClick={() => { cerrarDia(); cuenta.ingresar && cuenta.ingresar(); }}>Ingresá a tu cuenta</button> para guardar el sello de hoy en tu álbum</div>}
