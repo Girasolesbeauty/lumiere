@@ -41668,6 +41668,17 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
     if (fin > 0 && d.web) { ctx.save(); ctx.globalAlpha = fin; ctx.textAlign = "center"; ctx.fillStyle = "#e8cf8f"; ctx.font = advMS(600, 36 * u); ctx.fillText("Encendé tu ventana en", W / 2, H - 180 * u); ctx.restore(); ctx.save(); ctx.globalAlpha = fin; ctx.font = advMS(600, 38 * u); const ww = ctx.measureText(d.web).width + 80 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, W / 2 - ww / 2, H - 150 * u, ww, 76 * u, 38 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.web, W / 2, H - 150 * u + 40 * u); ctx.textBaseline = "alphabetic"; ctx.restore(); }
     if (d.credito) { ctx.save(); ctx.globalAlpha = tarjeta * .7; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = advMS(500, 22 * u); ctx.fillText(d.credito, W / 2, H - 40 * u); ctx.restore(); }
   }
+  // Nevada suave con brillitos encima de todo, durante todo el video. Además de lindo, hace que la imagen cambie siempre:
+  // el iPhone (Safari) graba solo los cuadros que cambian, y si el final queda quieto lo corta (se perdía la promo)
+  ctx.save();
+  for (let i = 0; i < 46; i++) {
+    const vel = 38 + (i % 6) * 14, x = ((i * 233) % 1000) / 1000 * W + Math.sin(tReal * .8 + i) * 16 * u, y = ((((i * 151) % 1000) / 1000 * H) + tReal * vel * u) % H;
+    ctx.globalAlpha = .35 + .3 * (.5 + .5 * Math.sin(tReal * 2 + i)); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, (1.6 + (i % 3)) * u, 0, Math.PI * 2); ctx.fill();
+  }
+  for (let i = 0; i < 6; i++) { const x = ((i * 397 + 120) % 1000) / 1000 * W, y = ((i * 271 + 90) % 1000) / 1000 * H, a = Math.max(0, Math.sin(tReal * 1.7 + i * 1.3)); if (a > .05) { ctx.globalAlpha = a * .8; advGlowCanvas(ctx, x, y, 14 * u, 1); } }
+  // y un punto casi invisible que alterna en cada cuadro, por si todo lo demás quedara quieto
+  ctx.globalAlpha = 1; ctx.fillStyle = Math.floor(tReal * 30) % 2 ? "rgba(255,255,255,.03)" : "rgba(255,255,255,.05)"; ctx.fillRect(W - 2, H - 2, 2, 2);
+  ctx.restore();
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.letterSpacing = "0px";
 }
 function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
