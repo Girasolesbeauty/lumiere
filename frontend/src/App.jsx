@@ -41542,7 +41542,10 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const conV = advFondoOscuro(ctx, W, H, tReal, d, u);
   if (!conV) { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
-  const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((t - 5.2) / .8);
+  // La ventana abierta con la sorpresa (ej. la pizza para Kevin) queda un rato a la vista antes de que llegue la tarjeta:
+  // a partir de 5.1 el reloj de la tarjeta se frena ESPERA segundos
+  const ESPERA = 2.2, tt = t < 5.1 ? t : t < 5.1 + ESPERA ? 5.1 : t - ESPERA;
+  const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.2) / .8);
   // el calendario aparece con zoom: crece desde el centro (con un rebotecito suave al final) mientras aparece
   const kz = Math.max(0, Math.min(1, (t - .1) / 1.3)), zb = 1 + 2.2 * Math.pow(kz - 1, 3) + 1.2 * Math.pow(kz - 1, 2); // ease-out con rebote
   const entra = conV ? zb : 1, aparece = conV ? flyEase(kz / .5) : 1;
@@ -41582,7 +41585,7 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
     const bw = 840 * u, bh = 784 * u, bx = W / 2 - bw / 2, by = H * .42 - bh / 2;
     const x = ox + vh.x * s + (bx - ox - vh.x * s) * zoom, y = oy + vh.y * s + (by - oy - vh.y * s) * zoom, w = vh.w * s + (bw - vh.w * s) * zoom, h = vh.h * s + (bh - vh.h * s) * zoom;
     const sello = flyEase((t - 3.3) / .5), abre = flyEaseInOut((t - 3.8) / .9), rendija = Math.min(1, Math.max(0, (t - 3.8) / .9)), rayo = flyEase((t - 4.4) / .6), aparece = flyEase((t - 4.2) / .5), brillo = flyEase((t - 3.3) / .8);
-    ctx.save(); ctx.globalAlpha = 1 - flyEase((t - 5.3) / .4);
+    ctx.save(); ctx.globalAlpha = 1 - flyEase((tt - 5.3) / .4);
     if (rayo > 0) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(t * .35); ctx.globalAlpha *= rayo * .9;
       for (let i = 0; i < 18; i++) { ctx.rotate(Math.PI * 2 / 18); const gr = ctx.createLinearGradient(0, 0, 0, -980 * u); gr.addColorStop(0, "rgba(255,224,150,.5)"); gr.addColorStop(1, "rgba(255,224,150,0)"); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-48 * u, -980 * u); ctx.lineTo(48 * u, -980 * u); ctx.closePath(); ctx.fill(); }
       ctx.restore(); }
@@ -41610,8 +41613,8 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   for (let i = 0; i < 70; i++) { const sx = ((i * 211) % 1000) / 1000 * W + Math.sin(t + i) * 14 * u, sy = (((i * 137) % 1000) / 1000 * H + t * (50 + (i % 5) * 20) * u) % H; ctx.beginPath(); ctx.arc(sx, sy, (1.5 + (i % 3) * 1.2) * u, 0, Math.PI * 2); ctx.fill(); }
   // tarjeta con la sorpresa
   if (tarjeta > 0) {
-    advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u);
-    const fin = flyEase((t - 9.9) / .7);
+    advTarjetaCanvas(ctx, W, H, tt, d, tarjeta, u);
+    const fin = flyEase((tt - 9.9) / .7);
     if (fin > 0 && d.web) { ctx.save(); ctx.globalAlpha = fin; ctx.textAlign = "center"; ctx.fillStyle = "#e8cf8f"; ctx.font = advMS(600, 36 * u); ctx.fillText("Encendé tu ventana en", W / 2, H - 180 * u); ctx.restore(); ctx.save(); ctx.globalAlpha = fin; ctx.font = advMS(600, 38 * u); const ww = ctx.measureText(d.web).width + 80 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, W / 2 - ww / 2, H - 150 * u, ww, 76 * u, 38 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.web, W / 2, H - 150 * u + 40 * u); ctx.textBaseline = "alphabetic"; ctx.restore(); }
     if (d.credito) { ctx.save(); ctx.globalAlpha = tarjeta * .7; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = advMS(500, 22 * u); ctx.fillText(d.credito, W / 2, H - 40 * u); ctx.restore(); }
   }
