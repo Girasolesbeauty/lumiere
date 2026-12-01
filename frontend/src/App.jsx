@@ -41163,10 +41163,10 @@ function flyDibujar(ctx, W, H, t, d) {
 // Halloween en la tienda online: fechas, textos, juego "¿Dulce o truco?" (premios) y sector "Tu look de Halloween"
 // ── Calendario de Adviento: carga de los 25 días y video de la ventana del día encendiéndose (para Instagram) ──
 // Fondo con tomas reales del Hotel Plaza (public/adviento/fondo1-4.mp4) durante todo el video; encima va el calendario
-// Dura 26,5 s: 3,5 s de presentación (el hotel con los títulos), la ventana del día se abre y la tarjeta con la promo
+// Dura 27,5 s: 4,5 s de presentación (el hotel con los títulos), la ventana del día se abre y la tarjeta con la promo
 // termina de armarse a los ~16 s y queda quieta unos 10 s para que la lean
-const ADV_VID = 26.5;
-const ADV_INTRO = 3.5;
+const ADV_VID = 27.5;
+const ADV_INTRO = 4.5;
 const ADV_CLIPS = [["fondo1", 0], ["fondo2", 4.2], ["fondo3", 7.7], ["fondo4", 11.4]];
 // Pone el clip en el segundo que toca sin trabar la reproducción (si se desfasó, lo corrige)
 function advClipDibujar(ctx, W, H, v, lt) {
@@ -41555,22 +41555,30 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.2) / .8);
   // el hotel está fijo desde el principio (sin animación de entrada)
   ctx.save();
-  // encabezado como el de la tienda: cartelito "Navidad en Nueva York", "Calendario de Adviento" (Adviento en dorado),
-  // "de Girasoles Beauty" y la frase de Nueva York
+  // encabezado como el de la tienda, apareciendo de a uno: primero "Calendario de Adviento" (crece y sube con un brillo),
+  // después "de <tienda>", el cartelito "Navidad en Nueva York" y la frase
   let y0 = 70 * u;
   const nomMarca = String(d.marca || "").trim();
-  ctx.save(); ctx.globalAlpha = flyEase(tReal / .8) * (1 - zoom * .7); ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  { const txt = "🗽 Navidad en Nueva York · " + (d.anio || new Date().getFullYear()); ctx.font = advMS(600, 34 * u); const tw = ctx.measureText(txt).width + 70 * u, th = 72 * u;
+  const ent = (a, dur) => flyEase((tReal - a) / dur); // 0→1 desde el segundo a
+  const sale = 1 - zoom * .7;
+  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const pinta = (al, dy, fn) => { if (al <= 0) return; ctx.save(); ctx.globalAlpha = al * sale; ctx.translate(0, (1 - al) * dy); fn(); ctx.restore(); };
+  // 1) Calendario de / Adviento
+  const kt = ent(.2, .9), ka = ent(.55, .9);
+  pinta(kt, 40 * u, () => { ctx.save(); ctx.translate(W / 2, y0 + 170 * u); const e = .86 + .14 * kt; ctx.scale(e, e); ctx.font = advMS(700, 108 * u); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 18 * u; ctx.fillStyle = "#fff"; ctx.fillText("Calendario de", 0, 30 * u); ctx.restore(); });
+  pinta(ka, 40 * u, () => {
+    ctx.save(); ctx.translate(W / 2, y0 + 280 * u); const e = .82 + .18 * ka; ctx.scale(e, e); ctx.font = advMS(700, 108 * u);
+    const gT = ctx.createLinearGradient(-260 * u, 0, 260 * u, 0); gT.addColorStop(0, "#ffd56b"); gT.addColorStop(1, "#ffb3a6");
+    ctx.shadowColor = "rgba(255,213,107,.55)"; ctx.shadowBlur = 30 * u * (1 + Math.sin(Math.PI * ka)); ctx.fillStyle = gT; ctx.fillText("Adviento", 0, 30 * u); ctx.restore();
+  });
+  // 2) de <tienda>
+  if (nomMarca) pinta(ent(1.4, .6), 24 * u, () => { ctx.font = advMS(600, 40 * u); ctx.fillStyle = "#f1dca8"; ctx.fillText("de " + nomMarca, W / 2, y0 + 372 * u); });
+  // 3) cartelito "Navidad en Nueva York"
+  pinta(ent(1.9, .6), -20 * u, () => { const txt = "🗽 Navidad en Nueva York · " + (d.anio || new Date().getFullYear()); ctx.font = advMS(600, 34 * u); const tw = ctx.measureText(txt).width + 70 * u, th = 72 * u;
     ctx.fillStyle = "rgba(255,255,255,.1)"; ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = 2 * u; flyRect(ctx, W / 2 - tw / 2, y0, tw, th, th / 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#ffe9b8"; ctx.fillText(txt, W / 2, y0 + th / 2 + 12 * u); }
-  ctx.font = advMS(700, 108 * u); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 18 * u;
-  ctx.fillStyle = "#fff"; ctx.fillText("Calendario de", W / 2, y0 + 200 * u);
-  { const gT = ctx.createLinearGradient(W / 2 - 260 * u, 0, W / 2 + 260 * u, 0); gT.addColorStop(0, "#ffd56b"); gT.addColorStop(1, "#ffb3a6"); ctx.fillStyle = gT; ctx.fillText("Adviento", W / 2, y0 + 310 * u); }
-  ctx.shadowBlur = 0; ctx.font = advMS(600, 40 * u); ctx.fillStyle = "#f1dca8"; if (nomMarca) ctx.fillText("de " + nomMarca, W / 2, y0 + 372 * u);
-  ctx.font = "700 " + Math.round(42 * u) + "px Georgia, 'Times New Roman', serif"; ctx.fillStyle = "#fff";
-  ctx.fillText("Todos queremos pasar una Navidad en", W / 2, y0 + 446 * u);
-  { const a = "Nueva York. ", b = "¿Por qué esperar? ✨", wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, x0 = W / 2 - (wa + wb) / 2;
-    ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.fillText(a, x0, y0 + 498 * u); ctx.fillStyle = "#ffd56b"; ctx.fillText(b, x0 + wa, y0 + 498 * u); ctx.textAlign = "center"; }
+    ctx.fillStyle = "#ffe9b8"; ctx.fillText(txt, W / 2, y0 + th / 2 + 12 * u); });
+  // 4) la frase
+  pinta(ent(2.4, .7), 24 * u, () => { ctx.font = "700 " + Math.round(44 * u) + "px Georgia, 'Times New Roman', serif"; ctx.fillStyle = "#fff"; ctx.fillText("Todos queremos pasar una Navidad", W / 2, y0 + 446 * u); ctx.fillText("en Nueva York ✨", W / 2, y0 + 500 * u); });
   ctx.restore();
   const tl = ["", ""];
   // la ciudad: las ventanas de los días anteriores se van encendiendo
@@ -41716,7 +41724,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   return (
     <div style={{ border: "1px solid " + p.border, borderRadius: 12, padding: 12, marginTop: 16 }}>
       <div style={{ fontWeight: 800, fontSize: 14 }}>🎬 Video del día para Instagram</div>
-      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 27 segundos: arranca con el hotel y los títulos, y la promo queda a la vista los últimos 10). Guardá los cambios del día antes de crear el video.</div>
+      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 28 segundos: arranca con el hotel y los títulos, y la promo queda a la vista los últimos 10). Guardá los cambios del día antes de crear el video.</div>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
         <div style={{ minWidth: 220, flex: "1 1 220px" }}>
           <div className="fl">Día</div>
@@ -41727,7 +41735,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={conSonido} onChange={e => setConSonido(e.target.checked)} /> 🔊 Con sonidos (clics, pops, papel de regalo)</label>
             {conSonido && <div style={{ fontSize: 11, color: p.textMuted, maxWidth: 280 }}>Si subís el video a Instagram con una canción, ese audio se reemplaza. Para escuchar los sonidos y la canción juntos, armalo en CapCut con el video y la canción en pistas separadas.</div>}
             <button className="btn btn-p" disabled={grabando > 0} onClick={grabar}>{grabando ? "Creando video… " + grabando + "%" : "🎬 Crear video"}</button>
-            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 27 segundos).</div>}
+            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 28 segundos).</div>}
             {video && <><a className="btn btn-g" href={video.url} download={nombre}>⬇️ Descargar video</a>
               {puedeCompartir && <button className="btn btn-g" onClick={async () => { try { await navigator.share({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) {} }}>📲 Compartir</button>}
               {video.ext !== "mp4" && <div style={{ fontSize: 11.5, color: p.warn, maxWidth: 280 }}>Este navegador lo grabó en WEBM; para MP4 crealo desde Chrome actualizado o desde el celular.</div>}</>}
