@@ -41540,7 +41540,8 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   const t = advWarp(tReal), u = W / 1080, dia = d.dia;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0f0c2e"); g.addColorStop(.45, "#241a52"); g.addColorStop(.8, "#4a2768"); g.addColorStop(1, "#7a3466");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const conV = advFondoOscuro(ctx, W, H, tReal, d, u);
+  // Fondo fijo: la ciudad de Nueva York de noche dibujada (sin el video del Hotel Plaza)
+  const conV = false;
   if (!conV) { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
   // La ventana abierta con la sorpresa (ej. la pizza para Kevin) queda un rato a la vista antes de que llegue la tarjeta:
   // a partir de 5.1 el reloj de la tarjeta se frena ESPERA segundos
@@ -41548,7 +41549,7 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.2) / .8);
   // el calendario aparece con zoom: crece desde el centro (con un rebotecito suave al final) mientras aparece
   const kz = Math.max(0, Math.min(1, (t - .1) / 1.3)), zb = 1 + 2.2 * Math.pow(kz - 1, 3) + 1.2 * Math.pow(kz - 1, 2); // ease-out con rebote
-  const entra = conV ? zb : 1, aparece = conV ? flyEase(kz / .5) : 1;
+  const entra = zb, aparece = flyEase(kz / .5);
   ctx.save(); ctx.globalAlpha *= aparece; ctx.translate(W / 2, H * .55); ctx.scale(.25 + .75 * entra, .25 + .75 * entra); ctx.translate(-W / 2, -H * .55);
   // encabezado: logo + "New York Christmas" + título
   let y0 = 80 * u;
@@ -41563,17 +41564,38 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   const prendeV = (n) => n < dia ? flyEase((t - .5 - n * .06) / .25) : 0;
   let encendidas = 0; for (let n = 1; n < dia; n++) encendidas += prendeV(n);
   const flick = [1, 0, 0, 1, 0, 1, 1, 1], tf = (t - 3.0) / .07, luzHoy = t < 3.0 ? 0 : tf >= flick.length ? 1 : flick[Math.floor(tf)];
+  // La ventana de hoy en el edificio y adónde va (al centro, grande): la "cámara" hace zoom sobre el edificio hacia ella,
+  // así se ve que la que se abre es la ventana del calendario
+  const vh = ADV_VENT[dia], x0 = ox + vh.x * s, y0v = oy + vh.y * s, w0 = vh.w * s;
+  const bwZ = 840 * u, bhZ = 784 * u, bxZ = W / 2 - bwZ / 2, byZ = H * .42 - bhZ / 2;
+  const camW = w0 + (bwZ - w0) * zoom, camX = x0 + (bxZ - x0) * zoom, camY = y0v + (byZ - y0v) * zoom;
+  ctx.save(); if (zoom > 0) { ctx.translate(camX, camY); ctx.scale(camW / w0, camW / w0); ctx.translate(-x0, -y0v); }
   advCiudadCanvas(ctx, W, H, ox, oy, s, encendidas + (t > 4.2 ? 1 : 0), t, conV);
   for (let n = 1; n <= 25; n++) { if (n === dia) continue; const v = ADV_VENT[n]; advVentanaCanvas(ctx, ox + v.x * s, oy + v.y * s, v.w * s, v.h * s, n, prendeV(n), { icono: d.iconos && d.iconos[n - 1], k: s }); }
-  const vh = ADV_VENT[dia], pul = t > 1.4 && t < 2.6 ? (.5 + .5 * Math.sin((t - 1.4) * 9)) : 0;
-  if (zoom <= 0) advVentanaCanvas(ctx, ox + vh.x * s, oy + vh.y * s, vh.w * s, vh.h * s, dia, 0, { pulso: pul, k: s });
+  const pul = t > 1.0 && t < 2.6 ? (.5 + .5 * Math.sin((t - 1.0) * 9)) : 0;
+  advVentanaCanvas(ctx, x0, y0v, w0, vh.h * s, dia, 0, { pulso: pul, k: s });
+  // la ventana de hoy se marca: aro dorado que late y cartel "HOY · VENTANA N" con flecha
+  const marca = flyEase((t - .9) / .4) * (1 - flyEase((t - 2.0) / .3));
+  if (marca > 0) {
+    const cx = x0 + w0 / 2, cy = y0v + vh.h * s / 2, rr = Math.max(w0, vh.h * s) * (1.05 + .1 * Math.sin(t * 7));
+    ctx.save(); ctx.globalAlpha *= marca;
+    advGlowCanvas(ctx, cx, cy, rr * 1.6, .55);
+    ctx.strokeStyle = "#ffd56b"; ctx.lineWidth = 9 * u; ctx.shadowColor = "rgba(255,213,107,.9)"; ctx.shadowBlur = 18 * u; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
+    const txt = "HOY · VENTANA " + dia; ctx.font = advMS(700, 50 * u); const tw = ctx.measureText(txt).width + 64 * u, th = 88 * u;
+    const py = Math.max(top + 10 * u, cy - rr - th - 46 * u - 8 * u * Math.sin(t * 5)), px = Math.min(W - tw - 20 * u, Math.max(20 * u, cx - tw / 2));
+    ctx.fillStyle = "#ffd56b"; ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 14 * u; flyRect(ctx, px, py, tw, th, th / 2); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.moveTo(cx - 24 * u, py + th - 1); ctx.lineTo(cx + 24 * u, py + th - 1); ctx.lineTo(cx, py + th + 34 * u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#2a1a52"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, px + tw / 2, py + th / 2 + 2 * u); ctx.textBaseline = "alphabetic";
+    ctx.restore();
+  }
+  ctx.restore();
   ctx.restore();
   if (conV && t > .1 && t < 2.4) { const k = (t - .1) / 2.3; ctx.save(); ctx.globalCompositeOperation = "lighter"; const gb = ctx.createLinearGradient(0, H * (1.1 - k * 1.2), 0, H * (1.1 - k * 1.2) - 260 * u); gb.addColorStop(0, "rgba(255,214,140,0)"); gb.addColorStop(.5, "rgba(255,226,160," + (.22 * Math.sin(Math.PI * k)) + ")"); gb.addColorStop(1, "rgba(255,214,140,0)"); ctx.fillStyle = gb; ctx.fillRect(0, 0, W, H); ctx.restore();
     for (let i = 0; i < 26; i++) { const px = ((i * 211) % 1000) / 1000 * W, py = H * (1 - k) - ((i * 97) % 300) * u + 160 * u; ctx.save(); ctx.globalAlpha = Math.sin(Math.PI * k) * .8; advGlowCanvas(ctx, px, py, 18 * u, 1); ctx.restore(); } }
   // la noche tapa la ciudad (el violeta de la tienda y la foto de la escena del día) y la ventana de hoy viene al centro:
   // se prende la luz, se pone el sello, se abren las dos hojas y aparece la sorpresa
   if (zoom > 0) {
-    ctx.save(); ctx.globalAlpha = zoom;
+    ctx.save(); ctx.globalAlpha = flyEase((t - 2.75) / .45);
     if (conV) advFondoOscuro(ctx, W, H, tReal, d, u);
     else { const gv = ctx.createRadialGradient(W / 2, H * .35, 0, W / 2, H * .35, H * .75); gv.addColorStop(0, "rgba(74,39,104,.97)"); gv.addColorStop(1, "rgba(15,12,46,.98)"); ctx.fillStyle = gv; ctx.fillRect(0, 0, W, H); }
     if (!conV && d.foto && d.foto.complete && d.foto.naturalWidth) {
@@ -41644,7 +41666,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     titulo: d.titulo, iconos: d.dias.map(x => x.icono), icono: di.icono, tituloDia: di.titulo, detalle: di.detalle, codigo: di.codigo, logo, fotos: (di.productos || []).slice(0, 3).map(id => imgs[id] || null), web: dominio ? String(dominio).replace(/^https?:\/\//, "") : "Link en la bio" };
   useEffect(() => { const h = setTimeout(() => advPersonajeImg(dia), 0); return () => clearTimeout(h); }, [dia]);
   const [clips, setClips] = useState([]);
-  useEffect(() => { const vs = ADV_CLIPS.map(([n]) => { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.src = "/adviento/" + n + ".mp4"; v.load(); return v; }); setClips(vs); return () => vs.forEach(v => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} }); }, []);
+  useEffect(() => { const vs = [].map(([n]) => { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.src = "/adviento/" + n + ".mp4"; v.load(); return v; }); setClips(vs); return () => vs.forEach(v => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} }); }, []);
   datos.clips = clips;
   const dRef = useRef(datos); dRef.current = datos;
   useEffect(() => { advFachadaImg(); if (!window.FontFace || !document.fonts) return; ADV_FUENTES.forEach(([fam, src, o]) => { if ([...document.fonts].some(f => f.family === fam)) return; const ff = new FontFace(fam, src, o); ff.load().then(x => document.fonts.add(x)).catch(() => {}); }); }, []);
