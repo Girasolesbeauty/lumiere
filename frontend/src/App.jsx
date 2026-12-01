@@ -41550,10 +41550,8 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   // a partir de 5.1 el reloj de la tarjeta se frena ESPERA segundos
   const ESPERA = 2.2, tt = t < 5.1 ? t : t < 5.1 + ESPERA ? 5.1 : t - ESPERA;
   const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.2) / .8);
-  // el calendario aparece con zoom: crece desde el centro (con un rebotecito suave al final) mientras aparece
-  const kz = Math.max(0, Math.min(1, (t - .1) / 1.3)), zb = 1 + 2.2 * Math.pow(kz - 1, 3) + 1.2 * Math.pow(kz - 1, 2); // ease-out con rebote
-  const entra = zb, aparece = flyEase(kz / .5);
-  ctx.save(); ctx.globalAlpha *= aparece; ctx.translate(W / 2, H * .55); ctx.scale(.25 + .75 * entra, .25 + .75 * entra); ctx.translate(-W / 2, -H * .55);
+  // el hotel está fijo desde el principio (sin animación de entrada)
+  ctx.save();
   // encabezado: logo + "New York Christmas" + título
   let y0 = 80 * u;
   ctx.save(); ctx.globalAlpha = flyEase(t / .6) * (1 - zoom * .6);
