@@ -34590,13 +34590,14 @@ function TwAdvVentanaGrande({ d }) {
 const advTitulo = (t) => { const p = String(t || "").trim().split(/\s+/); if (p.length < 2) return t; const u = p.pop(); return <>{p.join(" ")} <b>{u}</b></>; };
 // Cómo se usa la sorpresa de un día (o que ya pasó): { t, paso }
 const advPlata = (n) => "$" + Math.round(n).toLocaleString("es-AR");
+const advMediosTxt = (ms) => { const t = { efectivo: "efectivo", transferencia: "transferencia", debito: "débito", credito1: "crédito en 1 cuota", cuotas: "crédito en cuotas" }, l = (ms || []).map(k => t[k]).filter(Boolean); return l.length > 1 ? l.slice(0, -1).join(", ") + " o " + l[l.length - 1] : l[0] || ""; };
 function advInfo(d, hoy, vista) {
   const pasado = !vista && d.dia < hoy, nota = (l) => l.filter(Boolean).join(" · ");
   if (d.tipo === "codigo" && d.codigo && d.pct) {
     if (pasado && d.vale !== "navidad") return { et: "Código del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true };
     return { et: "🎟️ Tu código de regalo", dest: d.pct + "% OFF", nota: nota([d.vale === "navidad" && d.dia < 25 ? "Vale hasta Navidad" : "Vale solo hoy", d.minimo ? "En compras desde " + advPlata(d.minimo) : "", d.uno ? "Una vez por cliente" : "", "Online y en los locales"]) };
   }
-  if (d.tipo === "descuento" && d.pct) return pasado ? { et: "Descuento del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🏷️ Solo hoy", dest: d.pct + "% OFF", nota: "Ya aplicado en estos productos, online y en los locales" };
+  if (d.tipo === "descuento" && d.pct) return pasado ? { et: "Descuento del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🏷️ Solo hoy", dest: d.pct + "% OFF", nota: (d.medios && d.medios.length ? "Pagando con " + advMediosTxt(d.medios) + " · " : "") + "Ya aplicado en estos productos, online y en los locales" };
   if (d.tipo === "regalo" && d.regalo) return pasado ? { et: "Regalo del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🎁 Hoy, con tu compra te regalamos", dest: d.regalo, nota: d.minimo ? "En compras desde " + advPlata(d.minimo) : "Online y en los locales" };
   return null;
 }
@@ -42007,6 +42008,8 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     </div>
   );
 }
+// Medios de pago para el descuento del día (sin tildar ninguno = vale con todos)
+const ADV_MEDIOS = [["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["debito", "Débito"], ["credito1", "Crédito en 1 cuota"], ["cuotas", "Crédito en cuotas"]];
 // Tipos de sorpresa del calendario: [clave, botón, explicación]
 const ADV_TIPOS_LUM = [
   ["codigo", "🎟️ Código de descuento", "El cupón se crea solo en Cupones y vale ese día (o hasta Navidad), en la tienda online y en los locales."],
@@ -42130,6 +42133,13 @@ function AdvientoTienda({ temaPal, productos }) {
               </div>}
               {x.tipo === "descuento" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
                 <div><label style={lbl}>% de descuento</label><input className="inp" inputMode="numeric" value={x.pct || ""} placeholder="Ej: 20" onChange={e => setDia(x.dia, "pct", Math.min(90, parseInt(e.target.value.replace(/\D/g, "")) || 0))} /></div>
+              </div>}
+              {x.tipo === "descuento" && <div>
+                <label style={lbl}>¿Con qué medios de pago? <span style={{ fontWeight: 400, color: p.textMuted }}>({(x.medios || []).length ? "solo los tildados" : "con todos"})</span></label>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {ADV_MEDIOS.map(([k, l]) => { const sel = !(x.medios || []).length || x.medios.includes(k); return <label key={k} style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={sel} onChange={e => { const act = (x.medios || []).length ? x.medios : ADV_MEDIOS.map(m => m[0]); let n = e.target.checked ? [...new Set([...act, k])] : act.filter(m => m !== k); if (!n.length) return; if (n.length === ADV_MEDIOS.length) n = []; setDia(x.dia, "medios", ADV_MEDIOS.map(m => m[0]).filter(m => n.includes(m))); }} /> {l}</label>; })}
+                </div>
+                <div style={{ fontSize: 11, color: p.textMuted, marginTop: 4 }}>En la tienda online: débito o crédito en 1 cuota = Mercado Pago en 1 pago; efectivo = al retirar. Con GoCuotas nunca corre.</div>
               </div>}
               {x.tipo === "descuento" && <div>
                 <label style={lbl}>¿En qué categorías? <span style={{ fontWeight: 400, color: p.textMuted }}>(todo lo de esa categoría)</span></label>
