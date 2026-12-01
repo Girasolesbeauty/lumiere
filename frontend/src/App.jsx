@@ -41573,8 +41573,8 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   });
   // 2) de <tienda>
   if (nomMarca) pinta(ent(1.4, .6), 24 * u, () => { ctx.font = advMS(600, 40 * u); ctx.fillStyle = "#f1dca8"; ctx.fillText("de " + nomMarca, W / 2, y0 + 372 * u); });
-  // 3) cartelito "Navidad en Nueva York"
-  pinta(ent(1.9, .6), -20 * u, () => { const txt = "🗽 Navidad en Nueva York · " + (d.anio || new Date().getFullYear()); ctx.font = advMS(600, 34 * u); const tw = ctx.measureText(txt).width + 70 * u, th = 72 * u;
+  // 3) cartelito "Hotel Plaza · Nueva York"
+  pinta(ent(1.9, .6), -20 * u, () => { const txt = "🏨 Hotel Plaza · Nueva York · " + (d.anio || new Date().getFullYear()); ctx.font = advMS(600, 34 * u); const tw = ctx.measureText(txt).width + 70 * u, th = 72 * u;
     ctx.fillStyle = "rgba(255,255,255,.1)"; ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = 2 * u; flyRect(ctx, W / 2 - tw / 2, y0, tw, th, th / 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#ffe9b8"; ctx.fillText(txt, W / 2, y0 + th / 2 + 12 * u); });
   // 4) la frase
