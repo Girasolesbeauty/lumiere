@@ -41681,6 +41681,60 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   ctx.restore();
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.letterSpacing = "0px";
 }
+// Arma un MP4 cuadro por cuadro (WebCodecs + mp4-muxer), sin grabar la pantalla en tiempo real: el video dura siempre
+// lo que tiene que durar aunque el celular sea lento (Safari en iPhone recortaba los tramos quietos al grabar en vivo).
+// dibujar(t) pinta el cuadro del segundo t en el lienzo; audio(ctx, out) programa los sonidos en un OfflineAudioContext.
+// Devuelve null si el navegador no puede (entonces se graba como antes).
+async function armarVideoCuadros({ lienzo, dur, fps = 30, dibujar, audio, onProgreso }) {
+  if (typeof window === "undefined" || !window.VideoEncoder || !window.VideoFrame) return null;
+  const W = lienzo.width, H = lienzo.height;
+  let vcfg = null;
+  for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028", "avc1.640033"]) {
+    const c = { codec, width: W, height: H, bitrate: 8000000, framerate: fps };
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported) { vcfg = c; break; } } catch (e) {}
+  }
+  if (!vcfg) return null;
+  // sonido: se "graba" aparte, en un instante, y se codifica en AAC si el navegador puede
+  let abuf = null, acfg = null;
+  if (audio && window.AudioEncoder && (window.OfflineAudioContext || window.webkitOfflineAudioContext)) {
+    // AAC primero (lo que mejor anda en iPhone e Instagram); si no hay, Opus
+    for (const [codec, sr] of [["mp4a.40.2", 48000], ["mp4a.40.2", 44100], ["opus", 48000]]) {
+      const c = { codec, sampleRate: sr, numberOfChannels: 2, bitrate: 128000 };
+      try { if ((await AudioEncoder.isConfigSupported(c)).supported) { acfg = c; break; } } catch (e) {}
+    }
+    if (acfg) { try { const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; const off = new OAC(2, Math.ceil(acfg.sampleRate * dur), acfg.sampleRate); audio(off, off.destination); abuf = await off.startRendering(); } catch (e) { abuf = null; acfg = null; } }
+  }
+  const { Muxer, ArrayBufferTarget } = await import("mp4-muxer");
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W, height: H, frameRate: fps }, audio: acfg && abuf ? { codec: acfg.codec === "opus" ? "opus" : "aac", sampleRate: acfg.sampleRate, numberOfChannels: 2 } : undefined, fastStart: "in-memory" });
+  let falla = null;
+  const venc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: (e) => { falla = e; } });
+  venc.configure(vcfg);
+  const N = Math.round(dur * fps), espera = () => new Promise(r => setTimeout(r, 0));
+  for (let i = 0; i < N; i++) {
+    if (falla) throw falla;
+    dibujar(i / fps);
+    const fr = new VideoFrame(lienzo, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+    venc.encode(fr, { keyFrame: i % (fps * 2) === 0 }); fr.close();
+    while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
+    if (i % 6 === 0) { onProgreso && onProgreso(Math.max(1, Math.round(i / N * 95))); await espera(); }
+  }
+  await venc.flush(); venc.close();
+  if (acfg && abuf) {
+    const aenc = new AudioEncoder({ output: (ch, meta) => muxer.addAudioChunk(ch, meta), error: (e) => { falla = e; } });
+    aenc.configure(acfg);
+    const L = abuf.getChannelData(0), R = abuf.numberOfChannels > 1 ? abuf.getChannelData(1) : L, paso = 4096;
+    for (let o = 0; o < abuf.length; o += paso) {
+      const n = Math.min(paso, abuf.length - o), datos = new Float32Array(n * 2); datos.set(L.subarray(o, o + n), 0); datos.set(R.subarray(o, o + n), n);
+      const ad = new AudioData({ format: "f32-planar", sampleRate: acfg.sampleRate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(o / acfg.sampleRate * 1e6), data: datos });
+      aenc.encode(ad); ad.close();
+    }
+    await aenc.flush(); aenc.close();
+  }
+  if (falla) throw falla;
+  muxer.finalize();
+  onProgreso && onProgreso(100);
+  return new Blob([muxer.target.buffer], { type: "video/mp4" });
+}
 function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const p = temaPal, base = String(API.defaults.baseURL || "").replace(/\/+$/, "");
   const [dia, setDia] = useState(1);
@@ -41692,7 +41746,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const [conSonido, setConSonido] = useState(true);
   const [video, setVideo] = useState(null);
   const [error, setError] = useState("");
-  const lienzo = useRef(null), inicio = useRef(performance.now()), grab = useRef(null);
+  const lienzo = useRef(null), inicio = useRef(performance.now()), grab = useRef(null), armando = useRef(false);
   useEffect(() => { if (!slug) return; fetch(base + "/tienda-publica/" + encodeURIComponent(slug)).then(r => r.json()).then(t => { if (t.titulo) setMarcaT(t.titulo); if (t.logo) { const im = new Image(); if (!t.logo.startsWith("data:")) im.crossOrigin = "anonymous"; im.onload = () => setLogo(im); im.src = t.logo; } }).catch(() => {}); }, [slug]);
   const di = d.dias[dia - 1];
   useEffect(() => { (di.productos || []).slice(0, 3).forEach(id => { if (imgs[id] !== undefined) return; const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => setImgs(m => ({ ...m, [id]: im })); im.onerror = () => setImgs(m => ({ ...m, [id]: null })); im.src = base + "/tienda-publica/" + encodeURIComponent(slug) + "/foto/" + id; }); }, [dia, d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -41712,11 +41766,24 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   useEffect(() => { advFachadaImg(); if (!window.FontFace || !document.fonts) return; ADV_FUENTES.forEach(([fam, src, o]) => { if ([...document.fonts].some(f => f.family === fam)) return; const ff = new FontFace(fam, src, o); ff.load().then(x => document.fonts.add(x)).catch(() => {}); }); }, []);
   useEffect(() => {
     let id; const c = lienzo.current; if (!c) return; const ctx = c.getContext("2d");
-    const paso = () => { let t = (performance.now() - inicio.current) / 1000; if (grab.current) { if (t >= ADV_VID) { grab.current.stop(); grab.current = null; } else setGrabando(Math.max(1, Math.round(t / ADV_VID * 100))); } t = grab.current ? Math.min(t, ADV_VID) : t % (ADV_VID + 1); advDibujarVideo(ctx, c.width, c.height, t, dRef.current); id = requestAnimationFrame(paso); };
+    const paso = () => { if (armando.current) { id = requestAnimationFrame(paso); return; } let t = (performance.now() - inicio.current) / 1000; if (grab.current) { if (t >= ADV_VID) { grab.current.stop(); grab.current = null; } else setGrabando(Math.max(1, Math.round(t / ADV_VID * 100))); } t = grab.current ? Math.min(t, ADV_VID) : t % (ADV_VID + 1); advDibujarVideo(ctx, c.width, c.height, t, dRef.current); id = requestAnimationFrame(paso); };
     id = requestAnimationFrame(paso); return () => cancelAnimationFrame(id);
   }, []);
   const tipo = () => ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1.42E01E", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find(x => window.MediaRecorder && MediaRecorder.isTypeSupported(x));
-  const grabar = () => {
+  const grabar = async () => {
+    setError(""); setVideo(null); setGrabando(1); armando.current = true;
+    try {
+      const c = lienzo.current, ctx = c.getContext("2d");
+      const blob = await armarVideoCuadros({ lienzo: c, dur: ADV_VID, fps: 30, dibujar: (t) => advDibujarVideo(ctx, c.width, c.height, t, dRef.current),
+        audio: conSonido ? (actx, out) => advAudioVideo(actx, out, .05, dRef.current) : null, onProgreso: setGrabando });
+      armando.current = false;
+      if (blob) { setVideo({ url: URL.createObjectURL(blob), blob, ext: "mp4" }); setGrabando(0); inicio.current = performance.now(); return; }
+    } catch (e) { console.error("[adviento video]", e); }
+    armando.current = false; setGrabando(0);
+    grabarEnVivo();
+  };
+  // Grabación en vivo de la pantalla (para navegadores sin WebCodecs)
+  const grabarEnVivo = () => {
     const tp = tipo(); if (!tp) return setError("Este navegador no puede grabar video. Probá con Chrome.");
     setError(""); setVideo(null);
     let rec, actx = null;
@@ -41746,7 +41813,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={conSonido} onChange={e => setConSonido(e.target.checked)} /> 🔊 Con sonidos (clics, pops, papel de regalo)</label>
             {conSonido && <div style={{ fontSize: 11, color: p.textMuted, maxWidth: 280 }}>Si subís el video a Instagram con una canción, ese audio se reemplaza. Para escuchar los sonidos y la canción juntos, armalo en CapCut con el video y la canción en pistas separadas.</div>}
             <button className="btn btn-p" disabled={grabando > 0} onClick={grabar}>{grabando ? "Creando video… " + grabando + "%" : "🎬 Crear video"}</button>
-            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 28 segundos).</div>}
+            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se arma el video (puede tardar un ratito; el video dura unos 28 segundos).</div>}
             {video && <><a className="btn btn-g" href={video.url} download={nombre}>⬇️ Descargar video</a>
               {puedeCompartir && <button className="btn btn-g" onClick={async () => { try { await navigator.share({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) {} }}>📲 Compartir</button>}
               {video.ext !== "mp4" && <div style={{ fontSize: 11.5, color: p.warn, maxWidth: 280 }}>Este navegador lo grabó en WEBM; para MP4 crealo desde Chrome actualizado o desde el celular.</div>}</>}
