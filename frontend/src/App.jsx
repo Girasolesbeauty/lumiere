@@ -41350,26 +41350,23 @@ function advVentanaGrandeCanvas(ctx, x, y, w, h, o) {
   const ang = Math.min(1, o.abre) * 1.88, hw = w / 2 * Math.max(0, Math.cos(ang)), bo = Math.max(2, w * .01);
   if (o.abre < 1 && hw > 1) for (let l = 0; l < 2; l++) {
     const hx = l ? x + w - hw : x;
-    const gh = ctx.createLinearGradient(0, y, 0, y + h); gh.addColorStop(0, "#2a3a66"); gh.addColorStop(1, "#162447"); ctx.fillStyle = gh; ctx.fillRect(hx, y, hw, h);
-    const ph = h * .7 / 3;
-    for (let i = 0; i < 3; i++) {
-      const py = y + h * .09 + i * (ph + h * .06), px = hx + hw * .12, pw = hw * .76;
-      ctx.save(); if (o.luz) { ctx.shadowColor = "rgba(255,200,110,.7)"; ctx.shadowBlur = w * .04; }
-      ctx.fillStyle = o.luz ? "#ffe3a6" : "#0b142b"; ctx.fillRect(px, py, pw, ph); ctx.restore();
-      ctx.strokeStyle = "#c9a45a"; ctx.lineWidth = bo * .7; ctx.strokeRect(px, py, pw, ph);
-    }
-    const mx = l ? hx + w * .027 : hx + hw - w * .027 - w * .023, gm = ctx.createLinearGradient(0, y + h / 2 - h * .03, 0, y + h / 2 + h * .03); gm.addColorStop(0, "#ffe9a8"); gm.addColorStop(1, "#b8892e"); ctx.fillStyle = gm; flyRect(ctx, mx, y + h / 2 - h * .03, w * .023, h * .057, w * .01); ctx.fill();
+    // igual que las ventanas del edificio: vidrio violeta con travesaño color crema a 38% de la altura
+    const gh = ctx.createLinearGradient(0, y, 0, y + h); gh.addColorStop(0, "#3a2a5c"); gh.addColorStop(1, "#211a3d"); ctx.fillStyle = gh; ctx.fillRect(hx, y, hw, h);
+    if (o.luz) { const gl = ctx.createLinearGradient(0, y, 0, y + h); gl.addColorStop(0, "#fff3cf"); gl.addColorStop(.7, "#f5c065"); gl.addColorStop(1, "#e7a440"); ctx.save(); ctx.globalAlpha *= .92; ctx.fillStyle = gl; ctx.fillRect(hx, y, hw, h); ctx.restore(); }
+    ctx.strokeStyle = o.luz ? "rgba(140,80,0,.35)" : "rgba(255,224,138,.6)"; ctx.lineWidth = Math.max(2, w * .012);
+    ctx.beginPath(); ctx.moveTo(hx, y + h * .38); ctx.lineTo(hx + hw, y + h * .38); ctx.stroke();
+    // manija dorada junto al centro
+    const mx = l ? hx + w * .027 : hx + hw - w * .027 - w * .023, gm = ctx.createLinearGradient(0, y + h / 2 - h * .03, 0, y + h / 2 + h * .03); gm.addColorStop(0, "#ffe9a8"); gm.addColorStop(1, "#b8892e"); ctx.fillStyle = gm; flyRect(ctx, mx, y + h * .42, w * .023, h * .07, w * .01); ctx.fill();
     ctx.fillStyle = "rgba(0,0,0," + (o.abre * .45) + ")"; ctx.fillRect(hx, y, hw, h);
-    ctx.strokeStyle = "#c9a45a"; ctx.lineWidth = bo; ctx.strokeRect(hx + bo / 2, y + bo / 2, hw - bo, h - bo);
+    ctx.strokeStyle = o.luz ? "#ffe2a0" : "rgba(255,224,138,.75)"; ctx.lineWidth = bo; ctx.strokeRect(hx + bo / 2, y + bo / 2, hw - bo, h - bo);
   }
   if (o.rendija > 0 && o.rendija < 1) { const rw = w * (.02 + o.rendija * .95); ctx.save(); ctx.globalAlpha = Math.min(1, Math.sin(Math.PI * o.rendija) * 1.4); ctx.shadowColor = "rgba(255,214,140,.9)"; ctx.shadowBlur = w * .1; ctx.fillStyle = "#fff8e1"; ctx.fillRect(x + w / 2 - rw / 2, y, rw, h); ctx.restore(); }
-  if (o.sello < 1) {
-    const sl = o.sello, r = w * .14 * (1 + sl * .7);
-    ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(sl * .44); ctx.globalAlpha = 1 - sl;
-    ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = w * .05; ctx.shadowOffsetY = w * .027;
-    const gs = ctx.createRadialGradient(-r * .3, -r * .4, 0, 0, 0, r); gs.addColorStop(0, "#fff3c4"); gs.addColorStop(.45, "#e9c46a"); gs.addColorStop(1, "#a8761f"); ctx.fillStyle = gs; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowColor = "transparent"; ctx.strokeStyle = "rgba(168,118,31,.55)"; ctx.lineWidth = r * .1; ctx.beginPath(); ctx.arc(0, 0, r + r * .05, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = "#3a2600"; ctx.font = advSerif(r * 1.05); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(o.dia), 0, r * .06);
+  if (o.sello < 1 && o.abre < .6) {
+    const sl = o.sello, esc = 1 + sl * .5;
+    ctx.save(); ctx.globalAlpha *= (1 - sl) * (1 - Math.min(1, o.abre / .6)); ctx.translate(x + w / 2, y + h * .88); ctx.scale(esc, esc);
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = advFont(700, h * .34);
+    ctx.shadowColor = o.luz ? "rgba(255,240,200,.6)" : "rgba(0,0,0,.35)"; ctx.shadowBlur = w * .03;
+    ctx.fillStyle = o.luz ? "#6a3d00" : "#ffe7a8"; ctx.fillText(String(o.dia), 0, 0);
     ctx.restore();
   }
   ctx.restore();
@@ -41612,8 +41609,14 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
       for (let i = 0; i < 18; i++) { ctx.rotate(Math.PI * 2 / 18); const gr = ctx.createLinearGradient(0, 0, 0, -980 * u); gr.addColorStop(0, "rgba(255,224,150,.5)"); gr.addColorStop(1, "rgba(255,224,150,0)"); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-48 * u, -980 * u); ctx.lineTo(48 * u, -980 * u); ctx.closePath(); ctx.fill(); }
       ctx.restore(); }
     // marco como el de la tienda: borde dorado, aro negro, hilo dorado y el alféizar de abajo
-    ctx.save(); ctx.shadowColor = "rgba(255,200,110," + (.55 * brillo) + ")"; ctx.shadowBlur = w * .2; ctx.fillStyle = "#c9a45a"; ctx.fillRect(x - w * .0367, y - w * .0367, w * 1.0733, h + w * .0733); ctx.restore();
-    ctx.fillStyle = "#0b0b0e"; ctx.fillRect(x - w * .0333, y - w * .0333, w * 1.0667, h + w * .0667);
+    { const m = w * .075; ctx.save(); ctx.shadowColor = "rgba(255,200,110," + (.55 * brillo) + ")"; ctx.shadowBlur = w * .2; ctx.fillStyle = "#f3ead6"; ctx.fillRect(x - m, y - m, w + 2 * m, h + 2 * m); ctx.restore();
+      // lucecitas doradas alrededor de la ventana (como el marco del hotel), titilando
+      const paso = w * .075, rr = w * .016;
+      const punto = (px, py, i) => { ctx.globalAlpha = .65 + .35 * Math.sin(t * 6 + i); ctx.fillStyle = i % 3 ? "#f2c45a" : "#ffe7a8"; ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.fill(); };
+      ctx.save(); let i = 0;
+      for (let px = x - m / 2; px <= x + w + m / 2 + 1; px += paso) { punto(px, y - m / 2, i++); punto(px, y + h + m / 2, i++); }
+      for (let py = y - m / 2 + paso; py < y + h + m / 2 - 1; py += paso) { punto(x - m / 2, py, i++); punto(x + w + m / 2, py, i++); }
+      ctx.restore(); ctx.globalAlpha = 1; }
     ctx.fillStyle = "#c9a45a"; ctx.fillRect(x - w * .01, y - w * .01, w * 1.02, h + w * .02);
     advVentanaGrandeCanvas(ctx, x, y, w, h, { luz: luzHoy, abre, sello, rendija, aparece, icono: d.icono, dia });
     const gl = ctx.createLinearGradient(0, y + h + w * .023, 0, y + h + w * .07); gl.addColorStop(0, "#fffaf0"); gl.addColorStop(.55, "#dfe7f2"); gl.addColorStop(.56, "#b8892e"); gl.addColorStop(1, "#8a6420");
