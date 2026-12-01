@@ -41163,8 +41163,10 @@ function flyDibujar(ctx, W, H, t, d) {
 // Halloween en la tienda online: fechas, textos, juego "¿Dulce o truco?" (premios) y sector "Tu look de Halloween"
 // ── Calendario de Adviento: carga de los 25 días y video de la ventana del día encendiéndose (para Instagram) ──
 // Fondo con tomas reales del Hotel Plaza (public/adviento/fondo1-4.mp4) durante todo el video; encima va el calendario
-// Dura 23 s: la tarjeta con la promo termina de armarse a los ~12,5 s y queda quieta unos 10 s para que la lean
-const ADV_VID = 23;
+// Dura 26,5 s: 3,5 s de presentación (el hotel con los títulos), la ventana del día se abre y la tarjeta con la promo
+// termina de armarse a los ~16 s y queda quieta unos 10 s para que la lean
+const ADV_VID = 26.5;
+const ADV_INTRO = 3.5;
 const ADV_CLIPS = [["fondo1", 0], ["fondo2", 4.2], ["fondo3", 7.7], ["fondo4", 11.4]];
 // Pone el clip en el segundo que toca sin trabar la reproducción (si se desfasó, lo corrige)
 function advClipDibujar(ctx, W, H, v, lt) {
@@ -41331,7 +41333,7 @@ function advRegaloCanvas(ctx, cx, cy, s, p, u) {
 }
 // Los sonidos del video (clics, pops, papel de regalo, brillos), programados en el mismo momento que cada parte de la animación
 function advAudioVideo(ctx, out, t0, d) {
-  const T = (ta) => t0 + advRealDe(ta), dia = d.dia, nF = Math.min(3, ((d.di || {}).productos || []).length);
+  const T = (ta) => t0 + ADV_INTRO + advRealDe(ta), dia = d.dia, nF = Math.min(3, ((d.di || {}).productos || []).length);
   for (let n = 1; n < dia; n++) sClic(ctx, out, T(.5 + n * .06 + .12), .2, 2800 + (n % 5) * 320);
   sBrillo(ctx, out, T(1.5), .2); sBrillo(ctx, out, T(2.0), .25); sSuave(ctx, out, T(2.2), .9, .3);
   [3.0, 3.14, 3.21, 3.35].forEach((ta, i) => sClic(ctx, out, T(ta), .42 + i * .04, 3000 + i * 300));
@@ -41540,28 +41542,39 @@ function advFondoOscuro(ctx, W, H, tReal, d, u) {
   return ok;
 }
 function advDibujarVideo(ctx, W, H, tReal, d) {
-  const t = advWarp(tReal), u = W / 1080, dia = d.dia;
+  // primero ADV_INTRO segundos con el hotel y los títulos a la vista; después arranca la animación de la ventana
+  const t = advWarp(Math.max(0, tReal - ADV_INTRO)), u = W / 1080, dia = d.dia;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0f0c2e"); g.addColorStop(.45, "#241a52"); g.addColorStop(.8, "#4a2768"); g.addColorStop(1, "#7a3466");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   // Fondo fijo: la ciudad de Nueva York de noche dibujada (sin el video del Hotel Plaza)
   const conV = false;
-  if (!conV) { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
+  if (!conV) { advGlowCanvas(ctx, W * .91, 110 * u, 100 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .91, 110 * u, 40 * u, 0, Math.PI * 2); ctx.fill(); }
   // La ventana abierta con la sorpresa (ej. la pizza para Kevin) queda un rato a la vista antes de que llegue la tarjeta:
   // a partir de 5.1 el reloj de la tarjeta se frena ESPERA segundos
   const ESPERA = 2.2, tt = t < 5.1 ? t : t < 5.1 + ESPERA ? 5.1 : t - ESPERA;
   const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.2) / .8);
   // el hotel está fijo desde el principio (sin animación de entrada)
   ctx.save();
-  // encabezado: logo + "New York Christmas" + título
-  let y0 = 80 * u;
-  ctx.save(); ctx.globalAlpha = flyEase(t / .6) * (1 - zoom * .6);
-  if (d.logo) { ctx.save(); ctx.beginPath(); ctx.arc(W / 2, y0 + 50 * u, 50 * u, 0, Math.PI * 2); ctx.clip(); const k = Math.max(100 * u / d.logo.width, 100 * u / d.logo.height); ctx.drawImage(d.logo, W / 2 - d.logo.width * k / 2, y0 + 50 * u - d.logo.height * k / 2, d.logo.width * k, d.logo.height * k); ctx.restore(); y0 += 130 * u; }
-  ctx.textAlign = "center"; ctx.fillStyle = "#d9bf7f"; ctx.font = advFont(600, 30 * u); ctx.save(); ctx.letterSpacing = (12 * u) + "px"; ctx.fillText("NEW YORK CHRISTMAS", W / 2 + 6 * u, y0 + 30 * u); ctx.restore();
-  ctx.font = advSerif(112 * u); const tl = flyLineas(ctx, d.titulo, W - 120 * u, 2);
-  tl.forEach((l, i) => { ctx.shadowColor = "rgba(255,214,140,.45)"; ctx.shadowBlur = 30 * u; ctx.fillStyle = i === tl.length - 1 ? "#e8cf8f" : "#fff"; ctx.fillText(l, W / 2, y0 + 150 * u + i * 118 * u); });
+  // encabezado como el de la tienda: cartelito "Navidad en Nueva York", "Calendario de Adviento" (Adviento en dorado),
+  // "de Girasoles Beauty" y la frase de Nueva York
+  let y0 = 70 * u;
+  const nomMarca = String(d.marca || "").trim();
+  ctx.save(); ctx.globalAlpha = flyEase(tReal / .8) * (1 - zoom * .7); ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  { const txt = "🗽 Navidad en Nueva York · " + (d.anio || new Date().getFullYear()); ctx.font = advMS(600, 34 * u); const tw = ctx.measureText(txt).width + 70 * u, th = 72 * u;
+    ctx.fillStyle = "rgba(255,255,255,.1)"; ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = 2 * u; flyRect(ctx, W / 2 - tw / 2, y0, tw, th, th / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffe9b8"; ctx.fillText(txt, W / 2, y0 + th / 2 + 12 * u); }
+  ctx.font = advMS(700, 108 * u); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 18 * u;
+  ctx.fillStyle = "#fff"; ctx.fillText("Calendario de", W / 2, y0 + 200 * u);
+  { const gT = ctx.createLinearGradient(W / 2 - 260 * u, 0, W / 2 + 260 * u, 0); gT.addColorStop(0, "#ffd56b"); gT.addColorStop(1, "#ffb3a6"); ctx.fillStyle = gT; ctx.fillText("Adviento", W / 2, y0 + 310 * u); }
+  ctx.shadowBlur = 0; ctx.font = advMS(600, 40 * u); ctx.fillStyle = "#f1dca8"; if (nomMarca) ctx.fillText("de " + nomMarca, W / 2, y0 + 372 * u);
+  ctx.font = "700 " + Math.round(42 * u) + "px Georgia, 'Times New Roman', serif"; ctx.fillStyle = "#fff";
+  ctx.fillText("Todos queremos pasar una Navidad en", W / 2, y0 + 446 * u);
+  { const a = "Nueva York. ", b = "¿Por qué esperar? ✨", wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, x0 = W / 2 - (wa + wb) / 2;
+    ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.fillText(a, x0, y0 + 498 * u); ctx.fillStyle = "#ffd56b"; ctx.fillText(b, x0 + wa, y0 + 498 * u); ctx.textAlign = "center"; }
   ctx.restore();
+  const tl = ["", ""];
   // la ciudad: las ventanas de los días anteriores se van encendiendo
-  const top = y0 + 150 * u + (tl.length - 1) * 118 * u + 40 * u, s = Math.min((W - 80 * u) / 360, (H - top) / (700 + ADV_TOP)), ox = W / 2 - 180 * s, oy = H - (700 + ADV_TOP) * s;
+  const top = y0 + 530 * u, s = Math.min((W - 80 * u) / 360, (H - top) / (700 + ADV_TOP)), ox = W / 2 - 180 * s, oy = H - (700 + ADV_TOP) * s;
   const prendeV = (n) => n < dia ? flyEase((t - .5 - n * .06) / .25) : 0;
   let encendidas = 0; for (let n = 1; n < dia; n++) encendidas += prendeV(n);
   const flick = [1, 0, 0, 1, 0, 1, 1, 1], tf = (t - 3.0) / .07, luzHoy = t < 3.0 ? 0 : tf >= flick.length ? 1 : flick[Math.floor(tf)];
@@ -41653,6 +41666,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const p = temaPal, base = String(API.defaults.baseURL || "").replace(/\/+$/, "");
   const [dia, setDia] = useState(1);
   const [logo, setLogo] = useState(null);
+  const [marcaT, setMarcaT] = useState("");
   const [imgs, setImgs] = useState({});
   const [fotoEsc, setFotoEsc] = useState(null);
   const [grabando, setGrabando] = useState(0);
@@ -41660,7 +41674,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const [video, setVideo] = useState(null);
   const [error, setError] = useState("");
   const lienzo = useRef(null), inicio = useRef(performance.now()), grab = useRef(null);
-  useEffect(() => { if (!slug) return; fetch(base + "/tienda-publica/" + encodeURIComponent(slug)).then(r => r.json()).then(t => { if (t.logo) { const im = new Image(); if (!t.logo.startsWith("data:")) im.crossOrigin = "anonymous"; im.onload = () => setLogo(im); im.src = t.logo; } }).catch(() => {}); }, [slug]);
+  useEffect(() => { if (!slug) return; fetch(base + "/tienda-publica/" + encodeURIComponent(slug)).then(r => r.json()).then(t => { if (t.titulo) setMarcaT(t.titulo); if (t.logo) { const im = new Image(); if (!t.logo.startsWith("data:")) im.crossOrigin = "anonymous"; im.onload = () => setLogo(im); im.src = t.logo; } }).catch(() => {}); }, [slug]);
   const di = d.dias[dia - 1];
   useEffect(() => { (di.productos || []).slice(0, 3).forEach(id => { if (imgs[id] !== undefined) return; const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => setImgs(m => ({ ...m, [id]: im })); im.onerror = () => setImgs(m => ({ ...m, [id]: null })); im.src = base + "/tienda-publica/" + encodeURIComponent(slug) + "/foto/" + id; }); }, [dia, d]); // eslint-disable-line react-hooks/exhaustive-deps
   // La foto de la escena del día (la misma que de fondo en la tienda) y su crédito
@@ -41670,7 +41684,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
     alcance: [...(di.categorias || []), ...(di.proveedores || []).map(id => ((provs || []).find(x => x.id === id) || {}).nombre).filter(Boolean)],
     prodsInfo: (di.productos || []).slice(0, 3).map(id => (productos || []).find(x => x.id === id) || {}),
     peli: (() => { const pe = ADV_PELIS[escK] || [], m = /^(.*?)\s*\((\d{4})\)$/.exec(pe[0] || ""); return pe[0] ? { titulo: m ? m[1] : pe[0], anio: m ? m[2] : "", escena: pe[1] || "" } : null; })(),
-    titulo: d.titulo, iconos: d.dias.map(x => x.icono), icono: di.icono, tituloDia: di.titulo, detalle: di.detalle, codigo: di.codigo, logo, fotos: (di.productos || []).slice(0, 3).map(id => imgs[id] || null), web: dominio ? String(dominio).replace(/^https?:\/\//, "") : "Link en la bio" };
+    titulo: d.titulo, anio: d.anio, marca: marcaT, iconos: d.dias.map(x => x.icono), icono: di.icono, tituloDia: di.titulo, detalle: di.detalle, codigo: di.codigo, logo, fotos: (di.productos || []).slice(0, 3).map(id => imgs[id] || null), web: dominio ? String(dominio).replace(/^https?:\/\//, "") : "Link en la bio" };
   useEffect(() => { const h = setTimeout(() => advPersonajeImg(dia), 0); return () => clearTimeout(h); }, [dia]);
   const [clips, setClips] = useState([]);
   useEffect(() => { const vs = [].map(([n]) => { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.src = "/adviento/" + n + ".mp4"; v.load(); return v; }); setClips(vs); return () => vs.forEach(v => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} }); }, []);
@@ -41702,7 +41716,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   return (
     <div style={{ border: "1px solid " + p.border, borderRadius: 12, padding: 12, marginTop: 16 }}>
       <div style={{ fontWeight: 800, fontSize: 14 }}>🎬 Video del día para Instagram</div>
-      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 23 segundos: la promo queda a la vista los últimos 10). Guardá los cambios del día antes de crear el video.</div>
+      <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px" }}>La ventana del día se enciende, se abre, el regalito se desata y aparece la sorpresa con la película que toca ver (formato historia/reel, unos 27 segundos: arranca con el hotel y los títulos, y la promo queda a la vista los últimos 10). Guardá los cambios del día antes de crear el video.</div>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
         <div style={{ minWidth: 220, flex: "1 1 220px" }}>
           <div className="fl">Día</div>
@@ -41713,7 +41727,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={conSonido} onChange={e => setConSonido(e.target.checked)} /> 🔊 Con sonidos (clics, pops, papel de regalo)</label>
             {conSonido && <div style={{ fontSize: 11, color: p.textMuted, maxWidth: 280 }}>Si subís el video a Instagram con una canción, ese audio se reemplaza. Para escuchar los sonidos y la canción juntos, armalo en CapCut con el video y la canción en pistas separadas.</div>}
             <button className="btn btn-p" disabled={grabando > 0} onClick={grabar}>{grabando ? "Creando video… " + grabando + "%" : "🎬 Crear video"}</button>
-            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 23 segundos).</div>}
+            {grabando > 0 && <div style={{ fontSize: 11.5, color: p.textMuted }}>Dejá esta pantalla abierta mientras se graba (unos 27 segundos).</div>}
             {video && <><a className="btn btn-g" href={video.url} download={nombre}>⬇️ Descargar video</a>
               {puedeCompartir && <button className="btn btn-g" onClick={async () => { try { await navigator.share({ files: [new File([video.blob], nombre, { type: video.blob.type })] }); } catch (e) {} }}>📲 Compartir</button>}
               {video.ext !== "mp4" && <div style={{ fontSize: 11.5, color: p.warn, maxWidth: 280 }}>Este navegador lo grabó en WEBM; para MP4 crealo desde Chrome actualizado o desde el celular.</div>}</>}
