@@ -10,8 +10,9 @@ import { BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, X
 
 const LOGO_TICKET = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAXwAAABPAQAAAADABUPQAAADzElEQVR4nO2WsW7jRhCGvx0REgMYMYGkcADD4iO4TGGc+Qh5BAF5gXuA4DwGUqSL3yB+FPouRbq4Sk0dXLikAwGhFJKTYklqSelyKVJ6CmkxO//MP7s7M3RG81XJf5YXgR9fMnhJWLsYoBGAdQTwICNrcwpWwcKsPLUCrs2scmZmcGPWwrWZXpsVwI2VnJZCBbvexWO/aOAedoHGb28Q7sC001RAZUANJTzDJgTkNEi3OpQNFNCGKgUVFCg6zQ4oUXiGFnKwMGcglwagDFS9CKj3OhKB07pbnxb00YpFGWHMipBtyzuyaMPbmf4CQHKBapfR2UlMy9VFz3ZZQONu5a2Akq281gWhZ5fU5E7LvaoWvkdKB5chyZwCSA/IA/A1why+6DcVIPXrDBysqhEgRgpgHuo061lUc0imMYR4qlLwZ1XGENdTQH7gI6nY38xIWkCmSjtiOKaUTrz4qvgTKBKIgscUWTaNoADUkFp2zPlvIAQ7IZ1fx8Zr54CtIgpb57zrFqWWqIUzGoV0zMDB3ZjSposMHK8RqhFgnQBE3c/jobmymyTtoAKDmS/XiaywCUA8SiFnesXAGegYcOLfA/DtuJq9LJRctGM3SAJ077GYNAEyEHIWg/bSo3NwxfiNLM2AKwoZOkbnslj7Szk7ZAQz9Wl2EZY5/vgLzyktoR4nmSFDucDoUTuOSVpKuJtWPv0eVx3cRoJQMRx5Mt2lu/hAJK33bvb16LOqJ5WXA0ILHTGi1r/wir8xiBu4D0v+O8pEElPue40BZmXNcwZEKBrQtAqQmHvTjqigLRBD8bgDuGtCRu2OeyTieRe2Gn9geVU5hGpDCg9OWTuntakiwjbuj8d1VdPCNgHHNgkruOKWVBwM3RGlFoi6VzadD3FHGwY32WPlc097WHjhcyATVuB6N95O4AxiuBy3XQeokIStob/CCBKIGXdexSGcwEmvSbqb1RmsYD4ZHSvmYKbc2IEUMzOz3JmZwk0B3FjNsnSfa74TeTno3p+TV8Ar4BXwfwBicJMJ4Rvr8ycAW+3+G906nj4CT2njlG/ABQ1tTymHfV/6UoAiBQwd9cthIl3AsvtgWvxM/Mc5LHI+XDVvcs5zrg8jAPsmayNVaDQBnPeLmG5W1rdjiwHwMWNNm/RMM4LvjBbeH48wTFFJgKUnWPCU7U0GwEXOEt6N+BUApKC8+UQOPSXScC/8UPm3p+EAokm3HgO2f8EPOrbIIApU+1OCNaDRT8PeAwDvM8iPnVIGECHBGEzxU3MWRjyYPb8PqxczM/tgtlya63TlPz7qiaBHsxEpAAAAAElFTkSuQmCC";
 
-// ===== Ticket con diseño navideño (impresora térmica: todo en negro, sin grises) =====
-// Se activa en Configuración › Ticket. Con "solo en las fiestas" vale del 1/12 al 6/1 de cada año.
+// ===== Ticket con detalle navideño (impresora térmica: todo en negro, sin grises) =====
+// El ticket de siempre con un gorrito de Papá Noel sobre el logo y unas estrellitas. Se activa en Configuración › Ticket;
+// con "solo en las fiestas" vale del 1/12 al 6/1 de cada año.
 const ticketTemaActivo = (cfg) => {
   if (!cfg || cfg.tema !== "navidad") return false;
   if (cfg.tema_auto === false) return true;
@@ -19,37 +20,28 @@ const ticketTemaActivo = (cfg) => {
   const m = d.getMonth() + 1, dia = d.getDate();
   return m === 12 || (m === 1 && dia <= 6);
 };
-// Guarda tejida tipo "sweater navideño" en píxeles (copos y arbolitos): bloques negros que la térmica imprime nítidos
-const TK_COPO = ["X..X..X", ".X.X.X.", "..XXX..", "XXX.XXX", "..XXX..", ".X.X.X.", "X..X..X"];
-const TK_PINO = ["...X...", "..XXX..", ".XXXXX.", "..XXX..", ".XXXXX.", "XXXXXXX", "...X..."];
-function tkSweater(invertida) {
-  const px = 4, cols = 68, filas = [];
-  const linea = Array(cols).fill("X").join(""), puntos = Array.from({ length: cols }, (_, i) => i % 2 ? "." : "X").join(""), vacia = Array(cols).fill(".").join("");
-  const motivos = Array.from({ length: 7 }, (_, r) => { let s = ""; for (let m = 0; s.length < cols; m++) s += "." + (m % 2 ? TK_PINO : TK_COPO)[r] + ".."; return s.slice(0, cols); });
-  // centra los motivos (7 de ancho cada 10)
-  const arriba = [linea, puntos, vacia], abajo = [vacia, puntos, linea];
-  (invertida ? [...abajo.slice().reverse(), ...motivos, ...arriba.slice().reverse()] : [...arriba, ...motivos, ...abajo]).forEach(f => filas.push(f));
-  const rects = filas.map((f, y) => [...f].map((c, x) => c === "X" ? `<rect x="${x * px}" y="${y * px}" width="${px}" height="${px}"/>` : "").join("")).join("");
-  return `<svg viewBox="0 0 ${cols * px} ${filas.length * px}" width="100%" shape-rendering="crispEdges" style="display:block;margin:0 auto" xmlns="http://www.w3.org/2000/svg"><g fill="#000">${rects}</g></svg>`;
-}
-const TK_SWEATER = tkSweater(false);
-// Título en banda negra con letras blancas (en SVG, así se imprime aunque la impresora no imprima fondos)
-const tkBanda = (txt, sub) => `<svg viewBox="0 0 272 ${sub ? 46 : 32}" width="100%" style="display:block;margin:6px auto 4px" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="272" height="${sub ? 46 : 32}" rx="4" fill="#000"/>
-  <text x="136" y="22" text-anchor="middle" fill="#fff" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="19" letter-spacing="3">${txt}</text>
-  ${sub ? `<text x="136" y="38" text-anchor="middle" fill="#fff" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="9.5" letter-spacing="3.5">${sub}</text>` : ""}
+// Gorrito: cuerpo negro, borde de "piel" blanco con contorno y pompón
+const TK_GORRO = `<svg class="nav-gorro" viewBox="0 0 60 52" xmlns="http://www.w3.org/2000/svg">
+  <path d="M8 38 C10 22 20 8 36 6 C46 5 52 10 54 18 C50 14 45 13 42 16 C38 20 40 30 42 38 Z" fill="#000"/>
+  <circle cx="54" cy="21" r="6" fill="#fff" stroke="#000" stroke-width="2.2"/>
+  <rect x="3" y="35" width="44" height="12" rx="6" fill="#fff" stroke="#000" stroke-width="2.2"/>
+  <path d="M10 41 h2 M18 40 h2 M26 42 h2 M34 40 h2 M40 42 h2" stroke="#000" stroke-width="1.4" stroke-linecap="round"/>
 </svg>`;
-// Devuelve lo que se agrega al ticket: CSS, encabezado (con el logo más chico) y pie. Vacío si el tema no está activo.
+// Estrellita de 4 puntas (brillo)
+const tkEstrella = (cls) => `<svg class="${cls}" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 0 C11 7 13 9 20 10 C13 11 11 13 10 20 C9 13 7 11 0 10 C7 9 9 7 10 0 Z" fill="#000"/></svg>`;
+// Devuelve lo que se agrega al ticket: CSS, encabezado (el logo con el gorrito; el logo entra donde está .nav-tit) y pie.
 function ticketNavidad(cfg) {
   if (!ticketTemaActivo(cfg)) return { css: "", arriba: "", pie: "" };
-  const hoy = new Date(), anio = hoy.getMonth() === 0 ? hoy.getFullYear() : hoy.getFullYear() + 1;
-  const msj = String((cfg && cfg.mensaje_tema) || "").trim() || "¡Gracias por elegirnos esta Navidad! Que tengas unas fiestas hermosas y un feliz " + anio + ".";
+  const msj = String((cfg && cfg.mensaje_tema) || "").trim() || "¡Felices fiestas!";
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return {
-    css: `img.logo{width:36mm!important;margin:6px auto 2px!important}
-      .nav-msj{text-align:center;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:12px;line-height:1.35;margin:8px 2px 8px;text-transform:none}`,
-    arriba: `${TK_SWEATER}<div class="nav-tit"></div>${tkBanda("FELICES FIESTAS", "NAVIDAD " + (anio - 1) + " · AÑO NUEVO " + anio)}`,
-    pie: `<div class="nav-msj">${esc(msj)}</div>${tkSweater(true)}`,
+    css: `.nav-logo{position:relative;width:60mm;margin:36px auto 0}
+      .nav-gorro{position:absolute;left:-4mm;top:-8.5mm;width:12.5mm;transform:rotate(-16deg)}
+      .nav-e1{position:absolute;right:-2mm;top:-4mm;width:4mm}.nav-e2{position:absolute;right:4mm;top:-6.5mm;width:2.5mm}.nav-e3{position:absolute;right:-4mm;top:2mm;width:2.2mm}
+      .nav-pie{text-align:center;margin-top:6px;font-weight:bold;font-size:12px}
+      .nav-pie svg{width:3mm;vertical-align:middle;margin:0 4px}`,
+    arriba: `<div class="nav-logo"><div class="nav-tit"></div>${TK_GORRO}${tkEstrella("nav-e1")}${tkEstrella("nav-e2")}${tkEstrella("nav-e3")}</div>`,
+    pie: `<div class="nav-pie">${tkEstrella("")}${esc(msj)}${tkEstrella("")}</div>`,
   };
 }
 
@@ -27192,8 +27184,8 @@ function ConfigTicket({ paletaActual }) {
                     <input type="checkbox" checked={cfg.tema_auto !== false} onChange={e => setCfg(x => ({ ...x, tema_auto: e.target.checked }))} /> Solo en las fiestas (del 1/12 al 6/1, se activa solo cada año)
                   </label>
                   <div className="fg" style={{ marginTop: 8 }}><div className="fl">Mensaje navideño (opcional)</div>
-                    <textarea className="inp" rows={3} maxLength={200} value={cfg.mensaje_tema || ""} onChange={e => setCfg(x => ({ ...x, mensaje_tema: e.target.value }))} placeholder="¡Gracias por elegirnos esta Navidad! Que tengas unas fiestas hermosas y un feliz año nuevo." /></div>
-                  <div style={{ fontSize: 11.5, color: p.textMuted, lineHeight: 1.5 }}>Guirnalda con esferas arriba, "Felices fiestas", y al pie un arbolito con copos y tu mensaje. Está pensado en negro puro, para que la impresora térmica lo imprima nítido (evitá emojis en el mensaje: la térmica no los imprime bien). Tocá <b>Guardar</b> arriba para aplicarlo.</div>
+                    <textarea className="inp" rows={3} maxLength={200} value={cfg.mensaje_tema || ""} onChange={e => setCfg(x => ({ ...x, mensaje_tema: e.target.value }))} placeholder="¡Felices fiestas!" /></div>
+                  <div style={{ fontSize: 11.5, color: p.textMuted, lineHeight: 1.5 }}>El ticket de siempre con un gorrito de Papá Noel sobre el logo, unas estrellitas y tu mensaje al pie. Está pensado en negro puro, para que la impresora térmica lo imprima nítido (evitá emojis en el mensaje: la térmica no los imprime bien). Tocá <b>Guardar</b> arriba para aplicarlo.</div>
                 </>}
               </div>
               {cfg.tema === "navidad" && <div style={{ flex: "0 0 auto" }}>
@@ -41184,7 +41176,7 @@ function advFondoVideo(ctx, W, H, t, d, desen) {
   const lt = t - ADV_CLIPS[i][1], fund = i > 0 ? flyEase(lt / .6) : 1;
   let ok = false;
   if (i > 0 && fund < 1) ok = advClipDibujar(ctx, W, H, vs[i - 1], t - ADV_CLIPS[i - 1][1]);
-  ctx.save(); ctx.globalAlpha = fund; const ok2 = advClipDibujar(ctx, W, H, vs[i], lt); ctx.restore();
+  ctx.save(); ctx.globalAlpha *= fund; const ok2 = advClipDibujar(ctx, W, H, vs[i], lt); ctx.restore();
   vs.forEach((v, j) => { if (j !== i && j !== i - 1) { try { if (v && !v.paused) v.pause(); } catch (e) {} } });
   return ok || ok2;
 }
@@ -41522,17 +41514,42 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
   ctx.restore();
   return alto * esc;
 }
+// Luces de ciudad desenfocadas (bokeh) sobre el video difuminado: puntos cálidos que titilan y se mueven apenas
+function advBokehCiudad(ctx, W, H, t, u, fuerza = 1) {
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  const cols = ["255,206,130", "255,236,200", "255,180,110", "200,210,255"];
+  for (let i = 0; i < 38; i++) {
+    const x = ((i * 263) % 1000) / 1000 * W + Math.sin(t * .25 + i) * 18 * u, y = ((i * 157 + 90) % 1000) / 1000 * H;
+    const r = (18 + (i * 37) % 54) * u, a = (.07 + .1 * (.5 + .5 * Math.sin(t * 1.2 + i * 1.7))) * fuerza;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r), c = cols[i % cols.length];
+    g.addColorStop(0, "rgba(" + c + "," + a + ")"); g.addColorStop(.6, "rgba(" + c + "," + a * .55 + ")"); g.addColorStop(1, "rgba(" + c + ",0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+// Fondo oscuro de ciudad: el video del Hotel Plaza muy difuminado y oscurecido (casi no se distingue), con luces bokeh
+function advFondoOscuro(ctx, W, H, tReal, d, u) {
+  const ok = advFondoVideo(ctx, W, H, tReal, d, 38 * u);
+  // el oscurecido va siempre (aunque el video justo esté cambiando de toma), así nunca se ve el hotel claro
+  const gvv = ctx.createLinearGradient(0, 0, 0, H); gvv.addColorStop(0, "rgba(8,6,28,.74)"); gvv.addColorStop(.5, "rgba(10,8,32,.62)"); gvv.addColorStop(1, "rgba(8,6,26,.8)");
+  ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H);
+  advBokehCiudad(ctx, W, H, tReal, u);
+  return ok;
+}
 function advDibujarVideo(ctx, W, H, tReal, d) {
   const t = advWarp(tReal), u = W / 1080, dia = d.dia;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0f0c2e"); g.addColorStop(.45, "#241a52"); g.addColorStop(.8, "#4a2768"); g.addColorStop(1, "#7a3466");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const conV = advFondoVideo(ctx, W, H, tReal, d, 20 * u);
-  if (conV) { const gvv = ctx.createLinearGradient(0, 0, 0, H); gvv.addColorStop(0, "rgba(10,8,34,.42)"); gvv.addColorStop(.5, "rgba(14,10,40,.12)"); gvv.addColorStop(1, "rgba(10,8,34,.5)"); ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H); }
-  else { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
-  const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((t - 5.2) / .8);
-  // el calendario aparece con un efecto: sube y se agranda un poco desde abajo mientras se prende con un destello dorado
-  const entra = conV ? flyEase((t - .15) / 1.5) : 1;
-  ctx.save(); ctx.globalAlpha *= entra; ctx.translate(W / 2, H); ctx.scale(.9 + .1 * entra, .9 + .1 * entra); ctx.translate(-W / 2, -H + (1 - entra) * 60 * u);
+  const conV = advFondoOscuro(ctx, W, H, tReal, d, u);
+  if (!conV) { advGlowCanvas(ctx, W * .85, 170 * u, 110 * u, .12); ctx.fillStyle = "rgba(255,246,220,.92)"; ctx.beginPath(); ctx.arc(W * .85, 170 * u, 46 * u, 0, Math.PI * 2); ctx.fill(); }
+  // La ventana abierta con la sorpresa (ej. la pizza para Kevin) queda un rato a la vista antes de que llegue la tarjeta:
+  // a partir de 5.1 el reloj de la tarjeta se frena ESPERA segundos
+  const ESPERA = 2.2, tt = t < 5.1 ? t : t < 5.1 + ESPERA ? 5.1 : t - ESPERA;
+  const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.2) / .8);
+  // el calendario aparece con zoom: crece desde el centro (con un rebotecito suave al final) mientras aparece
+  const kz = Math.max(0, Math.min(1, (t - .1) / 1.3)), zb = 1 + 2.2 * Math.pow(kz - 1, 3) + 1.2 * Math.pow(kz - 1, 2); // ease-out con rebote
+  const entra = conV ? zb : 1, aparece = conV ? flyEase(kz / .5) : 1;
+  ctx.save(); ctx.globalAlpha *= aparece; ctx.translate(W / 2, H * .55); ctx.scale(.25 + .75 * entra, .25 + .75 * entra); ctx.translate(-W / 2, -H * .55);
   // encabezado: logo + "New York Christmas" + título
   let y0 = 80 * u;
   ctx.save(); ctx.globalAlpha = flyEase(t / .6) * (1 - zoom * .6);
@@ -41557,7 +41574,7 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   // se prende la luz, se pone el sello, se abren las dos hojas y aparece la sorpresa
   if (zoom > 0) {
     ctx.save(); ctx.globalAlpha = zoom;
-    if (conV) { advFondoVideo(ctx, W, H, tReal, d); const gvv = ctx.createRadialGradient(W / 2, H * .4, 0, W / 2, H * .4, H * .8); gvv.addColorStop(0, "rgba(14,10,44,.3)"); gvv.addColorStop(1, "rgba(8,6,28,.62)"); ctx.fillStyle = gvv; ctx.fillRect(0, 0, W, H); }
+    if (conV) advFondoOscuro(ctx, W, H, tReal, d, u);
     else { const gv = ctx.createRadialGradient(W / 2, H * .35, 0, W / 2, H * .35, H * .75); gv.addColorStop(0, "rgba(74,39,104,.97)"); gv.addColorStop(1, "rgba(15,12,46,.98)"); ctx.fillStyle = gv; ctx.fillRect(0, 0, W, H); }
     if (!conV && d.foto && d.foto.complete && d.foto.naturalWidth) {
       ctx.save(); ctx.globalAlpha *= flyEase((t - 2.2) / 1.2); try { if ("filter" in ctx) ctx.filter = "blur(" + Math.round(5 * u) + "px) saturate(1.1)"; } catch (e) {}
@@ -41568,7 +41585,7 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
     const bw = 840 * u, bh = 784 * u, bx = W / 2 - bw / 2, by = H * .42 - bh / 2;
     const x = ox + vh.x * s + (bx - ox - vh.x * s) * zoom, y = oy + vh.y * s + (by - oy - vh.y * s) * zoom, w = vh.w * s + (bw - vh.w * s) * zoom, h = vh.h * s + (bh - vh.h * s) * zoom;
     const sello = flyEase((t - 3.3) / .5), abre = flyEaseInOut((t - 3.8) / .9), rendija = Math.min(1, Math.max(0, (t - 3.8) / .9)), rayo = flyEase((t - 4.4) / .6), aparece = flyEase((t - 4.2) / .5), brillo = flyEase((t - 3.3) / .8);
-    ctx.save(); ctx.globalAlpha = 1 - flyEase((t - 5.3) / .4);
+    ctx.save(); ctx.globalAlpha = 1 - flyEase((tt - 5.3) / .4);
     if (rayo > 0) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(t * .35); ctx.globalAlpha *= rayo * .9;
       for (let i = 0; i < 18; i++) { ctx.rotate(Math.PI * 2 / 18); const gr = ctx.createLinearGradient(0, 0, 0, -980 * u); gr.addColorStop(0, "rgba(255,224,150,.5)"); gr.addColorStop(1, "rgba(255,224,150,0)"); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-48 * u, -980 * u); ctx.lineTo(48 * u, -980 * u); ctx.closePath(); ctx.fill(); }
       ctx.restore(); }
@@ -41596,8 +41613,8 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   for (let i = 0; i < 70; i++) { const sx = ((i * 211) % 1000) / 1000 * W + Math.sin(t + i) * 14 * u, sy = (((i * 137) % 1000) / 1000 * H + t * (50 + (i % 5) * 20) * u) % H; ctx.beginPath(); ctx.arc(sx, sy, (1.5 + (i % 3) * 1.2) * u, 0, Math.PI * 2); ctx.fill(); }
   // tarjeta con la sorpresa
   if (tarjeta > 0) {
-    advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u);
-    const fin = flyEase((t - 9.9) / .7);
+    advTarjetaCanvas(ctx, W, H, tt, d, tarjeta, u);
+    const fin = flyEase((tt - 9.9) / .7);
     if (fin > 0 && d.web) { ctx.save(); ctx.globalAlpha = fin; ctx.textAlign = "center"; ctx.fillStyle = "#e8cf8f"; ctx.font = advMS(600, 36 * u); ctx.fillText("Encendé tu ventana en", W / 2, H - 180 * u); ctx.restore(); ctx.save(); ctx.globalAlpha = fin; ctx.font = advMS(600, 38 * u); const ww = ctx.measureText(d.web).width + 80 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, W / 2 - ww / 2, H - 150 * u, ww, 76 * u, 38 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.web, W / 2, H - 150 * u + 40 * u); ctx.textBaseline = "alphabetic"; ctx.restore(); }
     if (d.credito) { ctx.save(); ctx.globalAlpha = tarjeta * .7; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = advMS(500, 22 * u); ctx.fillText(d.credito, W / 2, H - 40 * u); ctx.restore(); }
   }
