@@ -32026,6 +32026,11 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-adv-regalos.grande .tw-adv-pg .img em b{font-size:21px;font-weight:900;line-height:1;color:#fff;-webkit-line-clamp:unset;display:inline;letter-spacing:0}
 .tw-adv-regalos.grande.dos .tw-adv-pg .img em{font-size:11px;padding:5px 8px 4px}.tw-adv-regalos.grande.dos .tw-adv-pg .img em b{font-size:17px}
 .tw-adv-regalos.grande .tw-adv-pg small{font-size:10.5px}.tw-adv-regalos.grande .tw-adv-pg>b{font-size:15px}
+.tw-adv-pctchip{display:inline-block;margin:2px auto 14px;padding:6px 18px 5px;border-radius:999px;background:linear-gradient(135deg,#e0334b,#a50e27);color:#fff;font-size:22px;font-weight:900;letter-spacing:.02em;box-shadow:0 0 0 1.5px #f2cf7a,0 6px 16px rgba(165,14,39,.35)}
+.tw-adv-pctchip sup{font-size:13px;margin-left:1px}
+.tw-adv-regalos.pct .tw-adv-pg .img em{left:-10px;top:-10px;z-index:2;display:flex;align-items:baseline;gap:2px;font-size:11px;font-weight:800;letter-spacing:.03em;color:#fff;background:linear-gradient(135deg,#e0334b,#a50e27);border:1.5px solid #f2cf7a;border-radius:10px;padding:5px 8px 4px;transform:rotate(-7deg);box-shadow:0 5px 12px rgba(0,0,0,.35)}
+.tw-adv-regalos.pct .tw-adv-pg .img em b{font-size:17px;font-weight:900;line-height:1;color:#fff;display:inline;-webkit-line-clamp:unset;letter-spacing:0}
+.tw-adv-letra{margin:2px auto 12px;max-width:320px;font-size:10.5px!important;line-height:1.4!important;opacity:.7}
 .tw-adv-premio-mini{margin:0 auto 16px;max-width:340px;display:flex;flex-direction:column;align-items:center;gap:3px}
 .tw-adv-premio-mini small{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#e9c46a}
 .tw-adv-premio-mini span{font-size:12.5px;color:rgba(255,244,220,.82)}
@@ -34595,13 +34600,15 @@ const advTitulo = (t) => { const p = String(t || "").trim().split(/\s+/); if (p.
 // Cómo se usa la sorpresa de un día (o que ya pasó): { t, paso }
 const advPlata = (n) => "$" + Math.round(n).toLocaleString("es-AR");
 const advMediosTxt = (ms) => { const t = { efectivo: "efectivo", transferencia: "transferencia", debito: "débito", credito1: "crédito en 1 cuota", cuotas: "crédito en cuotas" }, l = (ms || []).map(k => t[k]).filter(Boolean); return l.length > 1 ? l.slice(0, -1).join(", ") + " o " + l[l.length - 1] : l[0] || ""; };
+// Con qué se paga el descuento del día, corto: "Pagando en 1 pago" (todo menos cuotas) o "Con transferencia" (sin medios = nada)
+const advMediosCorto = (m) => !(m || []).length ? "" : ["efectivo", "transferencia", "debito", "credito1"].every(k => m.includes(k)) && !m.includes("cuotas") ? "Pagando en 1 pago" : "Con " + advMediosTxt(m);
 function advInfo(d, hoy, vista) {
   const pasado = !vista && d.dia < hoy, nota = (l) => l.filter(Boolean).join(" · ");
   if (d.tipo === "codigo" && d.codigo && d.pct) {
     if (pasado && d.vale !== "navidad") return { et: "Código del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true };
     return { et: "🎟️ Tu código de regalo", dest: d.pct + "% OFF", nota: nota([d.vale === "navidad" && d.dia < 25 ? "Vale hasta Navidad" : "Vale solo hoy", d.minimo ? "En compras desde " + advPlata(d.minimo) : "", d.uno ? "Una vez por cliente" : "", "Online y en los locales"]) };
   }
-  if (d.tipo === "descuento" && d.pct) return pasado ? { et: "Descuento del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🏷️ Solo hoy", dest: d.pct + "% OFF", nota: (d.medios && d.medios.length ? "Pagando con " + advMediosTxt(d.medios) + " · " : "") + "Ya aplicado en estos productos, online y en los locales" };
+  if (d.tipo === "descuento" && d.pct) return pasado ? { et: "Descuento del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🏷️ Solo hoy", dest: d.pct + "% OFF", nota: advMediosCorto(d.medios) };
   if (d.tipo === "regalo" && d.regalo) return pasado ? { et: "Regalo del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🎁 Hoy, con tu compra te regalamos", dest: d.regalo, nota: d.minimo ? "En compras desde " + advPlata(d.minimo) : "Online y en los locales" };
   return null;
 }
@@ -35083,7 +35090,7 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
             <div className="tw-adv-confeti" aria-hidden="true">{confeti.map((k, i) => <i key={i} className={"f" + k.f} style={{ "--x": k.x, "--y": k.y, "--k": k.k, "--r": k.r }} />)}</div>
             {abriendo.fase !== "listo" && <div className="tw-adv-zv" ref={zv}><TwAdvVentanaGrande d={sel} /></div>}
             {abriendo.fase === "abre" && <button className="tw-adv-saltar" onClick={saltar}>Saltar ›</button>}
-            {(() => { const info = advInfo(sel, hoy, false); return (
+            {(() => { const info = advInfo(sel, hoy, false), pctDia = sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso; return (
             <div className="tw-adv-tarjeta" style={abriendo.fase === "listo" ? { opacity: 1, transform: "none", marginTop: 46 } : undefined}>
               <div className="tw-adv-tnieve" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => <i key={i} />)}</div>
               <svg className="tw-adv-mono" viewBox="0 0 120 60" aria-hidden="true"><path d="M60 30 C40 6 12 6 14 22 C16 36 40 34 60 30Z" fill="#d9bd7e" /><path d="M60 30 C80 6 108 6 106 22 C104 36 80 34 60 30Z" fill="#d9bd7e" /><path d="M60 30 C44 14 24 14 24 22 C26 30 44 31 60 30Z M60 30 C76 14 96 14 96 22 C94 30 76 31 60 30Z" fill="#8a6d2c" opacity=".55" /><path d="M58 32 L40 58 L50 56 L56 60 L60 34 L64 60 L70 56 L80 58 L62 32Z" fill="#b39350" /><circle cx="60" cy="30" r="7" fill="#f5ecd8" /><circle cx="58" cy="28" r="2.4" fill="#fffaf0" /></svg>
@@ -35093,18 +35100,19 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
               <div className="big"><i className="halo" aria-hidden="true" /><TwAdvIcono icono={sel.icono} /></div>
               <h3>{sel.titulo || "¡Sorpresa!"}</h3>
               {sel.detalle ? <p>{sel.detalle}</p> : !sel.titulo && <p>Muy pronto vas a ver acá la sorpresa de este día.</p>}
-              {info && !(fotoGrande && !info.paso) && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
+              {pctDia && <div className="tw-adv-pctchip">{sel.pct}% OFF<sup>*</sup></div>}
+              {info && !pctDia && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
               {sel.tipo === "descuento" && sel.alcance && sel.alcance.length > 0 && <p className="tw-adv-alcance">Vale en todo: <b>{sel.alcance.join(" · ")}</b></p>}
               {sel.codigo && sel.tipo === "codigo" && !(info || {}).paso && <div className="tw-adv-cod"><code>{sel.codigo}</code><button className="tw-adv-btn sec" onClick={() => { try { navigator.clipboard.writeText(sel.codigo); setCopiado(true); } catch (e) {} }}>{copiado ? "✓ Copiado" : "Copiar"}</button></div>}
-              {prods.length > 0 && <div className={"tw-adv-regalos" + (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
-                <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em>{fotoGrande ? <><b>{sel.pct}%</b> OFF</> : "-" + sel.pct + "%"}</em>}<i className="moñito" aria-hidden="true" />
+              {prods.length > 0 && <div className={"tw-adv-regalos" + (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "") + (sel.tipo === "descuento" ? " pct" : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
+                <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em><b>{sel.pct}%</b> OFF</em>}<i className="moñito" aria-hidden="true" />
                   {/* Primero es un regalo que se abre (con sonido) y de adentro sale el producto */}
                   <TwAdvRegalo listo={/listo/.test(abriendo.fase)} indice={i} /></span>
                 {p.marca && <small>{p.marca}</small>}<b>{p.nombre}</b></button>)}</div>}
-              {fotoGrande && info && !info.paso && <div className="tw-adv-premio-mini"><small>{info.et}</small>{info.nota && <span>{prods.length === 1 ? String(info.nota).replace("estos productos", "este producto") : info.nota}</span>}</div>}
               {(compacto || (sel.tipo === "descuento" && sel.pct > 0 && sel.dia === hoy && vigente && !(info || {}).paso && (prodsTodos.length > 0 || (sel.categorias || []).length > 0 || (sel.proveedores || []).length > 0))) && <button className="tw-adv-btn sec tw-adv-vermas" onClick={() => { cerrarDia(); onVerTodos && onVerTodos(sel); }}>🛍️ {sel.dia === hoy && vigente ? "Ver los productos en oferta" : "Ver los " + prodsTodos.length + " productos con descuento"} →</button>}
               {premioSello && sel.dia === hoy && <div className="tw-adv-sellado"><span className="st"><TwAdvIcono icono={sel.icono} /></span><div><b>¡Sumaste el sello del día {sel.dia}!</b>{premioSello.premios && premioSello.premios.length ? <span>🎉 Ganaste {premioSello.premios.reduce((t, h) => t + h.puntos, 0).toLocaleString("es-AR")} puntos por juntar {premioSello.premios[premioSello.premios.length - 1].dias} {premioSello.premios[premioSello.premios.length - 1].dias === 1 ? "sello" : "sellos"}</span> : <span>Llevás {(premioSello.sellos || []).length} de 25 en tu álbum</span>}</div></div>}
               {!cuenta.logueada && sel.dia === hoy && vigente && adv.constancia && adv.constancia.activo && <div className="tw-adv-ingresa">🎖️ <button className="tw-adv-link" onClick={() => { cerrarDia(); cuenta.ingresar && cuenta.ingresar(); }}>Ingresá a tu cuenta</button> para guardar el sello de hoy en tu álbum</div>}
+              {pctDia && <p className="tw-adv-letra">* Válido {sel.vale === "navidad" && sel.dia < 25 ? "hasta Navidad" : "solo hoy"}{(sel.medios || []).length ? " pagando con " + advMediosTxt(sel.medios) : ""}. Ya aplicado en los productos, online y en los locales.</p>}
               <button className="tw-adv-btn rojo" onClick={cerrarDia}>{sel.dia === hoy ? "¡Gracias! ✨" : "Cerrar"}</button>
               <TwAdvPersonaje dia={sel.dia} esHoy={sel.dia === hoy} icono={sel.icono} />
             </div>); })()}
