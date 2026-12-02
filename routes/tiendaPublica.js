@@ -96,7 +96,7 @@ router.get('/:slug', async (req, res) => {
     // Calendario de Adviento: en diciembre (1 al 25) o antes con el link privado (?adviento=codigo, se ven todos los días)
     const adv = tienda.advientoDe(c), advHoy = tienda.advientoHoy(adv), advVista = !!adv.token && String(req.query.adviento || '') === adv.token;
     const advVer = (adv.activo && advHoy >= 1 && advHoy <= 25) || advVista;
-    const advDias = advVer ? await tienda.advientoAmpliar(adv.dias.map(d => d.dia <= (advVista ? 25 : advHoy) ? { ...d } : { dia: d.dia, icono: d.icono, bloqueado: true })) : null;
+    const advDias = advVer ? await tienda.advientoAmpliar(adv.dias.map(d => d.dia <= (advVista ? 25 : advHoy) ? { ...d, regalo_foto: !!d.regalo_foto } : { dia: d.dia, icono: d.icono, bloqueado: true })) : null;
     // Cartelito "faltan N días": con el calendario prendido, desde que se prende hasta el 1 de diciembre (hora de Argentina)
     const advPronto = (adv.activo || advVista) && advHoy === 0 ? { desde: adv.anio + '-12-01T00:00:00-03:00', anio: adv.anio } : null;
     const hw = tienda.halloweenDe(c), hwEnCurso = tienda.halloweenVigente(hw), hwVista = !hwEnCurso && !!hw.token && String(req.query.halloween || '') === hw.token;
@@ -968,6 +968,17 @@ async function advMio(db, clienteId, a) {
   ]);
   return { sellos: s.rows.map(x => x.dia), ganados: h.rows, estrella_hoy: e.rows.length > 0 };
 }
+// Foto del regalo de un día del calendario (solo de los días que ya se abrieron)
+router.get('/:slug/adviento/regalo-foto/:dia', async (req, res) => {
+  try {
+    const c = req.tienda, a = tienda.advientoDe(c), hoy = tienda.advientoHoy(a), dia = parseInt(req.params.dia);
+    const vista = !!a.token && String(req.query.adviento || '') === a.token;
+    if (!(dia >= 1 && dia <= 25) || (!vista && (!a.activo || dia > hoy))) return res.status(404).end();
+    const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec((a.dias[dia - 1] || {}).regalo_foto || '');
+    if (!m) return res.status(404).end();
+    res.set('Content-Type', m[1]).set('Cache-Control', 'public, max-age=600').send(Buffer.from(m[2], 'base64'));
+  } catch (e) { res.status(500).end(); }
+});
 router.get('/:slug/adviento/mio', conCuenta, async (req, res) => {
   try { await tienda.asegurar(); const { a } = advVigente(req.tienda); res.json(await advMio(pool, req.clienteId, a)); }
   catch (e) { res.status(500).json({ error: 'No se pudo leer tu álbum' }); }
