@@ -8721,7 +8721,7 @@ function EjemplosProductos({ temaPal, estado, onCambio, avisar }) {
       <div style={{ fontWeight: 800, fontSize: 14, margin: "4px 0" }}>¿Querés probar Lumiere sin cargar nada?</div>
       <div style={{ fontSize: 12.5, color: temaPal.textMuted, marginBottom: 10 }}>Elegí tu rubro y te cargo 10 productos de ejemplo con precios y stock para que pruebes vender, ver el stock y los informes. Después los quitás con un clic.</div>
       <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-        {(estado.rubros || []).map(r => <button key={r.k} className="btn btn-g btn-sm" disabled={trabajando} onClick={() => cargar(r.k)}>{r.nombre}</button>)}
+        {(estado.rubros || []).slice().sort((a, b) => CANCHAS_ACTIVO ? (b.k === "buffet") - (a.k === "buffet") : 0).map(r => <button key={r.k} className="btn btn-g btn-sm" disabled={trabajando} onClick={() => cargar(r.k)}>{r.nombre}</button>)}
       </div>
     </div>
   );
@@ -16336,6 +16336,24 @@ const ESTADOS_CANCHA = {
   reservado: { t: "Reservado", c: "#2471a3" }, confirmado: { t: "Confirmado", c: "#16a34a" }, presente: { t: "Llegaron", c: "#7d3c98" },
   ausente: { t: "No vinieron", c: "#9aa0a6" }, cancelado: { t: "Cancelado", c: "#c0392b" },
 };
+const DIAS_CORTO = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const DIAS_LARGO = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const ORDEN_SEMANA = [1, 2, 3, 4, 5, 6, 0];
+const durTxt = (m) => m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) : "");
+// Precio de un turno de una cancha: la franja que toca ese día y esa hora de inicio (igual que el servidor)
+const precioCancha = (cancha, fecha, minuto) => {
+  if (!cancha) return 0;
+  const dia = new Date(fecha + "T12:00:00").getDay(), m = ((minuto % 1440) + 1440) % 1440;
+  const f = (cancha.franjas || []).find(x => {
+    if (!(parseFloat(x.precio) > 0) || (x.dias && x.dias.length && !x.dias.includes(dia))) return false;
+    const d = aMin(x.desde), h = aMin(x.hasta || "24:00");
+    return h > d ? m >= d && m < h : (m >= d || m < h);
+  });
+  return f ? parseFloat(f.precio) : (parseFloat(cancha.precio) || 0);
+};
+// Lo que vale un turno que dura distinto de lo normal (2 h en vez de 1 h 30): proporcional, redondeado a $100
+const precioPorDuracion = (base, dur, durNormal) => Math.round((base || 0) * dur / (durNormal || dur) / 100) * 100;
+const FERIADOS_FIJOS = [["01-01", "Año Nuevo"], ["03-24", "Día de la Memoria"], ["04-02", "Día de Malvinas"], ["05-01", "Día del Trabajador"], ["05-25", "25 de Mayo"], ["06-20", "Día de la Bandera"], ["07-09", "Día de la Independencia"], ["12-08", "Inmaculada Concepción"], ["12-24", "Nochebuena"], ["12-25", "Navidad"], ["12-31", "Fin de año"]];
 const linkReservas = (slug) => slug ? window.location.origin + "/?reservas=" + encodeURIComponent(slug) : "";
 const CSS_CANCHAS = `
 .ca-grid{position:relative;display:grid;border:1px solid var(--bd);border-radius:14px;overflow:auto;background:var(--card);max-height:calc(100vh - 230px)}
@@ -16355,6 +16373,15 @@ const CSS_CANCHAS = `
 .ca-ahora::before{content:"";position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:#e74c3c}
 @keyframes caEntra{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
 @keyframes caLate{0%,100%{box-shadow:0 0 0 3px #f5c518}50%{box-shadow:0 0 0 6px rgba(245,197,24,.35)}}
+.ca-libre{position:absolute;left:4px;right:4px;border-radius:10px;border:1.5px dashed var(--bd);background:var(--card);padding:6px 8px;font:inherit;font-size:11.5px;line-height:1.3;text-align:left;cursor:pointer;color:inherit;display:flex;flex-direction:column;justify-content:center;gap:1px;transition:border-color .15s,background .15s,transform .15s;overflow:hidden}
+.ca-libre b{font-size:12.5px;font-variant-numeric:tabular-nums}
+.ca-libre span{opacity:.6}
+.ca-libre:hover{border-color:var(--ac);background:var(--hov);transform:translateY(-1px)}
+.ca-libre:hover span{opacity:1}
+.ca-libre.pasada{cursor:default;opacity:.35;transform:none;background:transparent}
+.ca-libre .ca-mas-r{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:18px;font-weight:900;opacity:0;transition:opacity .15s;color:var(--ac)}
+.ca-libre:hover .ca-mas-r{opacity:1}
+.ca-grid.cerrado .ca-celda{background:repeating-linear-gradient(135deg,transparent 0 8px,var(--hov) 8px 10px)}
 .ca-ficha{width:min(920px,100%);max-height:calc(100vh - 40px);overflow-y:auto;text-align:left}
 .ca-resumen{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 10px}
 .ca-resumen .ca-pild{border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:800;background:var(--hov);white-space:nowrap}
@@ -16432,7 +16459,7 @@ function AgendaCanchas({ paletaActual }) {
     if (id) API.get("/canchas/reservas/" + id + "/cuenta").then(r => { setDia(r.data.reserva.inicio.slice(0, 10)); setVer(r.data.reserva); setCta(r.data); }).catch(() => {});
   }, []);
   if (!d) return <div className="fade"><div className="pt">Agenda de canchas</div><div className="card"><div className="empty">Cargando…</div></div></div>;
-  const paso = d.intervalo || 30, filas = Math.ceil((d.hasta - d.desde) / paso);
+  const paso = Math.min(30, d.intervalo || 30), filas = Math.ceil((d.hasta - d.desde) / paso);
   const ahora = new Date(), esHoy = dia === diaISO(ahora), ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
   const minDe = (iso) => { const m = aMin(iso.slice(11, 16)); return iso.slice(0, 10) > dia ? m + 1440 : iso.slice(0, 10) < dia ? m - 1440 : m; };
   const vivas = d.reservas.filter(r => r.estado !== "cancelado");
@@ -16441,10 +16468,28 @@ function AgendaCanchas({ paletaActual }) {
   const nuevaIds = new Set(nuevas.map(x => x.id));
   const faltaCobrar = vivas.reduce((t, r) => t + (r.cuenta ? r.cuenta.pendiente : 0), 0);
 
-  const nuevo = (cancha_id, min) => {
+  const precioForm = (f) => { const c = d.canchas.find(x => String(x.id) === String(f.cancha_id)); return c ? precioPorDuracion(precioCancha(c, f.fecha, aMin(f.hora)), f.duracion, d.duracion) : f.precio; };
+  const setF = (k, v) => setForm(f => { const n = { ...f, [k]: v }; return { ...n, precio: precioForm(n) }; });
+  // Huecos libres de una cancha, como tarjetas: turnos seguidos desde el primer turno del día (o lo que quede hasta la próxima reserva)
+  const libresDe = (c) => {
+    if (d.cerrado) return [];
+    const ocup = d.reservas.filter(r => r.cancha_id === c.id && r.estado !== "cancelado").map(r => [minDe(r.inicio), minDe(r.fin)]);
+    const out = []; let m = d.desde, vueltas = 0;
+    while (m < d.hasta && vueltas++ < 200) {
+      const o = ocup.find(x => x[0] <= m && x[1] > m);
+      if (o) { m = o[1]; continue; }
+      const sig = Math.min(d.hasta, ...ocup.filter(x => x[0] > m).map(x => x[0]));
+      const fin = Math.min(m + d.duracion, sig);
+      if (fin - m >= 30) out.push([m, fin]);
+      m = fin;
+    }
+    return out;
+  };
+  const nuevo = (cancha_id, min, durLibre) => {
     setVer(null); setBusca("");
     const c = d.canchas.find(x => x.id === cancha_id) || d.canchas[0];
-    setForm({ cancha_id: c ? c.id : "", fecha: dia, hora: deMin(((min ?? d.desde) % 1440 + 1440) % 1440), duracion: d.duracion, precio: c ? c.precio : "", cliente_id: null, nombre: "", telefono: "", semanas: 1, nota: "" });
+    const f = { cancha_id: c ? c.id : "", fecha: dia, hora: deMin(((min ?? d.desde) % 1440 + 1440) % 1440), duracion: durLibre || d.duracion, precio: "", cliente_id: null, nombre: "", telefono: "", semanas: 1, nota: "" };
+    setForm({ ...f, precio: precioForm(f) });
   };
   const guardar = async () => {
     try {
@@ -16461,7 +16506,7 @@ function AgendaCanchas({ paletaActual }) {
   const abrir = (r) => { setForm(null); setVer(r); setCta(null); setEligiendo(null); cargarCta(r.id); if (!r.visto) API.put("/canchas/reservas/" + r.id, { visto: true }).then(() => { cargarNuevas(); }).catch(() => {}); };
   const cerrarFicha = () => { setVer(null); setCta(null); setEligiendo(null); };
   const opCta = async (fn) => { try { const r = await fn(); if (r && r.data && r.data.jugadores) { setCta(r.data); } cargar(); } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); } };
-  const abrirPicker = (jugador_id) => { setBuscaProd(""); setEligiendo({ jugador_id }); if (!prods) API.get("/productos").then(r => setProds((r.data || []).filter(p => p.activo !== false && !p.es_demo))).catch(() => setProds([])); };
+  const abrirPicker = (jugador_id) => { setBuscaProd(""); setEligiendo({ jugador_id }); if (!prods) API.get("/productos").then(r => setProds((r.data || []).filter(p => p.activo !== false))).catch(() => setProds([])); };
   const frecuentes = () => { try { return JSON.parse(localStorage.getItem("ca_frecuentes") || "[]"); } catch (e) { return []; } };
   const sumarConsumo = (prod, jugador_id) => {
     try { const f = frecuentes().filter(x => x !== prod.id); f.unshift(prod.id); localStorage.setItem("ca_frecuentes", JSON.stringify(f.slice(0, 10))); } catch (e) {}
@@ -16489,10 +16534,10 @@ function AgendaCanchas({ paletaActual }) {
             {pacEnc.map(c => <button key={c.id} className="chip-btn" style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderRadius: 6, padding: "8px 10px" }} onClick={() => { setForm(f => ({ ...f, cliente_id: c.id, nombre: c.nombre, telefono: c.telefono || "" })); setBusca(""); }}><b>{c.nombre}</b> <span style={{ color: temaPal.textMuted, fontSize: 12 }}>{c.telefono || ""}</span></button>)}
           </div>}
         </div>
-        <div><div className="fl">Cancha</div><select className="sel" value={form.cancha_id} onChange={e => { const c = d.canchas.find(x => String(x.id) === e.target.value); setForm(f => ({ ...f, cancha_id: e.target.value, precio: c ? c.precio : f.precio })); }}>{d.canchas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></div>
-        <div><div className="fl">Día</div><input className="inp" type="date" value={form.fecha} onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))} /></div>
-        <div><div className="fl">Hora</div><select className="sel" value={form.hora} onChange={e => setForm(f => ({ ...f, hora: e.target.value }))}>{horasForm.map(h => <option key={h} value={h}>{h}</option>)}</select></div>
-        <div><div className="fl">Duración</div><select className="sel" value={form.duracion} onChange={e => setForm(f => ({ ...f, duracion: parseInt(e.target.value) }))}>{[60, 90, 120].concat([60, 90, 120].includes(d.duracion) ? [] : [d.duracion]).map(m => <option key={m} value={m}>{m} min</option>)}</select></div>
+        <div><div className="fl">Cancha</div><select className="sel" value={form.cancha_id} onChange={e => setF("cancha_id", e.target.value)}>{d.canchas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></div>
+        <div><div className="fl">Día</div><input className="inp" type="date" value={form.fecha} onChange={e => e.target.value && setF("fecha", e.target.value)} /></div>
+        <div><div className="fl">Hora</div><input className="inp" type="time" step={300} value={form.hora} onChange={e => e.target.value && setF("hora", e.target.value)} /></div>
+        <div style={{ gridColumn: "1 / -1" }}><div className="fl">Duración</div><div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>{[60, 90, 120, 150, 180].concat([60, 90, 120, 150, 180].includes(d.duracion) ? [] : [d.duracion]).map(m => <button key={m} className={"chip-btn" + (form.duracion === m ? " on" : "")} onClick={() => setF("duracion", m)}>{durTxt(m)}{form.hora ? <small style={{ opacity: .6, marginLeft: 4 }}>hasta {deMin((aMin(form.hora) + m) % 1440)}</small> : null}</button>)}</div></div>
         <div><div className="fl">Precio</div><input className="inp" type="number" min="0" value={form.precio} onChange={e => setForm(f => ({ ...f, precio: e.target.value }))} /></div>
         <div><div className="fl">Turno fijo</div><select className="sel" value={form.semanas} onChange={e => setForm(f => ({ ...f, semanas: parseInt(e.target.value) }))}>
           <option value={1}>No, solo este día</option>{[4, 8, 12, 26].map(n => <option key={n} value={n}>Todas las semanas · {n} semanas</option>)}</select></div>
@@ -16522,7 +16567,8 @@ function AgendaCanchas({ paletaActual }) {
         </div>
         <div className="ca-prods">
           {!prods && <span style={{ fontSize: 12, opacity: .6 }}>Cargando productos…</span>}
-          {prods && !lista.length && <span style={{ fontSize: 12, opacity: .6 }}>{buscaProd ? "No hay productos con ese nombre" : "Cargá los productos del buffet en Inventario"}</span>}
+          {prods && !lista.length && (buscaProd ? <span style={{ fontSize: 12, opacity: .6 }}>No hay productos con ese nombre</span>
+            : <span style={{ fontSize: 12 }}>Todavía no cargaste los productos del buffet. <button className="btn btn-g btn-sm" onClick={() => API.post("/productos/ejemplo", { rubro: "buffet" }).then(() => API.get("/productos")).then(r => { setProds((r.data || []).filter(p => p.activo !== false)); avisar(true, "Cargué bebidas de ejemplo (coca, cerveza, agua…). Las quitás desde Productos."); }).catch(() => avisar(false, "No se pudieron cargar"))}>🧪 Cargar bebidas de ejemplo</button></span>)}
           {lista.map(p => <button key={p.id} className="ca-prod" onClick={() => sumarConsumo(p, jid)}>{p.nombre}<small>{fmt(parseFloat(p.precio) || 0)}</small></button>)}
         </div>
       </div>);
@@ -16546,6 +16592,18 @@ function AgendaCanchas({ paletaActual }) {
         </div>
         <button className="btn btn-g btn-sm" onClick={cerrarFicha} aria-label="Cerrar">✕</button>
       </div>
+      {viva && (() => { const durAct = minDe(ver.fin) - minDe(ver.inicio), cancha = d.canchas.find(x => x.id === ver.cancha_id); return (
+        <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
+          <span style={{ fontSize: 12.5, fontWeight: 700, marginRight: 2 }}>⏱ Dura</span>
+          {[60, 90, 120, 150, 180].concat([60, 90, 120, 150, 180].includes(durAct) ? [] : [durAct]).sort((a, b) => a - b).map(m => <button key={m} className={"chip-btn" + (durAct === m ? " on" : "")} style={{ padding: "4px 9px" }} onClick={() => {
+            if (m === durAct) return;
+            const nuevo = cancha ? precioPorDuracion(precioCancha(cancha, ver.inicio.slice(0, 10), minDe(ver.inicio)), m, d.duracion) : ver.precio;
+            const pr = nuevo !== ver.precio && confirm("¿Pasar el turno a " + durTxt(m) + " (hasta las " + deMin((minDe(ver.inicio) + m) % 1440) + ")?\n\nEl precio pasa de " + fmt(ver.precio || 0) + " a " + fmt(nuevo) + ".\nAceptar: cambia el precio · Cancelar: deja el precio como está") ;
+            cambiar(ver, pr ? { duracion: m, precio: nuevo } : { duracion: m }).then(() => cargarCta(ver.id));
+          }}>{durTxt(m)}</button>)}
+          <span style={{ width: 10 }} />
+          <button className="chip-btn" style={{ padding: "4px 9px" }} onClick={() => { const v = prompt("Precio del turno (toda la cancha)", String(ver.precio || 0)); if (v !== null && v.trim() !== "" && !isNaN(parseFloat(v))) cambiar(ver, { precio: Math.max(0, parseFloat(v)) }).then(() => cargarCta(ver.id)); }}>✏️ Precio {fmt(ver.precio || 0)}</button>
+        </div>); })()}
       {viva && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 10 }}>
         {["confirmado", "presente", "ausente"].map(e => <button key={e} className={"chip-btn" + (ver.estado === e ? " on" : "")} onClick={() => cambiar(ver, { estado: e }).then(() => cargarCta(ver.id))}>{ESTADOS_CANCHA[e].t}</button>)}
         {ver.sena_estado === "pendiente" && <button className="btn btn-p btn-sm" onClick={() => cambiar(ver, { sena_pagada: true }).then(() => cargarCta(ver.id))}>✅ Llegó la seña</button>}
@@ -16619,6 +16677,14 @@ function AgendaCanchas({ paletaActual }) {
           <button className="btn btn-p" onClick={() => nuevo(null, esHoy ? Math.ceil(Math.max(d.desde, ahoraMin) / paso) * paso : d.desde)}>+ Reserva</button>
         </div>
       </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        <button className="btn btn-g" style={{ borderColor: temaPal.accent, fontWeight: 800 }} onClick={() => irASeccion("config-canchas")}>⚙️ Horarios, precios y canchas</button>
+        {!d.cerrado && dia >= diaISO(new Date()) && <button className="btn btn-g" onClick={() => { const m = prompt("¿Cerrar el " + diaLargo(dia) + "? Nadie va a poder reservar online ese día.\n\nMotivo:", "Feriado"); if (m !== null) API.put("/canchas/cerrado", { fecha: dia, motivo: m || "Cerrado", cerrar: true }).then(() => { cargar(); avisar(true, "Día cerrado"); }).catch(e => avisar(false, e.response?.data?.error || "No se pudo cerrar")); }}>🚫 Cerrar este día</button>}
+      </div>
+      {d.cerrado && <div className="pop-in" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10, padding: "10px 14px", borderRadius: 10, background: temaPal.red + "14", border: "1px solid " + temaPal.red + "66" }}>
+        <span style={{ fontSize: 20 }}>🚫</span><span style={{ flex: 1, minWidth: 180 }}><b>Cerrado: {d.cerrado}.</b> No se puede reservar online. En la agenda igual podés cargar un turno si hace falta.</span>
+        {(cfg ? (cfg.cerrados || []).some(x => x.fecha === dia) : true) && <button className="btn btn-g btn-sm" onClick={() => API.put("/canchas/cerrado", { fecha: dia, cerrar: false }).then(() => { cargar(); API.get("/canchas/config").then(r => setCfg(r.data)).catch(() => {}); }).catch(e => avisar(false, e.response?.data?.error || "No se pudo abrir"))}>Abrir este día</button>}
+      </div>}
       {avisoCaja(temaPal, aviso)}
       {nuevas.length > 0 && <div className="cli-tip pop-in" style={{ marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <span style={{ flex: 1, minWidth: 200 }}>🌐 <b>{nuevas.length === 1 ? "1 novedad online" : nuevas.length + " novedades online"}:</b> {nuevas.slice(0, 3).map(r => (r.estado === "cancelado" ? "❌ " : "") + r.nombre + " · " + r.cancha_nombre + " " + r.inicio.slice(8, 10) + "/" + r.inicio.slice(5, 7) + " " + r.inicio.slice(11, 16)).join(" · ")}</span>
@@ -16631,15 +16697,21 @@ function AgendaCanchas({ paletaActual }) {
       {esCel ? <HojaCelular abierta={!!form} onCerrar={() => setForm(null)}>{formulario}</HojaCelular> : formulario}
       {esCel ? <HojaCelular abierta={!!ver} onCerrar={cerrarFicha}>{detalle}</HojaCelular> : ver && <Ventana className="pos-overlay" style={{ zIndex: 300 }} onClick={cerrarFicha} role="dialog" aria-label="Ficha del turno">{detalle}</Ventana>}
 
-      {d.canchas.length > 0 && <div className="ca-grid" ref={grillaRef} style={{ gridTemplateColumns: "56px repeat(" + d.canchas.length + ", minmax(" + (esCel ? 128 : 150) + "px, 1fr))" }}>
+      {d.canchas.length > 0 && <div className={"ca-grid" + (d.cerrado ? " cerrado" : "")} ref={grillaRef} style={{ gridTemplateColumns: "56px repeat(" + d.canchas.length + ", minmax(" + (esCel ? 128 : 150) + "px, 1fr))" }}>
         <div className="ca-h" style={{ left: 0, zIndex: 4, position: "sticky" }} />
-        {d.canchas.map(c => <div key={c.id} className="ca-h">{c.nombre}<small>{c.detalle || (c.precio ? fmt(c.precio) : "")}</small></div>)}
+        {d.canchas.map(c => { const ps = [c.precio, ...(c.franjas || []).map(f => parseFloat(f.precio))].filter(x => x > 0), lo = Math.min(...ps), hi = Math.max(...ps); return <div key={c.id} className="ca-h">{c.nombre}<small>{c.detalle || ""}{c.detalle && ps.length ? " · " : ""}{ps.length ? (lo === hi ? fmt(lo) : fmt(lo) + " a " + fmt(hi)) : ""}</small></div>; })}
         <div style={{ position: "sticky", left: 0, zIndex: 2, gridColumn: 1, display: "grid", gridTemplateRows: "repeat(" + filas + ", " + ROW + "px)" }}>
           {Array.from({ length: filas }, (_, i) => <div key={i} className="ca-hora">{(d.desde + i * paso) % 60 === 0 || paso >= 60 ? deMin((d.desde + i * paso) % 1440) : ""}</div>)}
         </div>
         {d.canchas.map(c => (
           <div key={c.id} style={{ position: "relative", display: "grid", gridTemplateRows: "repeat(" + filas + ", " + ROW + "px)", borderLeft: "1px solid " + temaPal.border }}>
             {Array.from({ length: filas }, (_, i) => { const m = d.desde + i * paso, pasada = (dia < diaISO(ahora)) || (esHoy && m + paso <= ahoraMin); return <div key={i} className={"ca-celda" + (pasada ? " pasada" : "")} title={pasada ? "" : "Reservar " + c.nombre + " a las " + deMin(m % 1440)} onClick={() => !pasada && nuevo(c.id, m)} />; })}
+            {libresDe(c).map(([m0, m1]) => { const pasada = dia < diaISO(ahora) || (esHoy && m0 < ahoraMin - 10); const h = (m1 - m0) / paso * ROW - 4; return (
+              <button key={"l" + m0} className={"ca-libre" + (pasada ? " pasada" : "")} disabled={pasada} style={{ top: (m0 - d.desde) / paso * ROW + 2, height: h }} onClick={() => nuevo(c.id, m0, m1 - m0)} aria-label={"Reservar " + c.nombre + " de " + deMin(m0 % 1440) + " a " + deMin(m1 % 1440)}>
+                <b>{deMin(m0 % 1440)}–{deMin(m1 % 1440)}</b>
+                {h > 34 && <span>{pasada ? "Libre" : "Libre · " + fmt(precioPorDuracion(precioCancha(c, dia, m0), m1 - m0, d.duracion))}</span>}
+                {!pasada && <i className="ca-mas-r" aria-hidden="true">+</i>}
+              </button>); })}
             {esHoy && ahoraMin > d.desde && ahoraMin < d.hasta && <div className="ca-ahora" style={{ top: (ahoraMin - d.desde) / paso * ROW }} />}
             {d.reservas.filter(r => r.cancha_id === c.id && r.estado !== "cancelado").map(r => {
               const est = ESTADOS_CANCHA[r.estado] || ESTADOS_CANCHA.reservado, i0 = Math.max(d.desde, minDe(r.inicio)), i1 = Math.min(d.hasta, minDe(r.fin));
@@ -16664,6 +16736,7 @@ function ConfigCanchas({ paletaActual }) {
   const [c, setC] = useState(null);
   const [nueva, setNueva] = useState({ nombre: "", detalle: "", precio: "" });
   const [edit, setEdit] = useState(null);
+  const [cierre, setCierre] = useState({ fecha: "", motivo: "" });
   const [aviso, avisar] = usarAviso();
   const cargar = () => API.get("/canchas/config").then(r => setC({ ...r.data, slug_pedido: r.data.slug || r.data.slug_sugerido })).catch(() => avisar(false, "No se pudo cargar"));
   useEffect(() => { cargar(); }, []);
@@ -16677,6 +16750,28 @@ function ConfigCanchas({ paletaActual }) {
     try { const r = await API.post("/canchas/canchas", x); setC(v => ({ ...v, canchas: r.data })); setNueva({ nombre: "", detalle: "", precio: "" }); setEdit(null); }
     catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
   };
+  const setFr = (i, k, v) => setEdit(e => ({ ...e, franjas: (e.franjas || []).map((x, j) => j === i ? { ...x, [k]: v } : x) }));
+  const copiarPrecios = async () => {
+    if (!confirm("¿Poner estos mismos precios en todas las canchas?")) return;
+    try {
+      for (const x of c.canchas.filter(x => x.id !== edit.id)) await API.post("/canchas/canchas", { ...x, precio: edit.precio, franjas: edit.franjas || [] });
+      await guardarCancha(edit); avisar(true, "Listo: todas las canchas tienen estos precios");
+    } catch (e) { avisar(false, "No se pudo copiar"); }
+  };
+  const franjasTxt = (x) => (x.franjas || []).map(f => f.desde.replace(":00", "") + "–" + f.hasta.replace(":00", "") + " h" + (f.dias && f.dias.length && f.dias.length < 7 ? " (" + f.dias.map(d => DIAS_CORTO[d]).join(", ") + ")" : "") + " " + fmt(f.precio)).join(" · ");
+  // Horario de la semana y días cerrados
+  const setHor = (i, k, v) => set("horarios", c.horarios.map((x, j) => j === i ? { ...x, [k]: v } : x));
+  const turnosDe = (h) => { const d = aMin(h.desde); let fin = aMin(h.hasta); if (fin <= d) fin += 1440; const out = []; for (let m = d; m + c.duracion <= fin; m += c.intervalo) out.push(deMin(m % 1440)); return out; };
+  const cerrarDia = async (fecha, motivo, cerrar) => {
+    try {
+      await API.put("/canchas/cerrado", { fecha, motivo, cerrar });
+      const r = await API.get("/canchas/config"); setC(x => ({ ...x, cerrados: r.data.cerrados }));
+      if (cerrar) { setCierre({ fecha: "", motivo: "" }); avisar(true, diaLargo(fecha) + " quedó cerrado: no se puede reservar online"); }
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+  };
+  const hoyIso = diaISO(new Date());
+  const feriadosProx = FERIADOS_FIJOS.map(([md, n]) => { const a = new Date().getFullYear(); const f = a + "-" + md; return [f >= hoyIso ? f : (a + 1) + "-" + md, n]; })
+    .filter(([f]) => !(c.cerrados || []).some(x => x.fecha === f) && f <= sumarDias(hoyIso, 120)).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(0, 5);
   const sacar = async (x) => { if (!confirm("¿Sacar " + x.nombre + "? Las reservas que ya tiene no se borran.")) return; const r = await API.delete("/canchas/canchas/" + x.id); setC(v => ({ ...v, canchas: r.data })); };
   const link = linkReservas(c.slug);
   // Logo o portada: se achica en el navegador antes de guardarla
@@ -16710,15 +16805,33 @@ function ConfigCanchas({ paletaActual }) {
           <div key={x.id} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
             <input className="inp" style={{ flex: "2 1 140px" }} value={edit.nombre} onChange={e => setEdit(v => ({ ...v, nombre: e.target.value }))} />
             <input className="inp" style={{ flex: "2 1 140px" }} placeholder="Detalle (ej: techada, blindex)" value={edit.detalle || ""} onChange={e => setEdit(v => ({ ...v, detalle: e.target.value }))} />
-            <input className="inp" style={{ flex: "1 1 100px" }} type="number" placeholder="Precio del turno" value={edit.precio} onChange={e => setEdit(v => ({ ...v, precio: e.target.value }))} />
+            <input className="inp" style={{ flex: "1 1 100px" }} type="number" placeholder="Precio del turno" value={edit.precio} onChange={e => setEdit(v => ({ ...v, precio: e.target.value }))} aria-label="Precio del turno" />
             <label style={{ ...lbl, alignItems: "center", fontSize: 12.5 }}><input type="checkbox" checked={edit.online !== false} onChange={e => setEdit(v => ({ ...v, online: e.target.checked }))} /> Se reserva online</label>
+            <div style={{ flexBasis: "100%", background: temaPal.accent + "0d", border: "1px dashed " + temaPal.border, borderRadius: 10, padding: 10 }}>
+              <div style={{ fontWeight: 800, fontSize: 13 }}>💲 Precios según el horario</div>
+              <div style={{ fontSize: 12, color: temaPal.textMuted, marginBottom: 8 }}>Ej: de 8 a 17 h vale menos y de 17 a 24 h vale más. Lo que no entre en ninguna franja usa el precio de arriba ({edit.precio ? fmt(edit.precio) : "sin precio"}). El precio es por turno de {durTxt(c.duracion)}.</div>
+              {(edit.franjas || []).map((f, i) => (
+                <div key={i} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 6, paddingBottom: 6, borderBottom: "1px solid " + temaPal.border }}>
+                  <span style={{ fontSize: 12.5 }}>De</span><input className="inp" type="time" style={{ width: 110 }} value={f.desde} onChange={e => setFr(i, "desde", e.target.value)} aria-label="Desde" />
+                  <span style={{ fontSize: 12.5 }}>a</span><input className="inp" type="time" style={{ width: 110 }} value={f.hasta === "24:00" ? "00:00" : f.hasta} onChange={e => setFr(i, "hasta", e.target.value === "00:00" ? "24:00" : e.target.value)} aria-label="Hasta" />
+                  <input className="inp" type="number" min="0" style={{ width: 120 }} placeholder="Precio" value={f.precio} onChange={e => setFr(i, "precio", e.target.value)} aria-label="Precio de la franja" />
+                  <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }} role="group" aria-label="Días">
+                    {ORDEN_SEMANA.map(d => { const on = !f.dias || !f.dias.length || f.dias.includes(d); return <button key={d} className={"chip-btn" + (on ? " on" : "")} style={{ padding: "3px 7px", fontSize: 11.5 }} aria-pressed={on} onClick={() => { const todos = !f.dias || !f.dias.length ? [0, 1, 2, 3, 4, 5, 6] : f.dias; const n = todos.includes(d) ? todos.filter(x => x !== d) : [...todos, d]; setFr(i, "dias", n.length === 7 ? [] : n); }}>{DIAS_CORTO[d]}</button>; })}
+                  </div>
+                  <button className="btn btn-g btn-sm" onClick={() => setEdit(e => ({ ...e, franjas: e.franjas.filter((_, j) => j !== i) }))} aria-label="Sacar franja">🗑️</button>
+                </div>))}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button className="btn btn-g btn-sm" onClick={() => setEdit(e => { const ult = (e.franjas || []).slice(-1)[0]; return { ...e, franjas: [...(e.franjas || []), { desde: ult ? ult.hasta : "08:00", hasta: ult ? "24:00" : "17:00", dias: [], precio: "" }] }; })}>+ Franja de precio</button>
+                {c.canchas.length > 1 && <button className="btn btn-g btn-sm" onClick={copiarPrecios}>Usar estos precios en todas las canchas</button>}
+              </div>
+            </div>
             <button className="btn btn-p btn-sm" onClick={() => guardarCancha(edit)}>Guardar</button><button className="btn btn-g btn-sm" onClick={() => setEdit(null)}>✕</button>
           </div>) : (
           <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid " + temaPal.border }}>
             <span style={{ fontSize: 20 }}>🎾</span>
-            <div style={{ flex: 1, minWidth: 0 }}><b>{x.nombre}</b> <span style={{ fontSize: 12, color: temaPal.textMuted }}>{x.detalle || ""}{!x.online ? " · solo en el complejo" : ""}</span></div>
-            <b>{x.precio ? fmt(x.precio) : "—"}</b>
-            <button className="btn btn-g btn-sm" onClick={() => setEdit({ ...x })}>✏️</button><button className="btn btn-g btn-sm" onClick={() => sacar(x)} aria-label={"Sacar " + x.nombre}>🗑️</button>
+            <div style={{ flex: 1, minWidth: 0 }}><b>{x.nombre}</b> <span style={{ fontSize: 12, color: temaPal.textMuted }}>{x.detalle || ""}{!x.online ? " · solo en el complejo" : ""}</span>{(x.franjas || []).length > 0 && <div style={{ fontSize: 11.5, color: temaPal.accentText, fontWeight: 700 }}>💲 {franjasTxt(x)}</div>}</div>
+            {(x.franjas || []).length ? null : <b>{x.precio ? fmt(x.precio) : "—"}</b>}
+            <button className="btn btn-g btn-sm" onClick={() => setEdit({ ...x, franjas: (x.franjas || []).map(f => ({ ...f })) })} aria-label={"Cambiar " + x.nombre + " y sus precios"}>✏️ Precios</button><button className="btn btn-g btn-sm" onClick={() => sacar(x)} aria-label={"Sacar " + x.nombre}>🗑️</button>
           </div>))}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
           <input className="inp" style={{ flex: "2 1 140px" }} placeholder={"Nombre (ej: Cancha " + (c.canchas.length + 1) + ")"} value={nueva.nombre} onChange={e => setNueva(v => ({ ...v, nombre: e.target.value }))} />
@@ -16730,13 +16843,46 @@ function ConfigCanchas({ paletaActual }) {
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="ct">🕒 Horario y turnos</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-          <div><div className="fl">Abre</div><input className="inp" type="time" value={c.hora_desde} onChange={e => set("hora_desde", e.target.value)} /></div>
-          <div><div className="fl">Cierra</div><input className="inp" type="time" value={c.hora_hasta === "24:00" ? "00:00" : c.hora_hasta} onChange={e => set("hora_hasta", e.target.value === "00:00" ? "24:00" : e.target.value)} /></div>
-          <div><div className="fl">Cada turno dura</div><select className="sel" value={c.duracion} onChange={e => set("duracion", parseInt(e.target.value))}>{[60, 90, 120].map(m => <option key={m} value={m}>{m} minutos</option>)}</select></div>
-          <div><div className="fl">Los turnos empiezan cada</div><select className="sel" value={c.intervalo} onChange={e => set("intervalo", parseInt(e.target.value))}>{[30, 60, 90].map(m => <option key={m} value={m}>{m} minutos</option>)}</select></div>
+        <div className="fl">Cada turno dura</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>{[60, 90, 120, 150, 180].map(m => <button key={m} className={"chip-btn" + (c.duracion === m ? " on" : "")} onClick={() => setC(x => ({ ...x, duracion: m, intervalo: x.intervalo === x.duracion ? m : x.intervalo }))}>{durTxt(m)}</button>)}</div>
+        <div className="fl">Los turnos arrancan</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
+          <button className={"chip-btn" + (c.intervalo === c.duracion ? " on" : "")} onClick={() => set("intervalo", c.duracion)}>Uno atrás del otro</button>
+          {[30, 60].filter(m => m !== c.duracion).map(m => <button key={m} className={"chip-btn" + (c.intervalo === m ? " on" : "")} onClick={() => set("intervalo", m)}>Cada {durTxt(m)}</button>)}
         </div>
-        <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 6 }}>Si cierra después de medianoche (ej: hasta la 1), poné 01:00: se entiende que es del día siguiente.</div>
+        <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginBottom: 12 }}>{c.intervalo === c.duracion ? "Los turnos van seguidos desde el primero del día (ej: 17:00, 18:30, 20:00). Es lo que ven tus clientes online." : "Online se puede reservar a cualquier hora cada " + durTxt(c.intervalo) + ". En la agenda podés cargar a la hora que quieras."}</div>
+        <div className="fl">Días y horarios</div>
+        <div style={{ display: "grid", gap: 6 }}>
+          {ORDEN_SEMANA.map(i => { const h = c.horarios[i], ts = h.abierto ? turnosDe(h) : []; return (
+            <div key={i} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "7px 10px", borderRadius: 10, background: h.abierto ? temaPal.card : temaPal.border + "55", border: "1px solid " + temaPal.border }}>
+              <label style={{ ...lbl, alignItems: "center", width: 112, fontWeight: 800 }}><input type="checkbox" checked={h.abierto} onChange={e => setHor(i, "abierto", e.target.checked)} />{DIAS_LARGO[i]}</label>
+              {h.abierto ? <>
+                <span style={{ fontSize: 12, color: temaPal.textMuted }}>Primer turno</span><input className="inp" type="time" style={{ width: 124 }} value={h.desde} onChange={e => setHor(i, "desde", e.target.value)} aria-label={"Primer turno del " + DIAS_LARGO[i]} />
+                <span style={{ fontSize: 12, color: temaPal.textMuted }}>Cierra</span><input className="inp" type="time" style={{ width: 124 }} value={h.hasta === "24:00" ? "00:00" : h.hasta} onChange={e => setHor(i, "hasta", e.target.value === "00:00" ? "24:00" : e.target.value)} aria-label={"Cierre del " + DIAS_LARGO[i]} />
+                <span style={{ fontSize: 11.5, color: temaPal.textMuted, flex: "1 1 160px" }}>{ts.length ? (c.intervalo === c.duracion ? ts.length + " turnos: " : "Se reserva desde ") + ts.slice(0, 4).join(" · ") + (ts.length > 4 ? " … " + ts[ts.length - 1] : "") : "No entra ningún turno"}</span>
+              </> : <span style={{ fontSize: 12.5, color: temaPal.textMuted }}>Cerrado</span>}
+            </div>); })}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+          <button className="btn btn-g btn-sm" onClick={() => { const l = c.horarios[1]; set("horarios", c.horarios.map(() => ({ ...l }))); }}>Copiar el horario del lunes a todos los días</button>
+          <span style={{ fontSize: 11.5, color: temaPal.textMuted }}>Si cierra después de medianoche (ej: hasta la 1), poné 01:00.</span>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="ct">🚫 Días cerrados</div>
+        <div style={{ fontSize: 12.5, color: temaPal.textMuted, marginBottom: 8 }}>Feriados, torneos, mantenimiento… Ese día no se puede reservar online y la agenda lo muestra cerrado. También lo podés cerrar desde la Agenda.</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input className="inp" type="date" min={hoyIso} style={{ width: 160 }} value={cierre.fecha} onChange={e => setCierre(x => ({ ...x, fecha: e.target.value }))} aria-label="Día a cerrar" />
+          <input className="inp" style={{ flex: "1 1 160px" }} placeholder="Motivo (ej: Feriado, Torneo)" value={cierre.motivo} onChange={e => setCierre(x => ({ ...x, motivo: e.target.value }))} />
+          <button className="btn btn-p" disabled={!cierre.fecha} onClick={() => cerrarDia(cierre.fecha, cierre.motivo || "Cerrado", true)}>Cerrar ese día</button>
+        </div>
+        {feriadosProx.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}><span style={{ fontSize: 12, color: temaPal.textMuted }}>Próximos feriados:</span>{feriadosProx.map(([f, n]) => <button key={f} className="chip-btn" onClick={() => cerrarDia(f, n, true)}>+ {diaLargo(f)} · {n}</button>)}</div>}
+        {(c.cerrados || []).length > 0 && <div style={{ marginTop: 10 }}>{c.cerrados.map(x => (
+          <div key={x.fecha} style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 0", borderBottom: "1px solid " + temaPal.border }}>
+            <span style={{ fontSize: 16 }}>🚫</span><b style={{ textTransform: "capitalize" }}>{diaLargo(x.fecha)}</b><span style={{ flex: 1, fontSize: 12.5, color: temaPal.textMuted }}>{x.motivo}</span>
+            <button className="btn btn-g btn-sm" onClick={() => cerrarDia(x.fecha, "", false)}>Abrir</button>
+          </div>))}</div>}
       </div>
 
       <div className="card" style={{ marginBottom: 14, borderLeft: "4px solid " + (c.online ? temaPal.green : temaPal.border) }}>

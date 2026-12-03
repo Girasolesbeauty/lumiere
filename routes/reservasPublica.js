@@ -56,6 +56,7 @@ router.get('/:slug', async (req, res) => {
       whatsapp: c.whatsapp || null, direccion: loc.direccion || null, duracion: c.duracion, cancelar_horas: c.cancelar_horas,
       sena: c.sena_modo !== 'no' ? { modo: c.sena_modo, tipo: c.sena_tipo, valor: c.sena_valor, minutos: c.sena_minutos } : null,
       dias: Array.from({ length: c.dias_adelante }, (_, i) => K.sumarDias(hoy, i)),
+      cerrados: Array.from({ length: c.dias_adelante }, (_, i) => K.sumarDias(hoy, i)).filter(f => !K.horarioDe(c, f).abierto),
       canchas: (await K.listaCanchas(true)).map(x => ({ id: x.id, nombre: x.nombre, detalle: x.detalle, precio: x.precio })),
     });
   } catch (e) { console.error('[reservas publica] datos:', e.message); res.status(500).json({ error: 'No se pudo cargar' }); }
@@ -87,8 +88,9 @@ router.post('/:slug/reservar', async (req, res) => {
     if (!t) return res.status(400).json({ error: 'Ese horario ya no está disponible' });
     if (!t.libre) return res.status(409).json({ error: '¡Uh! Alguien acaba de reservar ese horario. Elegí otro.', ocupado: true });
     // Seña: si el complejo la pide, la reserva queda apartada unos minutos mientras se paga
-    const sena = K.senaDe(c, cancha.precio);
-    const r = await K.crear({ cancha_id: cancha.id, inicio: t.inicio.replace('T', ' ') + ':00', duracion: disp.duracion, nombre, telefono: tel, precio: cancha.precio, origen: 'online', creado_por: 'Reserva online',
+    const precio = t.precio !== undefined ? t.precio : cancha.precio;
+    const sena = K.senaDe(c, precio);
+    const r = await K.crear({ cancha_id: cancha.id, inicio: t.inicio.replace('T', ' ') + ':00', duracion: disp.duracion, nombre, telefono: tel, precio, origen: 'online', creado_por: 'Reserva online',
       sena, sena_medio: c.sena_modo, vence_min: c.sena_minutos });
     if (r.error) return res.status(409).json({ error: '¡Uh! Alguien acaba de reservar ese horario. Elegí otro.', ocupado: true });
     let link = null;

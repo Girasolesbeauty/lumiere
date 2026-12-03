@@ -63,6 +63,8 @@ const CSS = `
 .rv-dia:active{transform:scale(.92)}
 .rv-dia.on{background:var(--c);border-color:var(--c);color:#fff;transform:translateY(-2px);box-shadow:0 10px 20px -10px var(--c)}
 .rv-dia.on span,.rv-dia.on em{color:rgba(255,255,255,.9)}
+.rv-dia:disabled{opacity:.45;background:repeating-linear-gradient(135deg,#fff 0 6px,#f1f4f2 6px 8px)}
+.rv-dia:disabled em{color:#c0392b}
 .rv-horas{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
 .rv-hora{position:relative;border:1.5px solid #e3e9e5;background:#fff;border-radius:14px;padding:11px 4px 9px;font-size:16.5px;font-weight:900;color:#0f1a14;transition:transform .25s cubic-bezier(.3,1.6,.5,1),background .2s,border-color .2s,box-shadow .2s;animation:rvPop .4s cubic-bezier(.3,1.5,.5,1) both;animation-delay:calc(var(--i) * 22ms)}
 .rv-hora small{display:block;font-size:10.5px;font-weight:700;color:#3f9b62;margin-top:1px}
@@ -222,7 +224,7 @@ export default function ReservasPublica({ slug }) {
   useEffect(() => {
     fetch(base).then(r => r.json().then(d => ({ ok: r.ok, d }))).then(({ ok, d }) => {
       if (!ok) throw new Error(d.error || "No encontramos este complejo");
-      setC(d); setDia(d.dias[0]); document.title = "Reservá · " + d.titulo;
+      setC(d); setDia(d.dias.find(x => !(d.cerrados || []).includes(x)) || d.dias[0]); document.title = "Reservá · " + d.titulo;
     }).catch(e => setError(e.message || "No se pudo cargar"));
     // Link directo a una reserva (?reservas=...&r=CODIGO)
     const q = new URLSearchParams(window.location.search), cod = q.get("r");
@@ -246,7 +248,7 @@ export default function ReservasPublica({ slug }) {
     disp.canchas.forEach(k => k.turnos.forEach(t => { const x = m.get(t.hora) || { hora: t.hora, inicio: t.inicio, libres: 0 }; if (t.libre) x.libres++; m.set(t.hora, x); }));
     return [...m.values()].sort((a, b) => a.inicio.localeCompare(b.inicio));
   }, [disp]);
-  const canchasHora = useMemo(() => !disp || !hora ? [] : disp.canchas.map(k => ({ ...k, t: k.turnos.find(t => t.hora === hora) })).filter(k => k.t && k.t.libre), [disp, hora]);
+  const canchasHora = useMemo(() => !disp || !hora ? [] : disp.canchas.map(k => { const t = k.turnos.find(t => t.hora === hora); return { ...k, t, precio: t && t.precio !== undefined ? t.precio : k.precio }; }).filter(k => k.t && k.t.libre), [disp, hora]);
   const elegido = hora && cancha ? canchasHora.find(k => k.id === cancha) : null;
 
   const elegirHora = (h) => {
@@ -318,15 +320,16 @@ export default function ReservasPublica({ slug }) {
           <div className="rv-paso"><i>1</i>¿Qué día jugás?</div>
           <div className="rv-dias" role="radiogroup" aria-label="Día">
             {c.dias.map(d => { const f = fechaD(d); return (
-              <button key={d} role="radio" aria-checked={dia === d} className={"rv-dia" + (dia === d ? " on" : "")} onClick={() => setDia(d)}>
-                <span>{d === hoy ? "Hoy" : d === manana ? "Mañ" : DIAS[f.getDay()]}</span><b>{f.getDate()}</b><em>{MESES[f.getMonth()]}</em>
+              <button key={d} role="radio" aria-checked={dia === d} disabled={(c.cerrados || []).includes(d)} className={"rv-dia" + (dia === d ? " on" : "")} onClick={() => setDia(d)}>
+                <span>{d === hoy ? "Hoy" : d === manana ? "Mañ" : DIAS[f.getDay()]}</span><b>{f.getDate()}</b><em>{(c.cerrados || []).includes(d) ? "Cerrado" : MESES[f.getMonth()]}</em>
               </button>); })}
           </div>
         </section>
 
         <section className="rv-card" ref={horasRef} key={"h" + dia}>
-          <div className="rv-paso"><i>2</i>¿A qué hora?<small>{disp ? disp.duracion + " min" : ""}</small></div>
+          <div className="rv-paso"><i>2</i>¿A qué hora?<small>{disp ? (disp.duracion < 60 ? disp.duracion + " min" : Math.floor(disp.duracion / 60) + " h" + (disp.duracion % 60 ? " " + (disp.duracion % 60) : "")) : ""}</small></div>
           {!disp ? <div className="rv-horas">{Array.from({ length: 8 }, (_, i) => <div key={i} className="rv-esqueleto" />)}</div>
+            : disp.cerrado ? <div className="rv-vacio"><b>🚫</b>Ese día está cerrado ({disp.cerrado}).<br />Elegí otro día.</div>
             : !horas.length || !horas.some(h => h.libres) ? <div className="rv-vacio"><b>😕</b>No quedan horarios libres este día.<br />Probá con otro día{c.whatsapp ? " o escribinos" : ""}.</div>
             : <div className="rv-horas">{horas.map((h, i) => (
               <button key={h.hora} disabled={!h.libres} className={"rv-hora" + (hora === h.hora ? " on" : "") + (h.libres === 1 && disp.canchas.length > 1 ? " ultimo" : "")} style={{ "--i": i }} onClick={() => elegirHora(h.hora)}>

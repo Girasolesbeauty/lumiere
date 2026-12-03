@@ -21,7 +21,7 @@ router.get('/config', async (req, res) => {
     const slug = await tienda.slugDeNegocio(negId(req)).catch(() => null);
     const neg = (await pool.query('SELECT nombre_negocio FROM configuracion_negocio LIMIT 1').catch(() => ({ rows: [] }))).rows[0] || {};
     const sugerido = String(neg.nombre_negocio || 'mi-complejo').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'mi-complejo';
-    res.json({ ...c, slug, slug_sugerido: sugerido, nombre_negocio: neg.nombre_negocio || '', canchas: await K.listaCanchas(false) });
+    res.json({ ...c, horarios: K.horariosDe(c), cerrados: (Array.isArray(c.cerrados) ? c.cerrados : []).filter(x => x && x.fecha >= K.isoDia(K.ahoraAR())), slug, slug_sugerido: sugerido, nombre_negocio: neg.nombre_negocio || '', canchas: await K.listaCanchas(false) });
   } catch (e) { console.error('[canchas] config:', e.message); res.status(500).json({ error: 'No se pudo leer la configuración' }); }
 });
 
@@ -30,9 +30,9 @@ router.put('/config', async (req, res) => {
     if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o la administración pueden cambiar esto' });
     await K.asegurar();
     const b = req.body || {};
-    const desde = K.hhmm(b.hora_desde, '08:00'), hasta = K.hhmm(b.hora_hasta, '24:00');
-    const duracion = [30, 45, 60, 90, 120].includes(parseInt(b.duracion)) ? parseInt(b.duracion) : 90;
-    const intervalo = [15, 30, 60, 90].includes(parseInt(b.intervalo)) ? parseInt(b.intervalo) : 30;
+    let desde = K.hhmm(b.hora_desde, '08:00'), hasta = K.hhmm(b.hora_hasta, '24:00');
+    const duracion = [30, 45, 60, 90, 120, 150, 180].includes(parseInt(b.duracion)) ? parseInt(b.duracion) : 90;
+    const intervalo = [15, 30, 60, 90, 120, 150, 180].includes(parseInt(b.intervalo)) ? parseInt(b.intervalo) : 30;
     // La direccion de la pagina: si el negocio ya tiene una (la de su tienda online) se usa esa
     let slug = await tienda.slugDeNegocio(negId(req)).catch(() => null);
     if (!slug && b.online) {
@@ -57,6 +57,18 @@ router.put('/config', async (req, res) => {
       [senaModo, senaTipo, senaTipo === 'pct' ? Math.min(100, senaValor) : senaValor, Math.min(1440, Math.max(5, parseInt(b.sena_minutos) || 30)), transf || null]);
     // Apariencia: logo y portada como imagen chica (la achica el navegador), colores y deporte
     const img = (x, max) => /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(x || '')) && String(x).length < max ? String(x) : null;
+    if (Array.isArray(b.horarios) && b.horarios.length === 7) {
+      const hs = b.horarios.map(x => ({ abierto: !!(x && x.abierto), desde: K.hhmm(x && x.desde, '08:00'), hasta: K.hhmm(x && x.hasta, '24:00') }));
+      await pool.query('UPDATE canch_config SET horarios = $1 WHERE id = 1', [JSON.stringify(hs)]);
+      // El horario general (el de la grilla cuando un dia esta cerrado) va de la apertura mas temprana al cierre mas tarde
+      const ab = hs.filter(x => x.abierto);
+      if (ab.length) {
+        const ext = (x) => { const d = K.aMin(x.desde); let h = K.aMin(x.hasta); if (h <= d) h += 1440; return [d, h]; };
+        const d0 = Math.min(...ab.map(x => ext(x)[0])), h0 = Math.max(...ab.map(x => ext(x)[1]));
+        desde = K.deMin(d0); hasta = h0 === 1440 ? '24:00' : K.deMin(h0);
+      }
+    }
+    if (Array.isArray(b.cerrados)) await pool.query('UPDATE canch_config SET cerrados = $1 WHERE id = 1', [JSON.stringify(limpiarCerrados(b.cerrados))]);
     if (b.jugadores !== undefined) await pool.query('UPDATE canch_config SET jugadores = $1 WHERE id = 1', [Math.min(22, Math.max(1, parseInt(b.jugadores) || 4))]);
     await pool.query('UPDATE canch_config SET logo=$1, portada=$2, acento=$3, deporte=$4 WHERE id = 1',
       [img(b.logo, 500000), img(b.portada, 1500000), /^#[0-9a-f]{6}$/i.test(String(b.acento || '')) ? b.acento : null, ['padel', 'futbol', 'tenis', 'otro'].includes(b.deporte) ? b.deporte : 'padel']);
@@ -75,9 +87,9 @@ router.post('/canchas', async (req, res) => {
     const b = req.body || {};
     const nombre = String(b.nombre || '').trim().slice(0, 60);
     if (!nombre) return res.status(400).json({ error: 'Poné el nombre de la cancha' });
-    const vals = [nombre, String(b.detalle || '').trim().slice(0, 80) || null, Math.max(0, K.num(b.precio)), b.online !== false, parseInt(b.orden) || 0];
-    if (parseInt(b.id)) await pool.query('UPDATE canch_canchas SET nombre=$1, detalle=$2, precio=$3, online=$4, orden=$5 WHERE id=$6', [...vals, parseInt(b.id)]);
-    else await pool.query('INSERT INTO canch_canchas (nombre, detalle, precio, online, orden) VALUES ($1,$2,$3,$4,$5)', vals);
+    const vals = [nombre, String(b.detalle || '').trim().slice(0, 80) || null, Math.max(0, K.num(b.precio)), b.online !== false, parseInt(b.orden) || 0, JSON.stringify(K.limpiarFranjas(b.franjas))];
+    if (parseInt(b.id)) await pool.query('UPDATE canch_canchas SET nombre=$1, detalle=$2, precio=$3, online=$4, orden=$5, franjas=$6 WHERE id=$7', [...vals, parseInt(b.id)]);
+    else await pool.query('INSERT INTO canch_canchas (nombre, detalle, precio, online, orden, franjas) VALUES ($1,$2,$3,$4,$5,$6)', vals);
     res.json(await K.listaCanchas(false));
   } catch (e) { console.error('[canchas] cancha:', e.message); res.status(500).json({ error: 'No se pudo guardar la cancha' }); }
 });
@@ -90,6 +102,27 @@ router.delete('/canchas/:id', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'No se pudo sacar la cancha' }); }
 });
 
+// Dias cerrados: solo de hoy en adelante (lo viejo no hace falta), sin repetir y en orden
+function limpiarCerrados(lista) {
+  const hoy = K.isoDia(K.ahoraAR()), vistos = new Set();
+  return (Array.isArray(lista) ? lista : []).filter(x => x && K.fechaOk(x.fecha) && x.fecha >= hoy && !vistos.has(x.fecha) && vistos.add(x.fecha))
+    .map(x => ({ fecha: x.fecha, motivo: String(x.motivo || '').trim().slice(0, 60) || 'Cerrado' })).sort((a, b) => a.fecha < b.fecha ? -1 : 1).slice(0, 120);
+}
+// Cerrar o abrir un dia desde la agenda (feriado, torneo, lluvia…)
+router.put('/cerrado', async (req, res) => {
+  try {
+    if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o la administración pueden cerrar días' });
+    await K.asegurar();
+    const b = req.body || {};
+    if (!K.fechaOk(b.fecha)) return res.status(400).json({ error: 'Elegí el día' });
+    const cfg = await K.leerConfig();
+    let lista = (Array.isArray(cfg.cerrados) ? cfg.cerrados : []).filter(x => x && x.fecha !== b.fecha);
+    if (b.cerrar) lista.push({ fecha: b.fecha, motivo: b.motivo });
+    await pool.query('UPDATE canch_config SET cerrados = $1 WHERE id = 1', [JSON.stringify(limpiarCerrados(lista))]);
+    res.json({ ok: true });
+  } catch (e) { console.error('[canchas] cerrado:', e.message); res.status(500).json({ error: 'No se pudo guardar' }); }
+});
+
 // ---------- Agenda ----------
 router.get('/agenda', async (req, res) => {
   try {
@@ -97,7 +130,8 @@ router.get('/agenda', async (req, res) => {
     const fecha = K.fechaOk(req.query.fecha) ? req.query.fecha : K.isoDia(K.ahoraAR());
     await K.vencerSenas().catch(() => {});
     const cfg = await K.leerConfig();
-    const { desde, hasta } = K.rango(cfg);
+    const { desde, hasta } = K.rango(cfg, fecha);
+    const hd = K.horarioDe(cfg, fecha);
     // Entra todo lo que toca el horario del dia (tambien lo que pasa la medianoche)
     const r = await pool.query(`${K.SELECT} WHERE r.inicio < $2::timestamp AND r.fin > $1::timestamp ORDER BY r.inicio`,
       [K.fechaHora(fecha, Math.min(desde, 0)), K.fechaHora(fecha, Math.max(hasta, 1440))]);
@@ -105,7 +139,7 @@ router.get('/agenda', async (req, res) => {
     // Cuanto pagaron y cuanto falta cobrar de cada turno (solo de los que ya tienen jugadores cargados)
     const ctas = await K.cuentas(reservas.filter(x => x.estado !== 'cancelado'), false);
     reservas.forEach(x => { const c = ctas.get(x.id); x.cuenta = c && c.total_jugadores ? { pagaron: c.pagaron, total: c.total_jugadores, pendiente: c.pendiente, consumos: c.consumos_pendientes } : null; });
-    res.json({ fecha, desde, hasta, duracion: cfg.duracion, intervalo: cfg.intervalo, canchas: await K.listaCanchas(false), reservas });
+    res.json({ fecha, desde, hasta, cerrado: hd.abierto ? null : hd.motivo, duracion: cfg.duracion, intervalo: cfg.intervalo, canchas: await K.listaCanchas(false), reservas });
   } catch (e) { console.error('[canchas] agenda:', e.message); res.status(500).json({ error: 'No se pudo cargar la agenda' }); }
 });
 
@@ -148,7 +182,7 @@ router.post('/reservas', async (req, res) => {
     if (!nombre) return res.status(400).json({ error: 'Escribí a nombre de quién es la reserva' });
     const cfg = await K.leerConfig();
     const duracion = Math.min(300, Math.max(30, parseInt(b.duracion) || cfg.duracion || 90));
-    const precio = b.precio !== undefined && b.precio !== '' && b.precio !== null ? Math.max(0, K.num(b.precio)) : K.num(cancha.precio);
+    const precio = b.precio !== undefined && b.precio !== '' && b.precio !== null ? Math.max(0, K.num(b.precio)) : K.precioDe(cancha, String(b.inicio).slice(0, 10), K.aMin(String(b.inicio).slice(11, 16)));
     const semanas = Math.min(26, Math.max(1, parseInt(b.semanas) || 1));
     const grupo = semanas > 1 ? 'F' + Date.now().toString(36) : null;
     const quien = await nombreUsuario(req);
@@ -181,6 +215,20 @@ router.put('/reservas/:id', async (req, res) => {
       else await pool.query('UPDATE canch_reservas SET estado = $1, visto = TRUE WHERE id = $2', [b.estado, id]);
     }
     if (b.visto === true) await pool.query('UPDATE canch_reservas SET visto = TRUE WHERE id = $1', [id]);
+    // Cambiar cuanto dura (ej: le venden 2 h en vez de 1 h 30): solo si la cancha esta libre en ese rato
+    if (b.duracion !== undefined) {
+      const dur = parseInt(b.duracion);
+      if (!(dur >= 30 && dur <= 300 && dur % 15 === 0)) return res.status(400).json({ error: 'Duración no válida' });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(424242, $1)', [r.cancha_id]);
+        const choca = (await client.query(`SELECT nombre, to_char(inicio, 'HH24:MI') AS h FROM canch_reservas WHERE cancha_id = $1 AND id <> $2 AND estado NOT IN ${K.LIBERAN} AND inicio < $3::timestamp + make_interval(mins => $4) AND fin > $3 LIMIT 1`, [r.cancha_id, id, r.inicio, dur])).rows[0];
+        if (choca) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'No entra: a las ' + choca.h + ' está la reserva de ' + choca.nombre }); }
+        await client.query('UPDATE canch_reservas SET fin = inicio + make_interval(mins => $1) WHERE id = $2', [dur, id]);
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+    }
     // La seña llegó (transferencia, efectivo…): queda confirmada y ya no vence
     if (b.sena_pagada === true) await pool.query(`UPDATE canch_reservas SET sena_estado = 'pagada', vence_en = NULL, visto = TRUE WHERE id = $1 AND sena IS NOT NULL`, [id]);
     if (b.nota !== undefined) await pool.query('UPDATE canch_reservas SET nota = $1 WHERE id = $2', [String(b.nota || '').trim().slice(0, 300) || null, id]);
