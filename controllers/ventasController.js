@@ -317,7 +317,8 @@ const create = async (req, res) => {
       }
       gcFacturada = gcFactura.yaFacturada(gcUsada) ? totalGCInicial : 0;
     }
-    const estadoFacturacionInicial = (es_preventa === true || (gcFacturada === null ? totalGCInicial : gcFacturada) >= total) ? 'no_aplica' : 'pendiente';
+    // Cuenta en prueba permanente: la venta se guarda pero no se factura
+    const estadoFacturacionInicial = (req.negocio && req.negocio.prueba_fija) || (es_preventa === true || (gcFacturada === null ? totalGCInicial : gcFacturada) >= total) ? 'no_aplica' : 'pendiente';
 
     let montoSenaInicial = (es_preventa === true) ? (parseFloat(monto_sena) || 0) : 0;
     // Seña/pago de preventa con uno o varios medios
@@ -680,9 +681,9 @@ const confirmarEntrega = async (req, res) => {
         medio_pago = COALESCE($2, medio_pago),
         total = $3,
         entregado_en = NOW(),
-        estado_facturacion = CASE WHEN COALESCE(cae, '') = '' AND $3 - COALESCE(gc_facturada, monto_gift_card, 0) > 0 THEN 'pendiente' ELSE estado_facturacion END
+        estado_facturacion = CASE WHEN NOT $5 AND COALESCE(cae, '') = '' AND $3 - COALESCE(gc_facturada, monto_gift_card, 0) > 0 THEN 'pendiente' ELSE estado_facturacion END
        WHERE id = $4`,
-      [medio_pago_id || null, medio_pago_nombre || null, totalFinal, id]
+      [medio_pago_id || null, medio_pago_nombre || null, totalFinal, id, !!(req.negocio && req.negocio.prueba_fija)]
     );
 
     // Ahora si genera el movimiento de caja, porque recien ahora se cobra el saldo.

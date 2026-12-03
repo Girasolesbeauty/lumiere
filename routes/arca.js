@@ -283,6 +283,14 @@ router.get('/ultimo-comprobante/:tipo', async (req, res) => {
   }
 });
 
+// Cuenta en prueba permanente (panel de la plataforma): las ventas se guardan pero nunca se facturan
+router.use((req, res, next) => {
+  if (req.method === 'POST' && req.negocio && req.negocio.prueba_fija && /^\/(emitir|reintentar)/.test(req.path)) {
+    return res.status(400).json({ error: 'Esta cuenta está en modo prueba: las ventas se guardan sin factura' });
+  }
+  next();
+});
+
 router.post('/emitir', async (req, res) => {
   const { venta_id } = req.body;
   try {

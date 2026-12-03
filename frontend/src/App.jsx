@@ -210,6 +210,11 @@ let CONSULTORIO_ACTIVO = (() => { try { return localStorage.getItem("lumiere_con
 // Modulo Canchas (complejo de padel, futbol...): Agenda de canchas y reservas online; oculta lo que es de tienda
 let CANCHAS_ACTIVO = (() => { try { return localStorage.getItem("lumiere_canchas") === "1"; } catch (e) { return false; } })();
 const OCULTAS_EN_CANCHAS = new Set(["etiquetas", "kits", "listas-precios", "traspasos", "ventas-online", "cambio-devolucion", "fidelizacion", "cupones", "giftcards", "portal", "tienda-online", "testers", "del-mes", "cyber", "black-friday", "bf-ofertas", "club-wa", "presupuestos", "comisiones"]);
+// Opciones que pone el panel de la plataforma a cada negocio (las carga App al leer /auth/mi-negocio):
+// secciones del menú que no ve, prueba permanente (vende sin factura, no vence) y si está en la prueba gratis
+let SECCIONES_OCULTAS = new Set();
+let PRUEBA_FIJA = false;
+let EN_PRUEBA_GRATIS = false;
 // Modulo Constructora (Obras, Stock de obra, Compras): sin Punto de Venta ni lo que es de tienda
 let CONSTRUCTORA_ACTIVO = (() => { try { return localStorage.getItem("lumiere_constructora") === "1"; } catch (e) { return false; } })();
 const OCULTAS_EN_CONSTRUCTORA = new Set(["dashboard", "pos", "buscar-precio", "cambio-devolucion", "ventas-online", "tienda-online", "etiquetas", "kits", "listas-precios", "insumos", "inventory", "stock-alertas", "vencimientos", "ordenes", "traspasos", "control-inv", "testers", "salud-stock", "valorizacion", "rotacion", "inconsistencias", "historial-ajustes", "cierre", "giftcards", "fidelizacion", "portal", "postventa", "club-wa", "cupones", "promociones", "del-mes", "comisiones", "productividad", "pedidos", "presupuestos", "cyber", "black-friday", "bf-ofertas", "reclamos-proveedores"]);
@@ -3411,7 +3416,9 @@ function POS({ localId, usuario, paletaActual }) {
   const temaPal = paletaActual || PALETA_CLARA;
   const [cart, setCart] = useState([]);
   const [inicioVenta, setInicioVenta] = useState(null);
-  const [modoPrueba, setModoPrueba] = useState(false);
+  // En la prueba gratis el cobro arranca en modo prueba (de práctica); con prueba permanente se vende de verdad, sin factura
+  const [modoPrueba, setModoPrueba] = useState(() => EN_PRUEBA_GRATIS);
+  useEffect(() => { if (EN_PRUEBA_GRATIS) setModoPrueba(true); }, [EN_PRUEBA_GRATIS]);
   const [gcCodigo, setGcCodigo] = useState("");
   const [gcAplicada, setGcAplicada] = useState(null);
   const [gcMsg, setGcMsg] = useState("");
@@ -3421,7 +3428,9 @@ function POS({ localId, usuario, paletaActual }) {
   const [tipoFac, setTipoFac] = useState("B");
   const [productos, setProductos] = useState([]);
   const [kitsPos, setKitsPos] = useState([]);
-  const [clienteSeleccionado, setClienteSeleccionado] = useState(null);
+  // En un complejo de canchas casi nunca se carga el cliente: arranca en Consumidor final
+  const [clienteSeleccionado, setClienteSeleccionado] = useState(() => CANCHAS_ACTIVO ? { id: null, nombre: "Consumidor Final", puntos: 0 } : null);
+  useEffect(() => { if (CANCHAS_ACTIVO && cart.length === 0 && !clienteSeleccionado) setClienteSeleccionado({ id: null, nombre: "Consumidor Final", puntos: 0 }); }, [cart.length]);
   // Cuenta corriente: lo que debe el cliente elegido (se muestra al elegir ese medio de pago)
   const [ccCliente, setCcCliente] = useState(null);
   // Listas de precios (ej: Mayorista): se elige a mano o se aplica sola si el cliente tiene una
@@ -4606,6 +4615,16 @@ function POS({ localId, usuario, paletaActual }) {
           total: total, cliente: clienteSeleccionado?.nombre || null, numero: null
         };
         finalizarVenta(datosReciboMig, { ventaId: ventaRes.data.id, telefono: clienteSeleccionado?.telefono, medio: "Gift Card" });
+      } else if (!preventa && PRUEBA_FIJA) {
+        // Cuenta en prueba permanente: la venta queda guardada (stock, caja, cierre, finanzas) pero no se factura
+        setMensaje("✅ Venta registrada. Sin factura: la cuenta está en modo prueba.");
+        const datosReciboSF = {
+          items: cart.filter(i => !String(i.id).startsWith("insumo-")).map(i => ({ nombre: i.nombre || i.name, cantidad: i.qty, precio_unitario: (i.precio || i.price) * (1 - (i.descuento_pct || 0) / 100) })),
+          total: total, cliente: clienteSeleccionado?.nombre || null, numero: null,
+          monto_recibido: (medioPagoSel?.tipo === "efectivo" && montoRecibidoEfectivo !== "") ? parseFloat(montoRecibidoEfectivo) : null,
+          vuelto: (medioPagoSel?.tipo === "efectivo" && montoRecibidoEfectivo !== "") ? Math.max(parseFloat(montoRecibidoEfectivo) - restaPagar, 0) : null
+        };
+        finalizarVenta(datosReciboSF, { ventaId: ventaRes.data.id, telefono: clienteSeleccionado?.telefono, medio: pagoMixto && pagosMixtos.length > 0 ? pagosMixtos.map(p => p.medio_pago_nombre).join(" + ") : (restaPagar > 0 ? medioPagoSel?.nombre : "Gift Card") });
       } else if (!preventa) {
         try {
           const arcaRes = await API.post("/arca/emitir", { tipo: tipoFac, items, total: totalAFacturar, cliente_cuit: clienteSeleccionado?.cuit_dni || null, venta_id: ventaRes.data.id });
@@ -5813,8 +5832,8 @@ function POS({ localId, usuario, paletaActual }) {
                 {/* ---------- Desafio: aparece recien cuando se identifica al cliente ---------- */}
                 {retoJSX}
 
-                {/* ---------- Descuentos, cupones y gift cards ---------- */}
-                <div className="pc-sec">
+                {/* ---------- Descuentos, cupones y gift cards (no van en un complejo de canchas) ---------- */}
+                <div className="pc-sec" style={CANCHAS_ACTIVO ? { display: "none" } : undefined}>
                   <div className="pc-tit"><span>🎟 DESCUENTOS</span></div>
                   <div style={{ display: "flex", gap: 6 }}>
                     <div style={{ display: "flex", flex: 1.4, minWidth: 0 }}>
@@ -6056,15 +6075,15 @@ function POS({ localId, usuario, paletaActual }) {
             {/* ---------- Comprobante y extras ---------- */}
             <div className="pc-sec">
               <div className="pc-tit"><span>🧾 COMPROBANTE</span></div>
-              <div className="seg" role="group" aria-label="Tipo de comprobante" style={{ width: "100%" }}>
+              {PRUEBA_FIJA ? <div style={{ fontSize: 12.5, fontWeight: 700 }}>Sin factura · la cuenta está en modo prueba (la venta se guarda igual)</div> : <div className="seg" role="group" aria-label="Tipo de comprobante" style={{ width: "100%" }}>
                 {["B", "A", "Remito"].map(t => (
                   <button key={t} style={{ flex: 1 }} className={tipoFac === t ? "on" : ""} aria-pressed={tipoFac === t} onClick={() => setTipoFac(t)}>{t === "Remito" ? "Remito" : "Factura " + t}</button>
                 ))}
-              </div>
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 8 }}>
+              </div>}
+              {!CANCHAS_ACTIVO && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 8 }}>
                 <button className="mini-chip" onClick={() => { setShowEmitirGC(true); setGcEmitidaOk(null); setErrorEmitirGC(""); }}>🎁 Emitir gift card</button>
                 {!preventa && <button className="mini-chip" onClick={agregarAjusteDiferencia}>🌐 Diferencia online</button>}
-              </div>
+              </div>}
             </div>
           </div>
           <div className="pc-sec" style={{ marginBottom: 0 }}>
@@ -6093,7 +6112,7 @@ function POS({ localId, usuario, paletaActual }) {
               <div style={{ fontSize: 28, fontWeight: 800, color: temaPal.text, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em" }}><CountUp value={restaPagar > 0 ? restaPagar : total} formato={fmt} duracion={450} /></div>
             </div>
             <button className="btn btn-p" style={{ width: "100%", padding: 11, fontSize: 12, opacity: loading ? 0.7 : 1, background: ventaPendienteArca ? "#e67e22" : undefined }} onClick={emitirFactura} disabled={loading}>
-              {loading ? "Procesando..." : ventaPendienteArca ? "⚠️ Reintentar facturacion" : modoPrueba ? "🧪 Cobrar (prueba)" : preventa ? (tipoReserva === "sena" ? "Registrar Seña" : "Registrar Preventa") : "Cobrar · Factura " + tipoFac}
+              {loading ? "Procesando..." : ventaPendienteArca ? "⚠️ Reintentar facturacion" : modoPrueba ? "🧪 Cobrar (prueba)" : PRUEBA_FIJA && !preventa ? "Cobrar · sin factura" : preventa ? (tipoReserva === "sena" ? "Registrar Seña" : "Registrar Preventa") : "Cobrar · Factura " + tipoFac}
               {!loading && <span className="kbd" style={{ marginLeft: 8, background: "rgba(255,255,255,0.15)", color: "#fff", borderColor: "rgba(255,255,255,0.3)" }}>F9</span>}
             </button>
             {ultimoRecibo && (
@@ -6236,9 +6255,10 @@ function POS({ localId, usuario, paletaActual }) {
   return (
     <div className="fade">
       <div className="ph" style={{ flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-        <div style={{ flexShrink: 0 }}><div className="pt" style={{ whiteSpace: "nowrap" }}>Punto de Venta</div><div className="ps">facturación electrónica · arca</div></div>
+        <div style={{ flexShrink: 0 }}><div className="pt" style={{ whiteSpace: "nowrap" }}>Punto de Venta</div><div className="ps">{PRUEBA_FIJA ? "ventas sin factura · cuenta de prueba" : "facturación electrónica · arca"}</div></div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-          {(usuario?.rol === "jefe" || usuario?.rol === "admin") && (
+          {PRUEBA_FIJA && <span className="tag tag-warn" title="Las ventas se guardan (stock, caja, cierre y finanzas) pero no se facturan en ARCA">🧪 Cuenta de prueba · sin factura</span>}
+          {(usuario?.rol === "jefe" || usuario?.rol === "admin") && !PRUEBA_FIJA && (
             <div className="sw-wrap" data-tour="pos-prueba" onClick={() => { setModoPrueba(!modoPrueba); setMensaje(""); }}>
               <div className={"sw " + (modoPrueba ? "on" : "off")}><div className="sw-dot" /></div>
               <span style={{ fontSize: 11, color: modoPrueba ? "#c0392b" : temaPal.textMuted }}>Modo prueba</span>
@@ -6263,7 +6283,7 @@ function POS({ localId, usuario, paletaActual }) {
           </div>
           {modoVista !== "celular" && <button className="btn btn-g btn-sm" onClick={() => setMostrarAtajos(true)} title="Ver atajos de teclado (?)">⌨ Atajos</button>}
           <button className="btn btn-g btn-sm" onClick={() => window.dispatchEvent(new Event("lumiere-abrir-ayuda"))} title="Ayuda de Lumiere">❓ Ayuda</button>
-          <StatusDot color="#2d7a4f" label="ARCA" />
+          {!PRUEBA_FIJA && <StatusDot color="#2d7a4f" label="ARCA" />}
         </div>
       </div>
       {preventa && tipoReserva === "sena" && (
@@ -6274,7 +6294,7 @@ function POS({ localId, usuario, paletaActual }) {
       <ContadorEventoPOS />
       {modoPrueba && (
         <div style={{ background: "#c0392b12", border: "1px solid #c0392b", borderRadius: 6, padding: "10px 16px", marginBottom: 12, fontSize: 12, color: "#c0392b", fontWeight: 600 }}>
-          🧪 MODO PRUEBA ACTIVO — las ventas son de práctica: no se registran, no descuentan stock, no se facturan en ARCA ni mueven la caja. Desactivalo para vender de verdad.
+          🧪 MODO PRUEBA ACTIVO{EN_PRUEBA_GRATIS ? " (estás en la prueba gratis)" : ""} — las ventas son de práctica: no se registran, no descuentan stock, no se facturan en ARCA ni mueven la caja. Desactivalo para vender de verdad.
         </div>
       )}
       <div className="tabs">
@@ -45774,6 +45794,7 @@ function PanelPlataforma({ paletaActual }) {
   const [clave, setClave] = useState(null); // { negocio, password }
   const [notas, setNotas] = useState(null); // { negocio, texto }
   const [mods, setMods] = useState(null); // { negocio, actividad, gastronomia }
+  const [secs, setSecs] = useState(null); // { negocio, ocultas: Set } secciones del menú que ese negocio no ve
   const avisar = (m) => { setMsg(m); if (!m.startsWith("Error")) setTimeout(() => setMsg(x => (x === m ? "" : x)), 4000); };
   const cargar = () => API.get("/plataforma/negocios").then(r => setNegocios(r.data || [])).catch(e => { setNegocios([]); avisar("Error: " + (e.response?.data?.error || "no se pudo cargar la lista")); });
   useEffect(() => { cargar(); }, []);
@@ -45788,7 +45809,7 @@ function PanelPlataforma({ paletaActual }) {
     setCreando(true);
     try {
       await API.post("/plataforma/negocios", { nombre: nuevo.nombre, nombre_dueno: nuevo.nombre_dueno, email: nuevo.email, password: nuevo.password, pais: nuevo.pais, moneda: nuevo.moneda,
-        telefono: nuevo.telefono, estado: nuevo.modo === "activo" ? "activo" : "prueba", dias_prueba: nuevo.dias_prueba, notas: nuevo.notas });
+        telefono: nuevo.telefono, estado: nuevo.modo === "activo" ? "activo" : "prueba", dias_prueba: nuevo.dias_prueba, notas: nuevo.notas, prueba_fija: nuevo.modo === "prueba_fija" });
       setCreado({ ...nuevo }); setNuevo(null); cargar();
     } catch (err) { avisar("Error: " + (err.response?.data?.error || "no se pudo crear el negocio")); }
     setCreando(false);
@@ -45853,7 +45874,7 @@ function PanelPlataforma({ paletaActual }) {
                     <div className="plt-neg-nombre">{n.nombre}{n.original ? " ⭐" : ""}</div>
                     <div className="plt-neg-sub">{n.original ? "tu negocio (el original)" : [n.email_contacto, n.pais, n.moneda].filter(Boolean).join(" · ")}</div>
                   </div>
-                  <span className={"tag " + clase} style={{ whiteSpace: "nowrap" }}>{etq}{n.estado === "prueba" ? " · " + (n.dias_prueba === 1 ? "queda 1 día" : "quedan " + n.dias_prueba + " días") : ""}</span>
+                  <span className={"tag " + clase} style={{ whiteSpace: "nowrap" }}>{etq}{n.prueba_fija ? " permanente" : n.estado === "prueba" ? " · " + (n.dias_prueba === 1 ? "queda 1 día" : "quedan " + n.dias_prueba + " días") : ""}</span>
                 </div>
                 <div className="plt-datos">
                   <div className="plt-dato" style={{ background: p.bg }}><b>{n.productos ?? 0}</b>productos</div>
@@ -45873,9 +45894,17 @@ function PanelPlataforma({ paletaActual }) {
                   {n.modulos?.constructora && <span className="tag tag-ok">🏗️ Constructora</span>}
                   <button className="btn btn-g btn-sm" onClick={() => setMods({ negocio: n, actividad: n.modulos?.actividad || "", gastronomia: !!n.modulos?.gastronomia, consultorio: !!n.modulos?.consultorio, constructora: !!n.modulos?.constructora, canchas: !!n.modulos?.canchas })}>🧩 Módulos</button>
                 </div>
+                {!n.original && (n.prueba_fija || (n.secciones_ocultas || []).length > 0) && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
+                  {n.prueba_fija && <span className="tag tag-warn">🧪 Prueba permanente · vende sin factura</span>}
+                  {(n.secciones_ocultas || []).length > 0 && <span className="tag tag-neutral" title={(n.secciones_ocultas || []).map(id => (NAV_SECTIONS.flatMap(x => x.items).find(i => i.id === id) || {}).label || id).join(", ")}>🙈 {n.secciones_ocultas.length} {n.secciones_ocultas.length === 1 ? "sección oculta" : "secciones ocultas"}</span>}
+                </div>}
                 {n.notas && <div className="cli-tip" style={{ margin: 0 }}>📝 {n.notas}</div>}
                 {!n.original && (
                   <div className="plt-acciones">
+                    <button className="btn btn-g btn-sm" onClick={() => setSecs({ negocio: n, ocultas: new Set(n.secciones_ocultas || []) })}>👁️ Secciones</button>
+                    {n.prueba_fija
+                      ? <button className="btn btn-g btn-sm" onClick={() => { if (confirm("¿Sacar a " + n.nombre + " de la prueba permanente? Vuelve a facturar en ARCA y la prueba vence en la fecha que tenga (sumale días si hace falta).")) cambiar(n, { prueba_fija: false }, n.nombre + " ya no está en prueba permanente"); }}>🧪 Quitar prueba permanente</button>
+                      : n.estado !== "suspendido" && <button className="btn btn-g btn-sm" onClick={() => { if (confirm("¿Dejar a " + n.nombre + " en prueba permanente? La cuenta no vence y el Punto de Venta guarda las ventas (stock, caja, cierre y finanzas) pero nunca factura en ARCA.")) cambiar(n, { prueba_fija: true }, n.nombre + " quedó en prueba permanente"); }}>🧪 Prueba permanente</button>}
                     {n.estado !== "activo" && n.estado !== "suspendido" && <button className="btn btn-p btn-sm" onClick={() => { if (confirm("¿Activar " + n.nombre + "? Deja de estar en prueba y puede usar todo sin límite de días.")) cambiar(n, { estado: "activo" }, n.nombre + " quedó activo"); }}>✓ Activar</button>}
                     {n.estado !== "activo" && n.estado !== "suspendido" && <button className="btn btn-g btn-sm" onClick={() => cambiar(n, { sumar_dias: 7 }, "7 días más de prueba para " + n.nombre)}>+7 días</button>}
                     {n.estado !== "activo" && n.estado !== "suspendido" && <button className="btn btn-g btn-sm" onClick={() => cambiar(n, { sumar_dias: 30 }, "30 días más de prueba para " + n.nombre)}>+30 días</button>}
@@ -45917,7 +45946,7 @@ function PanelPlataforma({ paletaActual }) {
             </div>
             <div className="plt-fila2">
               <div className="fg"><label className="fl" htmlFor="plt-modo">¿Cómo arranca?</label>
-                <select id="plt-modo" className="inp" value={nuevo.modo} onChange={e => setN("modo", e.target.value)}><option value="prueba">Prueba gratis</option><option value="activo">Ya pagó: activo</option></select></div>
+                <select id="plt-modo" className="inp" value={nuevo.modo} onChange={e => setN("modo", e.target.value)}><option value="prueba">Prueba gratis</option><option value="prueba_fija">Prueba permanente (no vence, vende sin factura)</option><option value="activo">Ya pagó: activo</option></select></div>
               {nuevo.modo === "prueba" && <div className="fg"><label className="fl" htmlFor="plt-dias">Días de prueba</label><input id="plt-dias" className="inp" type="number" min="1" max="365" value={nuevo.dias_prueba} onChange={e => setN("dias_prueba", e.target.value)} /></div>}
             </div>
             <div className="fg"><label className="fl" htmlFor="plt-not">Notas para vos (el cliente no las ve)</label><input id="plt-not" className="inp" value={nuevo.notas} onChange={e => setN("notas", e.target.value)} placeholder="Ej: vino por Instagram, plan Profesional" /></div>
@@ -45959,6 +45988,35 @@ function PanelPlataforma({ paletaActual }) {
         </Ventana>
       )}
 
+      {secs && (
+        <Ventana className="plt-fondo" role="dialog" aria-modal="true" aria-label="Secciones" onMouseDown={e => { if (e.target === e.currentTarget) setSecs(null); }}>
+          <div className="plt-modal pop-in" style={{ ...caja, maxHeight: "88vh", overflowY: "auto" }}>
+            <div className="ct" style={{ marginBottom: 4 }}>👁️ Qué secciones ve {secs.negocio.nombre}</div>
+            <div style={{ fontSize: 12, color: p.textMuted, marginBottom: 10 }}>Destildá lo que no querés que vea nadie de ese negocio. Los datos se siguen guardando igual (por ejemplo, las ventas siguen sumando en Finanzas aunque no la vean).</div>
+            {NAV_SECTIONS.filter(sec => sec.items.some(it => !it.soloOriginal)).map(sec => (
+              <div key={sec.section} style={{ marginBottom: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                  <div className="fl" style={{ margin: 0 }}>{sec.section}</div>
+                  {(() => { const ids = sec.items.filter(it => !it.soloOriginal).map(it => it.id), todas = ids.every(id => secs.ocultas.has(id)); return (
+                    <button className="mini-chip" onClick={() => setSecs(x => { const o = new Set(x.ocultas); ids.forEach(id => todas ? o.delete(id) : o.add(id)); return { ...x, ocultas: o }; })}>{todas ? "Mostrar todo" : "Ocultar todo"}</button>); })()}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(170px,1fr))", gap: 4 }}>
+                  {sec.items.filter(it => !it.soloOriginal).map(it => { const ve = !secs.ocultas.has(it.id); return (
+                    <label key={it.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, cursor: "pointer", opacity: ve ? 1 : .55 }}>
+                      <input type="checkbox" checked={ve} onChange={() => setSecs(x => { const o = new Set(x.ocultas); if (ve) o.add(it.id); else o.delete(it.id); return { ...x, ocultas: o }; })} />
+                      <span>{it.icon} {it.label}</span>
+                    </label>); })}
+                </div>
+              </div>
+            ))}
+            <div style={{ fontSize: 11, color: p.textMuted, marginTop: 4 }}>Los cambios se ven la próxima vez que entren (o al recargar la página).</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 14, position: "sticky", bottom: 0, background: p.card, paddingTop: 8 }}>
+              <button className="btn btn-g" style={{ flex: 1 }} onClick={() => setSecs(null)}>Cancelar</button>
+              <button className="btn btn-p" style={{ flex: 1 }} onClick={() => { const n = secs.negocio, l = [...secs.ocultas]; setSecs(null); cambiar(n, { secciones_ocultas: l }, "Secciones de " + n.nombre + " guardadas"); }}>Guardar</button>
+            </div>
+          </div>
+        </Ventana>
+      )}
       {mods && (
         <Ventana className="plt-fondo" role="dialog" aria-modal="true" aria-label="Módulos" onMouseDown={e => { if (e.target === e.currentTarget) setMods(null); }}>
           <div className="plt-modal pop-in" style={caja}>
@@ -46028,6 +46086,7 @@ function AvisoPrueba({ negocio, p }) {
     </div>
   );
   if (negocio.estado !== "prueba" && negocio.estado !== "vencido") return null;
+  if (negocio.prueba_fija) return null;
   const vencido = negocio.estado === "vencido";
   const d = negocio.dias_prueba;
   return (
@@ -47406,6 +47465,9 @@ function AppWrapper() {
   const [adminPlataforma, setAdminPlataforma] = useState(false);
   const [miNegocio, setMiNegocio] = useState(null);
   ES_NEGOCIO_ORIGINAL = Number(miNegocio?.id) === 1;
+  SECCIONES_OCULTAS = new Set(miNegocio?.secciones_ocultas || []);
+  PRUEBA_FIJA = !!miNegocio?.prueba_fija;
+  EN_PRUEBA_GRATIS = miNegocio?.estado === "prueba" && !PRUEBA_FIJA;
   const [avisoVencida, setAvisoVencida] = useState("");
   // Primer ingreso de un negocio: null = todavia no se sabe, true = falta aceptar los terminos
   const [faltaTerminos, setFaltaTerminos] = useState(null);
@@ -47583,7 +47645,7 @@ function AppWrapper() {
 
   const getPageWithLocal = (id) => {
     if (id === "panel") return <PanelCelular secciones={NAV_CON_PERMISOS} usuario={usuario} localId={local.id} avisos={avisosMenu} setPage={setPage} onMenu={() => setMenuAbierto(true)} onCambiarLocal={() => setCambiandoLocal(true)} paletaActual={paletaActual} />;
-    if (!puedeVer(id)) return <SinPermiso />;
+    if (!puedeVer(id) || SECCIONES_OCULTAS.has(id)) return <SinPermiso />;
     if (id === "dashboard") return <Dashboard localId={local.id} paletaActual={paletaActual} />;
     if (id === "pos") return <POS localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "buscar-precio") return <BuscarPrecio localId={local.id} paletaActual={paletaActual} usuario={usuario} />;
@@ -47673,7 +47735,7 @@ function AppWrapper() {
   };
   const NAV_CON_PERMISOS = ordenarMenu(NAV_SECTIONS.map(sec => ({
     ...sec,
-    items: sec.items.filter(it => (!it.soloJefe || esJefeMenu) && puedeVer(it.id) && !(it.multiLocal && UN_SOLO_LOCAL) && !(it.soloGastro && !GASTRO_ACTIVO) && !(it.soloOriginal && !ES_NEGOCIO_ORIGINAL) && !(it.soloConsultorio && !CONSULTORIO_ACTIVO) && !(it.soloConstructora && !CONSTRUCTORA_ACTIVO) && !(it.soloCanchas && !CANCHAS_ACTIVO) && !(CANCHAS_ACTIVO && OCULTAS_EN_CANCHAS.has(it.id)) && !(CONSULTORIO_ACTIVO && OCULTAS_EN_CONSULTORIO.has(it.id)) && !(CONSTRUCTORA_ACTIVO && OCULTAS_EN_CONSTRUCTORA.has(it.id)))
+    items: sec.items.filter(it => (!it.soloJefe || esJefeMenu) && puedeVer(it.id) && !(it.multiLocal && UN_SOLO_LOCAL) && !(it.soloGastro && !GASTRO_ACTIVO) && !(it.soloOriginal && !ES_NEGOCIO_ORIGINAL) && !(it.soloConsultorio && !CONSULTORIO_ACTIVO) && !(it.soloConstructora && !CONSTRUCTORA_ACTIVO) && !(it.soloCanchas && !CANCHAS_ACTIVO) && !SECCIONES_OCULTAS.has(it.id) && !(CANCHAS_ACTIVO && OCULTAS_EN_CANCHAS.has(it.id)) && !(CONSULTORIO_ACTIVO && OCULTAS_EN_CONSULTORIO.has(it.id)) && !(CONSTRUCTORA_ACTIVO && OCULTAS_EN_CONSTRUCTORA.has(it.id)))
   })).filter(sec => sec.items.length > 0))
     // Solo para quien administra Lumiere
     .concat(adminPlataforma ? [{ section: "LUMIERE", color: "#f5b400", items: [{ id: "plataforma", icon: "🛠️", label: "Panel de Lumiere", k: "negocios clientes desarrollador plataforma activar prueba" }] }] : []);
