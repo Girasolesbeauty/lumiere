@@ -16487,7 +16487,8 @@ function AgendaCanchas({ paletaActual }) {
       if (o) { m = o[1]; continue; }
       const sig = Math.min(d.hasta, ...ocup.filter(x => x[0] > m).map(x => x[0]));
       const fin = Math.min(m + d.duracion, sig);
-      if (fin - m >= 30) out.push([m, fin]);
+      // Al final del día, lo que sobra y no llega a un turno entero no se ofrece (ej: 23:00 a 24:00 con turnos de 1 h 30)
+      if (fin - m >= 30 && !(fin - m < d.duracion && sig >= d.hasta)) out.push([m, fin]);
       m = fin;
     }
     return out;
