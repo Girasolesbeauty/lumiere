@@ -413,6 +413,7 @@ button.tab { font-family: inherit; }
 .wr-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
 .wr-placa canvas { width: 100%; height: auto; display: block; border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
 .wr-placa span { display: block; font-size: 12px; margin-top: 6px; color: ${p.textMuted}; }
+@media (max-width: 720px) { .wr-clientas { grid-template-columns: 1fr !important; } }
 .tag-warn { background: ${p.warnDim}; color: ${p.warn}; }
 .tag-bad { background: ${p.redDim}; color: ${p.red}; }
 .tag-neutral { background: ${p.bg}; color: ${p.textMuted}; }
@@ -32428,6 +32429,9 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-vacio-grande{text-align:center;padding:26px 16px;color:#444;font-size:14px;font-weight:700;line-height:1.4}
 .tw-vacio-grande span{display:block;font-size:34px;margin-bottom:8px}
 .tw-vacio-grande small{display:block;font-weight:400;color:#777;font-size:13px;margin-top:6px}
+.tw-wrapped .wr-grilla{display:grid;gap:14px;max-width:460px;margin:0 auto}
+.tw-wrapped .wr-placa canvas{width:100%;height:auto;display:block;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+.tw-wrapped .wr-placa span{display:none}
 .tw-rp-sub{font-size:13px;color:#777;margin:-4px 0 10px}
 .tw-rs-intro{font-size:13px;color:#777;margin:0 2px 12px;line-height:1.4}
 .tw-rs-ok{background:#eef8f1;color:#1e6b3a;border-radius:14px;padding:12px 14px;font-weight:700;font-size:13.5px;margin-bottom:12px}
@@ -38727,9 +38731,11 @@ function TiendaPublica({ slug }) {
     const proximo = premios.filter(pr => !pr.agotado && !pr.fuera_de_mes && pr.falta > 0).sort((a, b) => a.falta - b.falta)[0];
     const codigos = (miCuenta.canjes || []).filter(c => c.cupon && c.cupon.usable);
     // Perfil por pantallas: un inicio con botones grandes y cada sección en su propia pantalla (con "Volver" bien visible)
-    const ALIAS_VISTA = { restock: "restock", puntos: "premios", logros: "premios", premios: "premios", codigos: "codigos", resenas: "resenas", pedidos: "pedidos", compras: "pedidos", local: "local", piel: "piel", inicio: "inicio" };
+    const ALIAS_VISTA = { restock: "restock", puntos: "premios", logros: "premios", premios: "premios", codigos: "codigos", resenas: "resenas", pedidos: "pedidos", compras: "pedidos", local: "local", piel: "piel", wrapped: "wrapped", inicio: "inicio" };
     const vista = ALIAS_VISTA[formCuenta.pestana] || "inicio";
-    const sec = vista === "codigos" || vista === "premios" ? "puntos" : vista === "pedidos" || vista === "resenas" || vista === "local" || vista === "restock" ? "compras" : vista === "piel" ? "piel" : "inicio";
+    const sec = vista === "codigos" || vista === "premios" ? "puntos" : vista === "pedidos" || vista === "resenas" || vista === "local" || vista === "restock" ? "compras" : vista === "piel" ? "piel" : vista === "wrapped" ? "wrapped" : "inicio";
+    // "Tu año": en diciembre y enero cada clienta puede ver (y compartir) su resumen del año
+    const mesAR = new Date(Date.now() - 3 * 3600000).getUTCMonth(), anioWr = mesAR === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear();
     // Restockearme: lo que compró, cuánto suele durar cada tipo y cuánto le queda (aprox.)
     // "Todavía tengo": se pospone hasta la fecha que calculó el servidor (o la de recién, si lo acaba de tocar)
     const rsPosp = { ...Object.fromEntries((miCuenta.restock_pospuestos || []).map(x => [x.producto_id, x.hasta])), ...(formCuenta.rsPosp || {}) };
@@ -38793,6 +38799,7 @@ function TiendaPublica({ slug }) {
           <nav className="tw-menu-cuenta" aria-label="Mi cuenta">
             <div className="tw-menu-tit">¿Qué querés hacer?</div>
             {[
+              ...(mesAR === 11 || mesAR === 0 ? [["wrapped", "🌻", "Mi " + anioWr + " acá", "Tus favoritos del año, para compartir", 0]] : []),
               ["pedidos", "📦", "Mis pedidos", pedSinPagar.length ? (pedSinPagar.length === 1 ? "Tenés 1 sin terminar de pagar" : "Tenés " + pedSinPagar.length + " sin terminar de pagar") : "Ver cómo van tus compras online", pedSinPagar.length, true],
               ["restock", "🔁", "Restockearme", restockYa.length ? (restockYa.length === 1 ? "Se te está terminando 1 producto" : "Se te están terminando " + restockYa.length + " productos") : "Reponé lo que se te está por terminar", restockYa.length, true],
               ["codigos", "🎟️", "Mis códigos", nCodigos ? (nCodigos === 1 ? "Tenés 1 descuento para usar" : "Tenés " + nCodigos + " descuentos para usar") : "Tus descuentos y cuándo vencen", nCodigos],
@@ -38812,9 +38819,10 @@ function TiendaPublica({ slug }) {
         ) : (
           <div className="tw-vista-cab">
             <button className="tw-volver" onClick={() => irA("inicio")}>‹ Volver</button>
-            <h3>{{ restock: "🔁 Restockearme", pedidos: "📦 Mis pedidos", codigos: "🎟️ Mis códigos", premios: "🎁 Mis puntos y premios", resenas: "⭐ Opinar de lo que compré", local: "🧾 Mis compras en el local", piel: "🌿 Mi piel y mi rutina" }[vista]}</h3>
+            <h3>{{ restock: "🔁 Restockearme", pedidos: "📦 Mis pedidos", codigos: "🎟️ Mis códigos", premios: "🎁 Mis puntos y premios", resenas: "⭐ Opinar de lo que compré", local: "🧾 Mis compras en el local", piel: "🌿 Mi piel y mi rutina", wrapped: "🌻 Mi " + anioWr }[vista]}</h3>
           </div>
         )}
+        {vista === "wrapped" && <TwWrappedClienta pedir={pedir} />}
         {sec === "puntos" && <>
         {vista === "premios" && miCuenta.falta_cumple && (
           <div className="tw-cumple-card">
@@ -43006,200 +43014,335 @@ async function armarVideoCuadros({ lienzo, dur, fps = 30, dibujar, audio, onProg
   onProgreso && onProgreso(100);
   return new Blob([muxer.target.buffer], { type: "video/mp4" });
 }
-// ── Tu año (estilo Wrapped) ──
-// Carrusel para Instagram (1080×1350, 4:5) con los números lindos del año: los más vendidos, cuántos productos
-// se llevaron, los clientes, la marca favorita, los momentos del año. Sin plata: solo cantidades.
+// ── Tu año (Wrapped) ──
+// Carrusel para Instagram (1080×1350, 4:5) con lo mejor del año: del negocio (para publicar) o de una clienta
+// (lo ve en su cuenta de la tienda, o se lo manda el local). Estilo editorial de belleza: crema, amarillo
+// girasol, dorado y carbón; títulos en serif, mayúsculas espaciadas y la flor de 8 pétalos. Sin plata.
 const WR_W = 1080, WR_H = 1350;
+const WR_C = { crema: "#FBF5E6", crema2: "#F4E8CB", sol: "#EFB82E", oro: "#C9A84C", oroOsc: "#A88531", carbon: "#2E2A26", gris: "#6F675E" };
 const WR_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const WR_DIAS = ["", "los lunes", "los martes", "los miércoles", "los jueves", "los viernes", "los sábados", "los domingos"];
 const wrNum = (x) => Math.round(Number(x) || 0).toLocaleString("es-AR");
-const wrF = (px, peso = 6) => "400 " + Math.round(px) + "px TwJ" + peso + ", 'Helvetica Neue', Arial, sans-serif";
-// Ajusta el tamaño de la letra para que el texto entre en el ancho
-function wrAjustar(ctx, txt, ancho, px, min, peso = 6) { let s = px; ctx.font = wrF(s, peso); while (s > min && ctx.measureText(txt).width > ancho) { s -= 4; ctx.font = wrF(s, peso); } return s; }
-// Formas de fondo (círculos y ondas), cada placa con las suyas
-function wrFondo(ctx, c, formas) {
-  ctx.fillStyle = c.bg; ctx.fillRect(0, 0, WR_W, WR_H);
-  formas.forEach(f => {
-    ctx.save(); ctx.fillStyle = f.c; ctx.globalAlpha = f.a == null ? 1 : f.a;
-    if (f.t === "o") { ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill(); }
-    else if (f.t === "anillo") { ctx.strokeStyle = f.c; ctx.lineWidth = f.g; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.stroke(); }
-    else if (f.t === "onda") { ctx.beginPath(); ctx.moveTo(0, f.y); for (let x = 0; x <= WR_W; x += 10) ctx.lineTo(x, f.y + Math.sin(x / f.l + f.f) * f.h); ctx.lineTo(WR_W, WR_H); ctx.lineTo(0, WR_H); ctx.closePath(); ctx.fill(); }
-    else if (f.t === "flor") { // flor simple de pétalos redondos
-      ctx.translate(f.x, f.y); for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.ellipse(0, -f.r * .62, f.r * .2, f.r * .42, 0, 0, 7); ctx.fill(); }
-      ctx.fillStyle = f.c2; ctx.beginPath(); ctx.arc(0, 0, f.r * .32, 0, 7); ctx.fill(); }
-    ctx.restore();
-  });
+const wrSerif = (px) => "900 " + Math.round(px) + "px TwPF9, 'Playfair Display', Georgia, serif";
+const wrItal = (px) => "italic 500 " + Math.round(px) + "px TwPF, 'Playfair Display', Georgia, serif";
+const wrSans = (px, peso = 600) => peso + " " + Math.round(px) + "px TwJS, 'Josefin Sans', 'Helvetica Neue', Arial, sans-serif";
+const wrMay = (s) => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
+// Texto en mayúsculas con letras separadas (como "BEAUTY STORE" del logo)
+function wrCaps(ctx, txt, x, y, px, esp, color, alin = "center", peso = 600) {
+  ctx.save(); ctx.font = wrSans(px, peso); ctx.fillStyle = color; const t = String(txt || "").toUpperCase();
+  const chars = [...t], ws = chars.map(c => ctx.measureText(c).width), total = ws.reduce((a, b) => a + b, 0) + esp * (chars.length - 1);
+  let x0 = alin === "center" ? x - total / 2 : alin === "right" ? x - total : x; ctx.textAlign = "left";
+  chars.forEach((c, i) => { ctx.fillText(c, x0, y); x0 += ws[i] + esp; }); ctx.restore(); return total;
 }
-// Pie de cada placa: el nombre del negocio y "N / total"
-function wrPie(ctx, d, color, i, total) {
-  ctx.save(); ctx.fillStyle = color; ctx.font = wrF(30, 6); ctx.textAlign = "left"; ctx.fillText((d.negocio || "").toUpperCase(), 70, WR_H - 62);
-  ctx.textAlign = "right"; ctx.font = wrF(30, 5); ctx.fillText("WRAPPED " + d.anio + (total > 1 ? "  ·  " + (i + 1) + "/" + total : ""), WR_W - 70, WR_H - 62); ctx.restore();
-}
-function wrLineas(ctx, txt, ancho) { const out = []; let l = ""; String(txt || "").split(/\s+/).forEach(w => { const p = l ? l + " " + w : w; if (ctx.measureText(p).width > ancho && l) { out.push(l); l = w; } else l = p; }); if (l) out.push(l); return out; }
-function wrTexto(ctx, txt, x, y, ancho, px, alto, peso = 6, max = 3) { ctx.font = wrF(px, peso); const ls = wrLineas(ctx, txt, ancho).slice(0, max); ls.forEach((l, i) => ctx.fillText(l, x, y + i * alto)); return ls.length * alto; }
-function wrFoto(ctx, im, x, y, s, r, nombre) {
-  ctx.save(); flyRect(ctx, x, y, s, s, r); ctx.fillStyle = im && im.width ? "#fff" : "#FFC928"; ctx.fill(); ctx.clip();
-  if (!(im && im.width)) { ctx.fillStyle = "#141414"; ctx.font = wrF(s * .5, 6); ctx.textAlign = "center"; ctx.fillText(String(nombre || "?").trim().charAt(0).toUpperCase(), x + s / 2, y + s * .68); }
-  else if (im && im.width) { const k = Math.min(s / im.width, s / im.height) * .9; ctx.drawImage(im, x + s / 2 - im.width * k / 2, y + s / 2 - im.height * k / 2, im.width * k, im.height * k); }
+function wrAjustar(ctx, txt, ancho, px, min, fuente) { let s = px; ctx.font = fuente(s); while (s > min && ctx.measureText(txt).width > ancho) { s -= 3; ctx.font = fuente(s); } return s; }
+function wrLineas(ctx, txt, ancho) { const out = []; let l = ""; String(txt || "").split(/\s+/).forEach(w => { const pr = l ? l + " " + w : w; if (ctx.measureText(pr).width > ancho && l) { out.push(l); l = w; } else l = pr; }); if (l) out.push(l); return out; }
+function wrParrafo(ctx, txt, x, y, ancho, fuente, alto, max = 3) { ctx.font = fuente; const ls = wrLineas(ctx, txt, ancho).slice(0, max); ls.forEach((l, i) => ctx.fillText(l, x, y + i * alto)); return ls.length * alto; }
+// Un pétalo en punta con su nervadura (como los del logo)
+function wrPetalo(ctx, x, y, largo, ancho, ang, color, nervio) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(ancho, -largo * .28, ancho * .9, -largo * .78, 0, -largo); ctx.bezierCurveTo(-ancho * .9, -largo * .78, -ancho, -largo * .28, 0, 0); ctx.fill();
+  if (nervio) { ctx.strokeStyle = nervio; ctx.lineWidth = Math.max(1.5, ancho * .09); ctx.beginPath(); ctx.moveTo(0, -largo * .12); ctx.lineTo(0, -largo * .86); ctx.stroke(); }
   ctx.restore();
 }
+// La flor de 8 pétalos con una letra al centro (la inicial del negocio)
+function wrFlor(ctx, x, y, r, color, letra, fondoLetra, nervio) {
+  for (let i = 0; i < 8; i++) wrPetalo(ctx, x + Math.sin(i * Math.PI / 4) * r * .3, y - Math.cos(i * Math.PI / 4) * r * .3, r * .7, r * .2, i * Math.PI / 4, color, nervio);
+  if (letra) { ctx.save(); ctx.fillStyle = fondoLetra; ctx.beginPath(); ctx.arc(x, y, r * .22, 0, 7); ctx.fill(); ctx.fillStyle = color; ctx.font = wrSans(r * .3, 700); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(letra, x, y + r * .02); ctx.restore(); }
+}
+function wrRayos(ctx, cx, cy, r1, r2, n, color, grosor, alfa = 1) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = grosor; ctx.globalAlpha = alfa; ctx.lineCap = "round";
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, l = i % 2 ? r2 : r2 - (r2 - r1) * .35; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); ctx.stroke(); }
+  ctx.restore();
+}
+// Papel con grano suave y marco fino dorado
+function wrPapel(ctx, bg, marco, semilla = 1) {
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, WR_W, WR_H);
+  let s = semilla * 9301; const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+  ctx.save(); for (let i = 0; i < 1400; i++) { ctx.fillStyle = rnd() > .5 ? "rgba(0,0,0,.035)" : "rgba(255,255,255,.06)"; ctx.fillRect(rnd() * WR_W, rnd() * WR_H, 2, 2); } ctx.restore();
+  if (marco) { ctx.save(); ctx.strokeStyle = marco; ctx.lineWidth = 2; ctx.strokeRect(38, 38, WR_W - 76, WR_H - 76); ctx.lineWidth = 1; ctx.globalAlpha = .6; ctx.strokeRect(50, 50, WR_W - 100, WR_H - 100); ctx.restore(); }
+}
+// Encabezado (nombre del negocio) y pie (número de placa)
+function wrCabeza(ctx, d, color, txt) { wrCaps(ctx, (txt.negocio || d.negocio || "") + "  ·  " + d.anio, WR_W / 2, 112, 24, 7, color); }
+function wrPie(ctx, color, i, n) { if (n < 2) return; ctx.save(); ctx.font = wrItal(30); ctx.fillStyle = color; ctx.textAlign = "center"; ctx.fillText(String(i + 1).padStart(2, "0") + " / " + String(n).padStart(2, "0"), WR_W / 2, WR_H - 84); ctx.restore(); }
+function wrFotoCirc(ctx, im, x, y, r, nombre, anillo) {
+  ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = im && im.width ? "#fff" : WR_C.crema2; ctx.fill(); ctx.clip();
+  if (im && im.width) { const k = Math.min(2 * r / im.width, 2 * r / im.height) * .86; ctx.drawImage(im, x - im.width * k / 2, y - im.height * k / 2, im.width * k, im.height * k); }
+  else wrFlor(ctx, x, y + r * .05, r * 1.3, WR_C.oro, "", "", null);
+  ctx.restore(); ctx.save(); ctx.strokeStyle = anillo || WR_C.sol; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, r + 7, 0, 7); ctx.stroke(); ctx.restore();
+}
+const wrInicial = (d, txt) => String(txt.negocio || d.negocio || "?").trim().charAt(0).toUpperCase();
 
-// Cada placa: { id, titulo (para la lista), hay(d) (si hay datos), dibujar(ctx, d, fotos, txt) }
-const WR_PLACAS = [
-  { id: "portada", titulo: "Portada", hay: () => true, dibujar(ctx, d, f, txt) {
-    wrFondo(ctx, { bg: "#141414" }, [{ t: "o", x: 930, y: 230, r: 300, c: "#FFC928" }, { t: "o", x: 1010, y: 1290, r: 230, c: "#FF4F8B" }, { t: "anillo", x: 930, y: 230, r: 380, g: 22, c: "#FFC928", a: .35 }, { t: "flor", x: 930, y: 230, r: 250, c: "#ffe27a", c2: "#7a4a12", a: .9 }]);
-    ctx.fillStyle = "#fff"; ctx.textAlign = "left";
-    ctx.font = wrF(40, 5); ctx.fillText((txt.negocio || d.negocio || "").toUpperCase(), 70, 600);
-    let s = wrAjustar(ctx, "WRAPPED", 940, 210, 120); ctx.fillText("WRAPPED", 64, 600 + s * .95);
-    ctx.fillStyle = "#FFC928"; ctx.font = wrF(280, 6); ctx.fillText(String(d.anio), 58, 600 + s * .95 + 250);
-    ctx.fillStyle = "rgba(255,255,255,.82)"; wrTexto(ctx, txt.bajada || "Todo lo que vivimos juntos este año", 70, 600 + s * .95 + 340, 760, 40, 52, 5, 2);
-    ctx.fillStyle = "#fff"; ctx.font = wrF(30, 5); ctx.fillText("Deslizá →", 70, WR_H - 62);
-  } },
-  { id: "top", titulo: "Los 5 más vendidos", hay: (d) => d.top && d.top.length > 0, dibujar(ctx, d, f) {
-    wrFondo(ctx, { bg: "#FF4F8B" }, [{ t: "o", x: 1010, y: 90, r: 210, c: "#FFC928" }, { t: "onda", y: 1190, l: 90, h: 22, f: 1, c: "#141414", a: .12 }]);
-    ctx.fillStyle = "#141414"; ctx.textAlign = "left"; ctx.font = wrF(38, 5); ctx.fillText("LOS 5 QUE MÁS SE LLEVARON", 70, 130);
-    let s = wrAjustar(ctx, "Los más vendidos", 820, 96, 60); ctx.fillText("Los más vendidos", 66, 130 + s * 1.08);
-    const top = d.top.slice(0, 5), alto = 178, y0 = 300;
-    top.forEach((p, i) => {
-      const y = y0 + i * alto;
-      ctx.fillStyle = i === 0 ? "#141414" : "rgba(20,20,20,.88)"; flyRect(ctx, 60, y, WR_W - 120, alto - 22, 34); ctx.fill();
-      ctx.fillStyle = i === 0 ? "#FFC928" : "#fff"; ctx.font = wrF(96, 6); ctx.textAlign = "center"; ctx.fillText(String(i + 1), 140, y + 116);
-      wrFoto(ctx, f[p.id], 210, y + 14, alto - 50, 22, p.nombre);
-      const tx = 210 + alto - 50 + 30, der = WR_W - 90, an = der - 170 - tx;
-      ctx.fillStyle = i === 0 ? "#FFC928" : "#FF9DBE"; ctx.textAlign = "right"; ctx.font = wrF(54, 6); ctx.fillText(wrNum(p.unidades), der, y + 82);
-      ctx.font = wrF(24, 5); ctx.fillText("vendidos", der, y + 116);
-      ctx.textAlign = "left"; ctx.font = wrF(34, 6); const ls = wrLineas(ctx, p.nombre, an).slice(0, 2);
-      const hb = (p.marca ? 34 : 0) + ls.length * 40, yb = y + (alto - 22) / 2 - hb / 2;
-      ctx.fillStyle = "rgba(255,255,255,.62)"; ctx.font = wrF(24, 5); if (p.marca) ctx.fillText(p.marca.toUpperCase(), tx, yb + 22);
-      ctx.fillStyle = "#fff"; ctx.font = wrF(34, 6); ls.forEach((l, j) => ctx.fillText(l, tx, yb + (p.marca ? 34 : 0) + 30 + j * 40));
-    });
-    wrPie(ctx, d, "#141414", this.i, this.n);
-  } },
-  { id: "numero", titulo: "Los productos del año", hay: (d) => d.unidades > 0, dibujar(ctx, d) {
-    wrFondo(ctx, { bg: "#FFC928" }, [{ t: "o", x: 60, y: 1280, r: 200, c: "#FF4F8B" }, { t: "anillo", x: 930, y: 210, r: 200, g: 34, c: "#141414", a: .9 }, { t: "flor", x: 930, y: 210, r: 140, c: "#141414", c2: "#FFC928", a: .9 }]);
-    ctx.fillStyle = "#141414"; ctx.textAlign = "left"; wrTexto(ctx, "Este año se llevaron", 70, 470, 900, 64, 74, 5);
-    const num = wrNum(d.unidades); const s = wrAjustar(ctx, num, 940, 300, 120); ctx.fillText(num, 62, 470 + 40 + s * .82);
-    ctx.font = wrF(72, 6); ctx.fillText("productos", 70, 470 + 40 + s * .82 + 100);
-    ctx.font = wrF(40, 5); ctx.fillStyle = "rgba(20,20,20,.78)"; wrTexto(ctx, "en " + wrNum(d.compras) + " compras" + (d.productos_distintos ? " y " + wrNum(d.productos_distintos) + " productos distintos" : ""), 70, 470 + 40 + s * .82 + 180, 760, 40, 52, 5, 3);
-    wrPie(ctx, d, "#141414", this.i, this.n);
-  } },
-  { id: "clientes", titulo: "Nuestra comunidad", hay: (d) => d.clientes > 0 || d.clientes_nuevos > 0, dibujar(ctx, d) {
-    wrFondo(ctx, { bg: "#12B886" }, [{ t: "o", x: 960, y: 200, r: 240, c: "#0B7A59" }, { t: "o", x: 160, y: 1250, r: 300, c: "#FFC928", a: .95 }]);
-    ctx.fillStyle = "#06281d"; ctx.textAlign = "left"; ctx.font = wrF(38, 5); ctx.fillText("NUESTRA COMUNIDAD", 70, 160);
-    let y = 400;
-    if (d.clientes_nuevos > 0) {
-      ctx.fillStyle = "#fff"; const t1 = "+" + wrNum(d.clientes_nuevos), s = wrAjustar(ctx, t1, 900, 260, 120); ctx.fillText(t1, 62, y + s * .8);
-      ctx.fillStyle = "#06281d"; y += s * .8 + 30; y += wrTexto(ctx, "clientes nuevos se sumaron este año", 70, y + 50, 900, 56, 66, 6, 2) + 50;
-    }
-    if (d.clientes > 0) { ctx.fillStyle = "#06281d"; y += wrTexto(ctx, wrNum(d.clientes) + " clientes registrados compraron con nosotros", 70, y + 50, 860, 44, 56, 5, 2) + 20; }
-    if (d.online > 0) { ctx.fillStyle = "#06281d"; wrTexto(ctx, wrNum(d.online) + " pedidos llegaron por la tienda online", 70, y + 50, 860, 44, 56, 5, 2); }
-    wrPie(ctx, d, "#06281d", this.i, this.n);
-  } },
-  { id: "favoritos", titulo: "Marca y categoría favoritas", hay: (d) => (d.marcas || []).length > 0 || (d.categorias || []).length > 0, dibujar(ctx, d) {
-    wrFondo(ctx, { bg: "#7B5CFF" }, [{ t: "o", x: 1000, y: 1250, r: 330, c: "#FF4F8B" }, { t: "anillo", x: 960, y: 160, r: 140, g: 30, c: "#FFC928" }]);
-    ctx.textAlign = "left"; let y = 330;
-    const bloque = (et, lista) => {
-      ctx.fillStyle = "#FFC928"; ctx.font = wrF(36, 5); ctx.fillText(et, 70, y);
-      ctx.fillStyle = "#fff"; const s = wrAjustar(ctx, lista[0].nombre, 940, 130, 60); ctx.fillText(lista[0].nombre, 66, y + s * 1.02);
-      y += s * 1.02 + 50; ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.font = wrF(34, 5);
-      lista.slice(1, 3).forEach((x, i) => { ctx.fillText((i + 2) + ". " + x.nombre, 70, y); y += 48; }); y += 90;
-    };
-    if ((d.marcas || []).length) bloque("LA MARCA FAVORITA", d.marcas);
-    if ((d.categorias || []).length) bloque("LO QUE MÁS SE LLEVARON", d.categorias);
-    wrPie(ctx, d, "#fff", this.i, this.n);
-  } },
-  { id: "momentos", titulo: "Los momentos del año", hay: (d) => !!(d.mes_top || d.dia_top), dibujar(ctx, d) {
-    wrFondo(ctx, { bg: "#FF7A1A" }, [{ t: "onda", y: 1060, l: 110, h: 30, f: 0, c: "#141414", a: .9 }, { t: "o", x: 960, y: 170, r: 150, c: "#FFC928" }]);
-    ctx.fillStyle = "#141414"; ctx.textAlign = "left"; ctx.font = wrF(38, 5); ctx.fillText("LOS MOMENTOS DEL AÑO", 70, 160);
-    const filas = [];
-    if (d.mes_top) filas.push(["El mes récord", WR_MESES[d.mes_top.mes - 1]]);
-    if (d.dia_top) filas.push(["El día favorito para comprar", WR_DIAS[d.dia_top.dia]]);
-    if (d.hora_top) filas.push(["La hora pico", d.hora_top.hora + " hs"]);
-    if (d.fecha_top) { const [a, m, dd] = d.fecha_top.fecha.split("-").map(Number); filas.push(["El día con más compras", dd + " de " + WR_MESES[m - 1]]); }
-    let y = 300;
-    filas.slice(0, 4).forEach(([et, v]) => {
-      ctx.fillStyle = "rgba(20,20,20,.75)"; ctx.font = wrF(34, 5); ctx.fillText(et, 70, y);
-      ctx.fillStyle = "#141414"; const vv = v.charAt(0).toUpperCase() + v.slice(1), s = wrAjustar(ctx, vv, 940, 104, 60); ctx.fillText(vv, 66, y + s * 1.0);
-      y += s + 92;
-    });
-    wrPie(ctx, d, "#fff", this.i, this.n);
-  } },
-  { id: "cierre", titulo: "Cierre", hay: () => true, dibujar(ctx, d, f, txt) {
-    wrFondo(ctx, { bg: "#141414" }, [{ t: "flor", x: 540, y: 430, r: 260, c: "#FFC928", c2: "#7a4a12" }, { t: "anillo", x: 540, y: 430, r: 330, g: 16, c: "#FF4F8B", a: .8 }]);
-    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
-    const ls = (txt.gracias || "Gracias por ser parte de nuestro " + d.anio).trim();
-    ctx.font = wrF(76, 6); const l1 = wrLineas(ctx, ls, 920).slice(0, 3); l1.forEach((l, i) => ctx.fillText(l, WR_W / 2, 880 + i * 88));
-    ctx.fillStyle = "#FFC928"; ctx.font = wrF(48, 5); ctx.fillText(txt.cierre || "Nos vemos en " + (d.anio + 1), WR_W / 2, 880 + l1.length * 88 + 60);
-    if (txt.usuario) { ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.font = wrF(36, 5); ctx.fillText(txt.usuario, WR_W / 2, WR_H - 90); }
-  } },
+// ---- Placas ----
+function wrPortada(ctx, d, txt, cli) {
+  wrPapel(ctx, WR_C.crema, WR_C.oro, 1);
+  ctx.save(); const g = ctx.createRadialGradient(540, 490, 40, 540, 490, 300); g.addColorStop(0, "#F7CB52"); g.addColorStop(1, WR_C.sol); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(540, 490, 260, 0, 7); ctx.fill(); ctx.restore();
+  wrRayos(ctx, 540, 490, 285, 355, 48, WR_C.oro, 4, .85);
+  wrFlor(ctx, 540, 490, 290, WR_C.carbon, wrInicial(d, txt), WR_C.sol, WR_C.sol);
+  ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center";
+  if (cli) {
+    ctx.font = wrItal(64); ctx.fillText((d.nombre || "Hola") + ",", 540, 900);
+    ctx.font = wrSerif(170); ctx.fillText("tu " + d.anio, 540, 1060);
+    ctx.fillStyle = WR_C.oroOsc; ctx.font = wrItal(52); ctx.fillText("en " + (txt.negocio || d.negocio), 540, 1140);
+  } else {
+    ctx.font = wrItal(70); ctx.fillText("Nuestro año", 540, 880);
+    ctx.font = wrSerif(250); ctx.fillText(String(d.anio), 540, 1095);
+    ctx.fillStyle = WR_C.oroOsc; wrParrafo(ctx, txt.bajada || "Un año girando hacia el sol", 540, 1170, 820, wrItal(44), 54, 2);
+  }
+  wrCaps(ctx, txt.negocio || d.negocio, 540, 112, 26, 9, WR_C.carbon);
+  wrCaps(ctx, "Deslizá  →", 540, WR_H - 84, 22, 6, WR_C.gris);
+}
+function wrTop(ctx, d, fotos, txt, cli, i, n) {
+  wrPapel(ctx, WR_C.crema, WR_C.oro, 2); wrCabeza(ctx, d, WR_C.oroOsc, txt);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(84); ctx.fillText(cli ? "Tus favoritos" : "Las más elegidas", 540, 230);
+  wrCaps(ctx, cli ? "lo que más te llevaste" : "el ranking del año", 540, 285, 24, 8, WR_C.oroOsc);
+  const top = d.top.slice(0, cli ? 3 : 5), alto = cli ? 260 : 180, y0 = cli ? 360 : 340, r = cli ? 88 : 62;
+  top.forEach((p, k) => {
+    const y = y0 + k * alto, cy = y + alto / 2 - 10;
+    if (k === 0) { ctx.save(); ctx.fillStyle = "rgba(239,184,46,.22)"; flyRect(ctx, 80, y + 4, WR_W - 160, alto - 28, (alto - 28) / 2); ctx.fill(); ctx.restore(); }
+    ctx.fillStyle = k === 0 ? WR_C.oroOsc : WR_C.oro; ctx.font = wrSerif(cli ? 110 : 84); ctx.textAlign = "center"; ctx.fillText(String(k + 1), 150, cy + (cli ? 38 : 30));
+    wrFotoCirc(ctx, fotos[p.id], 290, cy, r, p.nombre, k === 0 ? WR_C.sol : WR_C.oro);
+    const tx = 290 + r + 40, der = WR_W - 110, an = der - 150 - tx;
+    ctx.textAlign = "right"; ctx.fillStyle = WR_C.carbon; ctx.font = wrSerif(cli ? 64 : 50); ctx.fillText(wrNum(p.unidades), der, cy + 8);
+    wrCaps(ctx, p.unidades === 1 ? "unidad" : "unidades", der, cy + 44, 18, 4, WR_C.gris, "right");
+    ctx.textAlign = "left"; ctx.font = wrSans(cli ? 38 : 32, 700); const ls = wrLineas(ctx, p.nombre, an).slice(0, 2);
+    const hb = (p.marca ? 34 : 0) + ls.length * (cli ? 44 : 38), yb = cy - hb / 2;
+    if (p.marca) wrCaps(ctx, p.marca, tx, yb + 20, 20, 5, WR_C.oroOsc, "left");
+    ctx.fillStyle = WR_C.carbon; ctx.font = wrSans(cli ? 38 : 32, 700); ls.forEach((l, j) => ctx.fillText(l, tx, yb + (p.marca ? 34 : 0) + (cli ? 36 : 30) + j * (cli ? 44 : 38)));
+    if (k < top.length - 1) { ctx.save(); ctx.strokeStyle = WR_C.oro; ctx.globalAlpha = .45; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(110, y + alto - 12); ctx.lineTo(WR_W - 110, y + alto - 12); ctx.stroke(); ctx.restore(); }
+  });
+  wrPie(ctx, WR_C.oroOsc, i, n);
+}
+function wrNumero(ctx, d, txt, cli, i, n) {
+  wrPapel(ctx, WR_C.sol, null, 3);
+  wrRayos(ctx, 540, 640, 330, 760, 64, "#FFF3C4", 5, .55);
+  ctx.save(); ctx.fillStyle = WR_C.crema; ctx.beginPath(); ctx.arc(540, 640, 320, 0, 7); ctx.fill(); ctx.restore();
+  [[120, 170, .5], [960, 1220, -2.4], [980, 150, 2.6], [110, 1210, -.6]].forEach(([x, y, a]) => wrPetalo(ctx, x, y, 150, 44, a, WR_C.crema, WR_C.sol));
+  wrCaps(ctx, txt.negocio || d.negocio, 540, 112, 24, 7, WR_C.carbon);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon;
+  ctx.font = wrItal(52); ctx.fillText(cli ? "Este año te llevaste" : "Este año se llevaron", 540, 470);
+  const num = wrNum(d.unidades), s = wrAjustar(ctx, num, 560, 210, 90, wrSerif); ctx.fillText(num, 540, 470 + s * .95);
+  wrCaps(ctx, d.unidades === 1 ? "producto" : "productos", 540, 470 + s * .95 + 70, 34, 12, WR_C.oroOsc);
+  ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(40);
+  const linea = cli ? "en " + wrNum(d.compras) + (d.compras === 1 ? " compra" : " compras") + (d.dias > 1 ? " · nos visitaste " + wrNum(d.dias) + " días" : "")
+    : "en " + wrNum(d.compras) + " compras" + (d.productos_distintos ? " · " + wrNum(d.productos_distintos) + " productos distintos" : "");
+  wrParrafo(ctx, linea, 540, 1090, 840, wrItal(40), 50, 2);
+  wrPie(ctx, WR_C.carbon, i, n);
+}
+function wrComunidad(ctx, d, txt, i, n) {
+  wrPapel(ctx, WR_C.carbon, null, 4);
+  for (let k = 0; k < 16; k++) { const x = (k * 263) % 1000 + 40, y = (k * 547) % 1240 + 60; if (y > 300 && y < 1050 && x > 120 && x < 960) continue; wrPetalo(ctx, x, y, 70 + (k % 3) * 24, 22 + (k % 2) * 6, k * 1.3, k % 3 ? WR_C.oro : WR_C.sol, null); }
+  wrCaps(ctx, (txt.negocio || d.negocio) + "  ·  " + d.anio, 540, 112, 24, 7, WR_C.oro);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.crema; ctx.font = wrItal(60); ctx.fillText("Nuestra familia creció", 540, 400);
+  let y = 500;
+  if (d.clientes_nuevos > 0) {
+    ctx.fillStyle = WR_C.sol; const t1 = "+" + wrNum(d.clientes_nuevos), s = wrAjustar(ctx, t1, 860, 280, 120, wrSerif); ctx.fillText(t1, 540, y + s * .82);
+    y += s * .82 + 40; ctx.fillStyle = WR_C.crema; y += wrParrafo(ctx, "personas nuevas se sumaron este año", 540, y + 40, 800, wrItal(48), 58, 2) + 40;
+  }
+  ctx.save(); ctx.strokeStyle = WR_C.oro; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(420, y + 10); ctx.lineTo(660, y + 10); ctx.stroke(); ctx.restore(); y += 70;
+  if (d.clientes > 0) { wrCaps(ctx, wrNum(d.clientes) + " clientas con cuenta", 540, y, 30, 6, WR_C.crema); wrCaps(ctx, "nos eligieron", 540, y + 44, 30, 6, WR_C.crema); y += 120; }
+  if (d.online > 0) { wrCaps(ctx, wrNum(d.online) + " pedidos llegaron", 540, y, 30, 6, WR_C.oro); wrCaps(ctx, "por la tienda online", 540, y + 44, 30, 6, WR_C.oro); }
+  wrPie(ctx, WR_C.oro, i, n);
+}
+// Una etiqueta colgante (como las de los regalos) con un favorito y su top 3
+function wrEtiqueta(ctx, x, y, w, h, et, lista, fondo) {
+  ctx.save(); ctx.shadowColor = "rgba(46,42,38,.18)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 10; ctx.fillStyle = fondo; flyRect(ctx, x, y, w, h, 30); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = WR_C.oro; ctx.lineWidth = 2; flyRect(ctx, x + 14, y + 14, w - 28, h - 28, 22); ctx.stroke();
+  ctx.fillStyle = WR_C.crema; ctx.beginPath(); ctx.arc(x + w / 2, y + 44, 13, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  wrCaps(ctx, et, x + w / 2, y + 112, 24, 8, WR_C.oroOsc);
+  ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; const s = wrAjustar(ctx, lista[0].nombre, w - 120, 96, 44, wrSerif); ctx.fillText(lista[0].nombre, x + w / 2, y + 112 + 30 + s * .9);
+  ctx.font = wrItal(32); ctx.fillStyle = WR_C.gris; const resto = lista.slice(1, 3).map((z, k) => (k + 2) + ". " + z.nombre).join("    ");
+  if (resto) { const r2 = wrLineas(ctx, resto, w - 100).slice(0, 1)[0]; ctx.fillText(r2, x + w / 2, y + h - 50); }
+}
+function wrFavoritos(ctx, d, txt, cli, i, n) {
+  wrPapel(ctx, WR_C.crema2, WR_C.oro, 5); wrCabeza(ctx, d, WR_C.oroOsc, txt);
+  wrPetalo(ctx, 150, 1260, 260, 70, .5, "rgba(239,184,46,.55)", null); wrPetalo(ctx, 960, 210, 220, 60, -2.6, "rgba(239,184,46,.55)", null);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(80); ctx.fillText(cli ? "Lo tuyo es…" : "Los favoritos", 540, 240);
+  const hay = [(d.marcas || []).length ? [cli ? "tu marca favorita" : "la marca del año", d.marcas] : null, (d.categorias || []).length ? [cli ? "lo que más te llevaste" : "la categoría estrella", d.categorias] : null].filter(Boolean);
+  const h = hay.length === 2 ? 400 : 480; let y = hay.length === 2 ? 320 : 450;
+  hay.forEach(([et, l]) => { wrEtiqueta(ctx, 130, y, WR_W - 260, h, et, l, WR_C.crema); y += h + 50; });
+  wrPie(ctx, WR_C.oroOsc, i, n);
+}
+// Reloj de sol con la hora pico marcada
+function wrReloj(ctx, cx, cy, r, hora) {
+  ctx.save(); ctx.fillStyle = WR_C.crema; ctx.strokeStyle = WR_C.oro; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill(); ctx.stroke();
+  for (let h = 0; h < 12; h++) { const a = h / 12 * Math.PI * 2 - Math.PI / 2, l = h % 3 ? 16 : 32; ctx.lineWidth = h % 3 ? 3 : 5; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * (r - 18), cy + Math.sin(a) * (r - 18)); ctx.lineTo(cx + Math.cos(a) * (r - 18 - l), cy + Math.sin(a) * (r - 18 - l)); ctx.stroke(); }
+  if (hora != null) { const a = ((hora % 12) / 12) * Math.PI * 2 - Math.PI / 2; ctx.strokeStyle = WR_C.carbon; ctx.lineWidth = 8; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * r * .62, cy + Math.sin(a) * r * .62); ctx.stroke();
+    ctx.fillStyle = WR_C.sol; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (r + 2), cy + Math.sin(a) * (r + 2), 30, 0, 7); ctx.fill(); wrRayos(ctx, cx + Math.cos(a) * (r + 2), cy + Math.sin(a) * (r + 2), 38, 56, 12, WR_C.sol, 4); }
+  ctx.fillStyle = WR_C.carbon; ctx.beginPath(); ctx.arc(cx, cy, 12, 0, 7); ctx.fill(); ctx.restore();
+}
+function wrMomentos(ctx, d, txt, cli, i, n) {
+  wrPapel(ctx, WR_C.crema, WR_C.oro, 6); wrCabeza(ctx, d, WR_C.oroOsc, txt);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(80); ctx.fillText(cli ? "Tus momentos" : "Nuestros momentos", 540, 240);
+  const filas = [];
+  if (cli) {
+    if (d.mes_top) filas.push(["tu mes favorito", wrMay(WR_MESES[d.mes_top.mes - 1])]);
+    if (d.primera) { const [, m, dd] = d.primera.split("-").map(Number); filas.push(["tu primera compra del año", dd + " de " + WR_MESES[m - 1]]); }
+    if (d.dias > 1) filas.push(["días que nos visitaste", wrNum(d.dias)]);
+  } else {
+    if (d.mes_top) filas.push(["el mes récord", wrMay(WR_MESES[d.mes_top.mes - 1])]);
+    if (d.dia_top) filas.push(["el día favorito para comprar", wrMay(WR_DIAS[d.dia_top.dia])]);
+    if (d.fecha_top) { const [, m, dd] = d.fecha_top.fecha.split("-").map(Number); filas.push(["el día con más compras", dd + " de " + WR_MESES[m - 1]]); }
+  }
+  let y = 330;
+  if (!cli && d.hora_top) { wrReloj(ctx, 540, y + 140, 130, d.hora_top.hora); wrCaps(ctx, "la hora pico", 540, y + 340, 24, 8, WR_C.oroOsc); ctx.fillStyle = WR_C.carbon; ctx.font = wrSerif(72); ctx.textAlign = "center"; ctx.fillText(d.hora_top.hora + " hs", 540, y + 412); y += 490; }
+  else if (cli && d.top_pct) { // sello: "estás en el top X%"
+    const cx = 540, cy = y + 180; ctx.save(); ctx.fillStyle = WR_C.sol; ctx.beginPath(); for (let k = 0; k < 48; k++) { const a = k / 48 * Math.PI * 2, rr = k % 2 ? 170 : 186; ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = WR_C.carbon; ctx.lineWidth = 2; ctx.setLineDash([6, 8]); ctx.beginPath(); ctx.arc(cx, cy, 148, 0, 7); ctx.stroke(); ctx.restore();
+    wrCaps(ctx, "estás en el", cx, cy - 58, 22, 6, WR_C.carbon); ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; const sp = wrAjustar(ctx, "top " + d.top_pct + "%", 230, 84, 40, wrSerif); ctx.fillText("top " + d.top_pct + "%", cx, cy + sp * .36); wrCaps(ctx, "de clientas", cx, cy + 80, 22, 6, WR_C.carbon);
+    y += 400;
+  } else y += 60;
+  const espacio = Math.min(200, (WR_H - 170 - y) / Math.max(1, filas.length));
+  filas.slice(0, 3).forEach(([et, v]) => {
+    wrCaps(ctx, et, 540, y + 20, 24, 7, WR_C.oroOsc); ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; const s = wrAjustar(ctx, v, 860, Math.min(96, espacio * .5), 44, wrSerif); ctx.fillText(v, 540, y + 30 + s * .95);
+    y += espacio;
+  });
+  wrPie(ctx, WR_C.oroOsc, i, n);
+}
+function wrCierre(ctx, d, txt, cli) {
+  wrPapel(ctx, WR_C.crema, null, 7);
+  const g = ctx.createLinearGradient(0, 700, 0, WR_H); g.addColorStop(0, "rgba(239,184,46,0)"); g.addColorStop(1, "rgba(239,184,46,.55)"); ctx.fillStyle = g; ctx.fillRect(0, 700, WR_W, WR_H - 700);
+  wrRayos(ctx, 540, 1350, 330, 640, 40, WR_C.oro, 4, .7);
+  ctx.save(); ctx.fillStyle = WR_C.sol; ctx.beginPath(); ctx.arc(540, 1350, 310, Math.PI, 0); ctx.fill(); ctx.restore();
+  wrFlor(ctx, 540, 1330, 360, WR_C.carbon, "", "", WR_C.sol);
+  wrCaps(ctx, txt.negocio || d.negocio, 540, 112, 26, 9, WR_C.carbon);
+  ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center";
+  const msj = cli ? (txt.graciasCli || "Gracias por elegirnos, " + (d.nombre || "") + ".") : (txt.gracias || "Gracias por ser parte de nuestro " + d.anio + ".");
+  const h = wrParrafo(ctx, msj, 540, 360, 860, wrItal(84), 100, 3);
+  wrCaps(ctx, txt.cierre || "Nos vemos en " + (d.anio + 1), 540, 360 + h + 60, 32, 10, WR_C.oroOsc);
+  if (txt.usuario) { ctx.font = wrItal(40); ctx.fillStyle = WR_C.carbon; ctx.fillText(txt.usuario, 540, 360 + h + 140); }
+}
+
+// Placas de cada tipo: { id, titulo, hay(d), dibujar(ctx, d, fotos, txt, i, n) }
+const WR_PLACAS_NEGOCIO = [
+  { id: "portada", titulo: "Portada", hay: () => true, dibujar: (c, d, f, t) => wrPortada(c, d, t, false) },
+  { id: "top", titulo: "Los 5 más vendidos", hay: (d) => d.top && d.top.length > 0, dibujar: (c, d, f, t, i, n) => wrTop(c, d, f, t, false, i, n) },
+  { id: "numero", titulo: "Los productos del año", hay: (d) => d.unidades > 0, dibujar: (c, d, f, t, i, n) => wrNumero(c, d, t, false, i, n) },
+  { id: "clientes", titulo: "Nuestra comunidad", hay: (d) => d.clientes > 0 || d.clientes_nuevos > 0, dibujar: (c, d, f, t, i, n) => wrComunidad(c, d, t, i, n) },
+  { id: "favoritos", titulo: "Marca y categoría favoritas", hay: (d) => (d.marcas || []).length > 0 || (d.categorias || []).length > 0, dibujar: (c, d, f, t, i, n) => wrFavoritos(c, d, t, false, i, n) },
+  { id: "momentos", titulo: "Los momentos del año", hay: (d) => !!(d.mes_top || d.dia_top), dibujar: (c, d, f, t, i, n) => wrMomentos(c, d, t, false, i, n) },
+  { id: "cierre", titulo: "Cierre", hay: () => true, dibujar: (c, d, f, t) => wrCierre(c, d, t, false) },
 ];
+const WR_PLACAS_CLIENTA = [
+  { id: "portada", titulo: "Portada", hay: () => true, dibujar: (c, d, f, t) => wrPortada(c, d, t, true) },
+  { id: "top", titulo: "Sus favoritos", hay: (d) => d.top && d.top.length > 0, dibujar: (c, d, f, t, i, n) => wrTop(c, d, f, t, true, i, n) },
+  { id: "numero", titulo: "Lo que se llevó", hay: (d) => d.unidades > 0, dibujar: (c, d, f, t, i, n) => wrNumero(c, d, t, true, i, n) },
+  { id: "favoritos", titulo: "Su marca favorita", hay: (d) => (d.marcas || []).length > 0 || (d.categorias || []).length > 0, dibujar: (c, d, f, t, i, n) => wrFavoritos(c, d, t, true, i, n) },
+  { id: "momentos", titulo: "Sus momentos", hay: (d) => !!(d.mes_top || d.primera), dibujar: (c, d, f, t, i, n) => wrMomentos(c, d, t, true, i, n) },
+  { id: "cierre", titulo: "Cierre", hay: () => true, dibujar: (c, d, f, t) => wrCierre(c, d, t, true) },
+];
+// Carga las tipografías una vez (las mismas del calendario de Adviento)
+let wrFuentesListas = null;
+const wrCargarFuentes = () => wrFuentesListas || (wrFuentesListas = (!window.FontFace || !document.fonts) ? Promise.resolve() : Promise.all(ADV_FUENTES.filter(([fam]) => ["TwPF9", "TwPF", "TwJS"].includes(fam)).map(([fam, src, o]) => { if ([...document.fonts].some(x => x.family === fam)) return null; const ff = new FontFace(fam, src, o); return ff.load().then(x => document.fonts.add(x)).catch(() => {}); })));
+// Las placas de un carrusel con los botones para bajarlas o compartirlas
+function WrCarrusel({ d, placas, txt, nombreArch, claseBtn = "btn btn-p", claseBtn2 = "btn btn-g", columnas }) {
+  const [fotos, setFotos] = useState({});
+  const [fuentes, setFuentes] = useState(0);
+  const [bajando, setBajando] = useState(false);
+  const lienzos = useRef({});
+  useEffect(() => { wrCargarFuentes().then(() => setFuentes(x => x + 1)); }, []);
+  useEffect(() => { setFotos({}); (d.top || []).forEach(x => { if (!x.foto) return; const im = new Image(); im.onload = () => setFotos(m => ({ ...m, [x.id]: im })); im.src = x.foto; }); }, [d]);
+  useEffect(() => { placas.forEach((pl, i) => { const c = lienzos.current[pl.id]; if (!c) return; const ctx = c.getContext("2d"); ctx.clearRect(0, 0, WR_W, WR_H); try { pl.dibujar(ctx, d, fotos, txt, i, placas.length); } catch (e) { console.error("[wrapped]", e); } }); });
+  const archivos = async () => { const out = []; for (let i = 0; i < placas.length; i++) { const b = await new Promise(r => lienzos.current[placas[i].id].toBlob(r, "image/png")); if (b) out.push(new File([b], nombreArch + "-" + (i + 1) + ".png", { type: "image/png" })); } return out; };
+  const descargar = async () => { setBajando(true); try { for (const f of await archivos()) { const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); await new Promise(r => setTimeout(r, 350)); URL.revokeObjectURL(u); } } finally { setBajando(false); } };
+  const [puedeCompartir, setPuedeCompartir] = useState(false);
+  useEffect(() => { try { setPuedeCompartir(!!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(["x"])], "x.png", { type: "image/png" })] }))); } catch (e) {} }, []);
+  const compartir = async () => { try { await navigator.share({ files: await archivos() }); } catch (e) {} };
+  return (
+    <>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
+        <button className={claseBtn} disabled={bajando || !placas.length} onClick={descargar}>{bajando ? "Preparando…" : "⬇️ Descargar las " + placas.length + " imágenes"}</button>
+        {puedeCompartir && <button className={claseBtn2} disabled={!placas.length} onClick={compartir}>📲 Compartir</button>}
+      </div>
+      <div className="wr-grilla" style={columnas ? { gridTemplateColumns: columnas } : undefined}>
+        {placas.map((pl, i) => <div key={pl.id + "-" + fuentes} className="wr-placa"><canvas ref={el => { if (el) lienzos.current[pl.id] = el; }} width={WR_W} height={WR_H} aria-label={pl.titulo} /><span>{i + 1}. {pl.titulo}</span></div>)}
+      </div>
+    </>
+  );
+}
 
 function WrappedAnio({ temaPal }) {
   const p = temaPal || PALETA_CLARA;
   const anioAct = new Date().getFullYear();
   const [anio, setAnio] = useState(anioAct);
+  const [modo, setModo] = useState("negocio");
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
-  const [fotos, setFotos] = useState({});
-  const [fuentes, setFuentes] = useState(0);
   const [fuera, setFuera] = useState([]);
-  const [txt, setTxt] = useState({ negocio: "", bajada: "", gracias: "", cierre: "", usuario: "" });
-  const [bajando, setBajando] = useState(false);
-  const lienzos = useRef({});
+  const [txt, setTxt] = useState({ negocio: "", bajada: "", gracias: "", graciasCli: "", cierre: "", usuario: "" });
+  const [busca, setBusca] = useState("");
+  const [clientas, setClientas] = useState([]);
+  const [clienta, setClienta] = useState(null);
+  const [dc, setDc] = useState(null);
   useEffect(() => { setD(null); setError(""); API.get("/wrapped?anio=" + anio).then(r => setD(r.data)).catch(e => setError(e.response?.data?.error || "No se pudo armar el resumen del año")); }, [anio]);
-  useEffect(() => { if (!d) return; setFotos({}); (d.top || []).forEach(x => { if (!x.foto) return; const im = new Image(); im.onload = () => setFotos(m => ({ ...m, [x.id]: im })); im.src = x.foto; }); }, [d]);
-  // las tipografías (las mismas del calendario de Adviento)
-  useEffect(() => { if (!window.FontFace || !document.fonts) return; Promise.all(ADV_FUENTES.filter(([fam]) => /^TwJ/.test(fam)).map(([fam, src, o]) => { if ([...document.fonts].some(f => f.family === fam)) return null; const ff = new FontFace(fam, src, o); return ff.load().then(x => document.fonts.add(x)).catch(() => {}); })).then(() => setFuentes(n => n + 1)); }, []);
-  const placas = d ? WR_PLACAS.filter(x => x.hay(d) && !fuera.includes(x.id)) : [];
-  useEffect(() => {
-    if (!d) return;
-    placas.forEach((pl, i) => { const c = lienzos.current[pl.id]; if (!c) return; const ctx = c.getContext("2d"); ctx.clearRect(0, 0, WR_W, WR_H); pl.dibujar.call({ i, n: placas.length }, ctx, d, fotos, txt); });
-  });
-  const blobDe = (c) => new Promise(r => c.toBlob(r, "image/png"));
-  const archivos = async () => { const out = []; for (let i = 0; i < placas.length; i++) { const b = await blobDe(lienzos.current[placas[i].id]); if (b) out.push(new File([b], "wrapped-" + d.anio + "-" + (i + 1) + ".png", { type: "image/png" })); } return out; };
-  const descargar = async () => {
-    setBajando(true);
-    try { const fs = await archivos(); for (const f of fs) { const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); await new Promise(r => setTimeout(r, 350)); URL.revokeObjectURL(u); } }
-    finally { setBajando(false); }
-  };
-  const [puedeCompartir, setPuedeCompartir] = useState(false);
-  useEffect(() => { try { setPuedeCompartir(!!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(["x"])], "x.png", { type: "image/png" })] }))); } catch (e) {} }, []);
-  const compartir = async () => { try { const fs = await archivos(); await navigator.share({ files: fs, title: "Wrapped " + d.anio }); } catch (e) {} };
+  useEffect(() => { if (modo !== "clienta") return; const h = setTimeout(() => API.get("/wrapped/clientas?anio=" + anio + "&q=" + encodeURIComponent(busca)).then(r => setClientas(r.data || [])).catch(() => setClientas([])), 300); return () => clearTimeout(h); }, [modo, busca, anio]);
+  useEffect(() => { setDc(null); if (!clienta) return; API.get("/wrapped/clienta/" + clienta.id + "?anio=" + anio).then(r => setDc(r.data)).catch(() => setDc(false)); }, [clienta, anio]);
   const setT = (k, v) => setTxt(x => ({ ...x, [k]: v }));
+  const placas = d ? WR_PLACAS_NEGOCIO.filter(x => x.hay(d) && !fuera.includes(x.id)) : [];
+  const placasC = dc ? WR_PLACAS_CLIENTA.filter(x => x.hay(dc)) : [];
+  const waDe = (c) => { const t = String(c.telefono || "").replace(/\D/g, ""); return t ? "https://wa.me/" + (t.startsWith("54") ? t : "549" + t.replace(/^0/, "")) + "?text=" + encodeURIComponent("¡Hola " + String(c.nombre || "").split(" ")[0] + "! 🌻 Te armamos tu resumen del " + anio + " en " + (txt.negocio || (d && d.negocio) || "") + ". ¡Gracias por elegirnos!") : null; };
   return (
     <div className="fade">
       <div className="dash-head">
-        <div><div className="pt">Tu año · Wrapped</div><div className="ps">un carrusel para Instagram con lo mejor del año, al estilo Spotify Wrapped</div></div>
+        <div><div className="pt">Tu año · Wrapped</div><div className="ps">carrusel para Instagram con lo mejor del año, y el resumen de cada clienta</div></div>
         <div className="dash-actions">
+          <div className="seg" role="group" aria-label="De quién">{[["negocio", "Del negocio"], ["clienta", "De una clienta"]].map(([k, l]) => <button key={k} className={modo === k ? "on" : ""} onClick={() => setModo(k)}>{l}</button>)}</div>
           <select className="sel" value={anio} onChange={e => setAnio(parseInt(e.target.value))} aria-label="Año">{[anioAct, anioAct - 1, anioAct - 2].map(a => <option key={a} value={a}>{a}</option>)}</select>
         </div>
       </div>
       {error ? <div className="card" style={{ color: p.red }}>{error}</div> : !d ? <div className="card"><div className="skel" style={{ height: 260 }} /></div> : (
         <>
           <div className="card" style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 13, color: p.textMuted, marginBottom: 10, lineHeight: 1.5 }}>Sale de las ventas de {d.anio} (sin anuladas ni ventas de prueba). <b style={{ color: p.text }}>No muestra plata</b>: solo cantidades y favoritos. Cada imagen es de 1080×1350, el tamaño del carrusel de Instagram.</div>
+            <div style={{ fontSize: 13, color: p.textMuted, marginBottom: 10, lineHeight: 1.5 }}>{modo === "negocio" ? <>Sale de las ventas de {d.anio} (sin anuladas ni ventas de prueba). <b style={{ color: p.text }}>No muestra plata</b>: solo cantidades y favoritos. Cada imagen es de 1080×1350, el tamaño del carrusel de Instagram.</> : <>El resumen del año de cada clienta: sus favoritos, cuánto se llevó, su marca y sus momentos. <b style={{ color: p.text }}>Sin plata.</b> Ellas también lo ven solas en <b style={{ color: p.text }}>Mi cuenta</b> de la tienda online (en diciembre y enero).</>}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-              <div><label className="fl">Nombre en la portada</label><input className="inp" value={txt.negocio} placeholder={d.negocio} maxLength={40} onChange={e => setT("negocio", e.target.value)} /></div>
-              <div><label className="fl">Frase de la portada</label><input className="inp" value={txt.bajada} placeholder="Todo lo que vivimos juntos este año" maxLength={70} onChange={e => setT("bajada", e.target.value)} /></div>
-              <div><label className="fl">Mensaje final</label><input className="inp" value={txt.gracias} placeholder={"Gracias por ser parte de nuestro " + d.anio} maxLength={70} onChange={e => setT("gracias", e.target.value)} /></div>
+              <div><label className="fl">Nombre del negocio</label><input className="inp" value={txt.negocio} placeholder={d.negocio} maxLength={40} onChange={e => setT("negocio", e.target.value)} /></div>
+              {modo === "negocio" && <div><label className="fl">Frase de la portada</label><input className="inp" value={txt.bajada} placeholder="Un año girando hacia el sol" maxLength={60} onChange={e => setT("bajada", e.target.value)} /></div>}
+              {modo === "negocio" ? <div><label className="fl">Mensaje final</label><input className="inp" value={txt.gracias} placeholder={"Gracias por ser parte de nuestro " + d.anio + "."} maxLength={70} onChange={e => setT("gracias", e.target.value)} /></div>
+                : <div><label className="fl">Mensaje final</label><input className="inp" value={txt.graciasCli} placeholder="Gracias por elegirnos, (nombre)." maxLength={70} onChange={e => setT("graciasCli", e.target.value)} /></div>}
               <div><label className="fl">Despedida</label><input className="inp" value={txt.cierre} placeholder={"Nos vemos en " + (d.anio + 1)} maxLength={40} onChange={e => setT("cierre", e.target.value)} /></div>
               <div><label className="fl">Usuario de Instagram (opcional)</label><input className="inp" value={txt.usuario} placeholder="@tunegocio" maxLength={40} onChange={e => setT("usuario", e.target.value)} /></div>
             </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
-              {WR_PLACAS.filter(x => x.hay(d)).map(x => { const on = !fuera.includes(x.id); return <button key={x.id} className={"chip-btn" + (on ? " on" : "")} onClick={() => setFuera(f => on ? [...f, x.id] : f.filter(y => y !== x.id))}>{on ? "✓ " : ""}{x.titulo}</button>; })}
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
-              <button className="btn btn-p" disabled={bajando || !placas.length} onClick={descargar}>{bajando ? "Preparando…" : "⬇️ Descargar las " + placas.length + " imágenes"}</button>
-              {puedeCompartir && <button className="btn btn-g" disabled={!placas.length} onClick={compartir}>📲 Compartir (Instagram)</button>}
-            </div>
+            {modo === "negocio" && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
+              {WR_PLACAS_NEGOCIO.filter(x => x.hay(d)).map(x => { const on = !fuera.includes(x.id); return <button key={x.id} className={"chip-btn" + (on ? " on" : "")} onClick={() => setFuera(f => on ? [...f, x.id] : f.filter(y => y !== x.id))}>{on ? "✓ " : ""}{x.titulo}</button>; })}
+            </div>}
           </div>
-          {d.compras === 0 ? <div className="empty">Todavía no hay ventas en {d.anio}.</div> : (
-            <div className="wr-grilla">
-              {placas.map((pl, i) => <div key={pl.id + fuentes} className="wr-placa"><canvas ref={el => { if (el) lienzos.current[pl.id] = el; }} width={WR_W} height={WR_H} aria-label={pl.titulo} /><span>{i + 1}. {pl.titulo}</span></div>)}
+          {modo === "negocio" ? (d.compras === 0 ? <div className="empty">Todavía no hay ventas en {d.anio}.</div> : <WrCarrusel d={d} placas={placas} txt={txt} nombreArch={"wrapped-" + d.anio} />) : (
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 300px) 1fr", gap: 14, alignItems: "start" }} className="wr-clientas">
+              <div className="card" style={{ padding: 12 }}>
+                <input className="inp" placeholder="Buscar clienta (nombre, teléfono o DNI)" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar clienta" />
+                <div style={{ fontSize: 11.5, color: p.textMuted, margin: "8px 2px" }}>{busca ? "Resultados" : "Las que más compraron en " + anio}</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 520, overflowY: "auto" }}>
+                  {clientas.length === 0 ? <div style={{ fontSize: 12.5, color: p.textMuted, padding: 6 }}>No hay clientas con compras en {anio}{busca ? " con esa búsqueda" : ""}.</div> : clientas.map(c => (
+                    <button key={c.id} className={"chip-btn" + (clienta && clienta.id === c.id ? " on" : "")} style={{ justifyContent: "space-between", display: "flex", textAlign: "left", borderRadius: 10 }} onClick={() => setClienta(c)}>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.nombre}</span><span style={{ color: p.textMuted, flex: "none", marginLeft: 8 }}>{c.compras} {c.compras === 1 ? "compra" : "compras"}</span>
+                    </button>))}
+                </div>
+              </div>
+              <div style={{ minWidth: 0 }}>
+                {!clienta ? <div className="empty">Elegí una clienta para ver su año.</div> : dc === null ? <div className="card"><div className="skel" style={{ height: 240 }} /></div> : dc === false ? <div className="card" style={{ color: p.red }}>No se pudo armar su resumen.</div> : (
+                  <>
+                    {waDe(clienta) && <div style={{ fontSize: 12.5, color: p.textMuted, marginBottom: 8 }}>Bajá las imágenes y mandáselas por <a href={waDe(clienta)} target="_blank" rel="noopener noreferrer">WhatsApp</a> (se abre el chat con un mensaje listo).</div>}
+                    <WrCarrusel key={clienta.id} d={dc} placas={placasC} txt={txt} nombreArch={"wrapped-" + anio + "-" + String(clienta.nombre || "clienta").toLowerCase().replace(/[^a-z0-9]+/g, "-")} columnas="repeat(auto-fill, minmax(200px, 1fr))" />
+                  </>
+                )}
+              </div>
             </div>
           )}
         </>
       )}
+    </div>
+  );
+}
+// En la cuenta de la clienta (tienda online): su año, para bajar o compartir
+function TwWrappedClienta({ pedir }) {
+  const [d, setD] = useState(null);
+  useEffect(() => { pedir("/cuenta/wrapped").then(setD).catch(() => setD(false)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (d === null) return <div style={{ padding: 20, textAlign: "center", color: "#888" }}>Armando tu año…</div>;
+  if (d === false) return <div className="tw-vacio-grande"><span aria-hidden="true">🌻</span>No pudimos armar tu resumen ahora.<small>Probá de nuevo en un ratito.</small></div>;
+  if (!d.compras) return <div className="tw-vacio-grande"><span aria-hidden="true">🌻</span>Todavía no tenés compras en {d.anio}.<small>Cuando compres (online o en el local, diciendo tu DNI), acá vas a ver tu año.</small></div>;
+  return (
+    <div className="tw-wrapped">
+      <p style={{ fontSize: 14, color: "#555", margin: "0 0 12px", lineHeight: 1.5 }}>¡Tu {d.anio} con nosotras! Tus favoritos, lo que te llevaste y tus momentos. Bajalo o compartilo en tus historias 💛</p>
+      <WrCarrusel d={d} placas={WR_PLACAS_CLIENTA.filter(x => x.hay(d))} txt={{}} nombreArch={"mi-" + d.anio} claseBtn="tw-btn" claseBtn2="tw-btn2" columnas="1fr" />
     </div>
   );
 }
