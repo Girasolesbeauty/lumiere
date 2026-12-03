@@ -410,6 +410,9 @@ button.tab { font-family: inherit; }
 .kpi-sub { font-size: 11px; color: ${p.textMuted}; margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tag-ok { background: ${p.greenDim}; color: ${p.green}; }
+.wr-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.wr-placa canvas { width: 100%; height: auto; display: block; border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.wr-placa span { display: block; font-size: 12px; margin-top: 6px; color: ${p.textMuted}; }
 .tag-warn { background: ${p.warnDim}; color: ${p.warn}; }
 .tag-bad { background: ${p.redDim}; color: ${p.red}; }
 .tag-neutral { background: ${p.bg}; color: ${p.textMuted}; }
@@ -31367,6 +31370,7 @@ const NAV_SECTIONS = [
     { id: "club-wa", icon: "📣", label: "Club de WhatsApp", k: "grupos whatsapp club mensajes contenido difusion novedades clientes" },
     { id: "cupones", icon: "🏷️", label: "Cupones", k: "descuento codigo" },
     { id: "promociones", icon: "🎉", label: "Promociones", k: "ofertas 2x1" },
+    { id: "wrapped", icon: "🎁", label: "Tu año (Wrapped)", k: "wrapped resumen del año instagram carrusel mas vendidos spotify redes", soloJefe: true },
     { id: "del-mes", icon: "🏆", label: "Cliente del mes", k: "competencia ranking puesto premio cliente del mes mejor cliente" }] },
   { section: "EQUIPO", color: "#2471a3", items: [
     { id: "tareas", icon: "📝", label: "Tareas", k: "pendientes" },
@@ -43002,6 +43006,204 @@ async function armarVideoCuadros({ lienzo, dur, fps = 30, dibujar, audio, onProg
   onProgreso && onProgreso(100);
   return new Blob([muxer.target.buffer], { type: "video/mp4" });
 }
+// ── Tu año (estilo Wrapped) ──
+// Carrusel para Instagram (1080×1350, 4:5) con los números lindos del año: los más vendidos, cuántos productos
+// se llevaron, los clientes, la marca favorita, los momentos del año. Sin plata: solo cantidades.
+const WR_W = 1080, WR_H = 1350;
+const WR_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const WR_DIAS = ["", "los lunes", "los martes", "los miércoles", "los jueves", "los viernes", "los sábados", "los domingos"];
+const wrNum = (x) => Math.round(Number(x) || 0).toLocaleString("es-AR");
+const wrF = (px, peso = 6) => "400 " + Math.round(px) + "px TwJ" + peso + ", 'Helvetica Neue', Arial, sans-serif";
+// Ajusta el tamaño de la letra para que el texto entre en el ancho
+function wrAjustar(ctx, txt, ancho, px, min, peso = 6) { let s = px; ctx.font = wrF(s, peso); while (s > min && ctx.measureText(txt).width > ancho) { s -= 4; ctx.font = wrF(s, peso); } return s; }
+// Formas de fondo (círculos y ondas), cada placa con las suyas
+function wrFondo(ctx, c, formas) {
+  ctx.fillStyle = c.bg; ctx.fillRect(0, 0, WR_W, WR_H);
+  formas.forEach(f => {
+    ctx.save(); ctx.fillStyle = f.c; ctx.globalAlpha = f.a == null ? 1 : f.a;
+    if (f.t === "o") { ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill(); }
+    else if (f.t === "anillo") { ctx.strokeStyle = f.c; ctx.lineWidth = f.g; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.stroke(); }
+    else if (f.t === "onda") { ctx.beginPath(); ctx.moveTo(0, f.y); for (let x = 0; x <= WR_W; x += 10) ctx.lineTo(x, f.y + Math.sin(x / f.l + f.f) * f.h); ctx.lineTo(WR_W, WR_H); ctx.lineTo(0, WR_H); ctx.closePath(); ctx.fill(); }
+    else if (f.t === "flor") { // flor simple de pétalos redondos
+      ctx.translate(f.x, f.y); for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.ellipse(0, -f.r * .62, f.r * .2, f.r * .42, 0, 0, 7); ctx.fill(); }
+      ctx.fillStyle = f.c2; ctx.beginPath(); ctx.arc(0, 0, f.r * .32, 0, 7); ctx.fill(); }
+    ctx.restore();
+  });
+}
+// Pie de cada placa: el nombre del negocio y "N / total"
+function wrPie(ctx, d, color, i, total) {
+  ctx.save(); ctx.fillStyle = color; ctx.font = wrF(30, 6); ctx.textAlign = "left"; ctx.fillText((d.negocio || "").toUpperCase(), 70, WR_H - 62);
+  ctx.textAlign = "right"; ctx.font = wrF(30, 5); ctx.fillText("WRAPPED " + d.anio + (total > 1 ? "  ·  " + (i + 1) + "/" + total : ""), WR_W - 70, WR_H - 62); ctx.restore();
+}
+function wrLineas(ctx, txt, ancho) { const out = []; let l = ""; String(txt || "").split(/\s+/).forEach(w => { const p = l ? l + " " + w : w; if (ctx.measureText(p).width > ancho && l) { out.push(l); l = w; } else l = p; }); if (l) out.push(l); return out; }
+function wrTexto(ctx, txt, x, y, ancho, px, alto, peso = 6, max = 3) { ctx.font = wrF(px, peso); const ls = wrLineas(ctx, txt, ancho).slice(0, max); ls.forEach((l, i) => ctx.fillText(l, x, y + i * alto)); return ls.length * alto; }
+function wrFoto(ctx, im, x, y, s, r, nombre) {
+  ctx.save(); flyRect(ctx, x, y, s, s, r); ctx.fillStyle = im && im.width ? "#fff" : "#FFC928"; ctx.fill(); ctx.clip();
+  if (!(im && im.width)) { ctx.fillStyle = "#141414"; ctx.font = wrF(s * .5, 6); ctx.textAlign = "center"; ctx.fillText(String(nombre || "?").trim().charAt(0).toUpperCase(), x + s / 2, y + s * .68); }
+  else if (im && im.width) { const k = Math.min(s / im.width, s / im.height) * .9; ctx.drawImage(im, x + s / 2 - im.width * k / 2, y + s / 2 - im.height * k / 2, im.width * k, im.height * k); }
+  ctx.restore();
+}
+
+// Cada placa: { id, titulo (para la lista), hay(d) (si hay datos), dibujar(ctx, d, fotos, txt) }
+const WR_PLACAS = [
+  { id: "portada", titulo: "Portada", hay: () => true, dibujar(ctx, d, f, txt) {
+    wrFondo(ctx, { bg: "#141414" }, [{ t: "o", x: 930, y: 230, r: 300, c: "#FFC928" }, { t: "o", x: 1010, y: 1290, r: 230, c: "#FF4F8B" }, { t: "anillo", x: 930, y: 230, r: 380, g: 22, c: "#FFC928", a: .35 }, { t: "flor", x: 930, y: 230, r: 250, c: "#ffe27a", c2: "#7a4a12", a: .9 }]);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "left";
+    ctx.font = wrF(40, 5); ctx.fillText((txt.negocio || d.negocio || "").toUpperCase(), 70, 600);
+    let s = wrAjustar(ctx, "WRAPPED", 940, 210, 120); ctx.fillText("WRAPPED", 64, 600 + s * .95);
+    ctx.fillStyle = "#FFC928"; ctx.font = wrF(280, 6); ctx.fillText(String(d.anio), 58, 600 + s * .95 + 250);
+    ctx.fillStyle = "rgba(255,255,255,.82)"; wrTexto(ctx, txt.bajada || "Todo lo que vivimos juntos este año", 70, 600 + s * .95 + 340, 760, 40, 52, 5, 2);
+    ctx.fillStyle = "#fff"; ctx.font = wrF(30, 5); ctx.fillText("Deslizá →", 70, WR_H - 62);
+  } },
+  { id: "top", titulo: "Los 5 más vendidos", hay: (d) => d.top && d.top.length > 0, dibujar(ctx, d, f) {
+    wrFondo(ctx, { bg: "#FF4F8B" }, [{ t: "o", x: 1010, y: 90, r: 210, c: "#FFC928" }, { t: "onda", y: 1190, l: 90, h: 22, f: 1, c: "#141414", a: .12 }]);
+    ctx.fillStyle = "#141414"; ctx.textAlign = "left"; ctx.font = wrF(38, 5); ctx.fillText("LOS 5 QUE MÁS SE LLEVARON", 70, 130);
+    let s = wrAjustar(ctx, "Los más vendidos", 820, 96, 60); ctx.fillText("Los más vendidos", 66, 130 + s * 1.08);
+    const top = d.top.slice(0, 5), alto = 178, y0 = 300;
+    top.forEach((p, i) => {
+      const y = y0 + i * alto;
+      ctx.fillStyle = i === 0 ? "#141414" : "rgba(20,20,20,.88)"; flyRect(ctx, 60, y, WR_W - 120, alto - 22, 34); ctx.fill();
+      ctx.fillStyle = i === 0 ? "#FFC928" : "#fff"; ctx.font = wrF(96, 6); ctx.textAlign = "center"; ctx.fillText(String(i + 1), 140, y + 116);
+      wrFoto(ctx, f[p.id], 210, y + 14, alto - 50, 22, p.nombre);
+      const tx = 210 + alto - 50 + 30, der = WR_W - 90, an = der - 170 - tx;
+      ctx.fillStyle = i === 0 ? "#FFC928" : "#FF9DBE"; ctx.textAlign = "right"; ctx.font = wrF(54, 6); ctx.fillText(wrNum(p.unidades), der, y + 82);
+      ctx.font = wrF(24, 5); ctx.fillText("vendidos", der, y + 116);
+      ctx.textAlign = "left"; ctx.font = wrF(34, 6); const ls = wrLineas(ctx, p.nombre, an).slice(0, 2);
+      const hb = (p.marca ? 34 : 0) + ls.length * 40, yb = y + (alto - 22) / 2 - hb / 2;
+      ctx.fillStyle = "rgba(255,255,255,.62)"; ctx.font = wrF(24, 5); if (p.marca) ctx.fillText(p.marca.toUpperCase(), tx, yb + 22);
+      ctx.fillStyle = "#fff"; ctx.font = wrF(34, 6); ls.forEach((l, j) => ctx.fillText(l, tx, yb + (p.marca ? 34 : 0) + 30 + j * 40));
+    });
+    wrPie(ctx, d, "#141414", this.i, this.n);
+  } },
+  { id: "numero", titulo: "Los productos del año", hay: (d) => d.unidades > 0, dibujar(ctx, d) {
+    wrFondo(ctx, { bg: "#FFC928" }, [{ t: "o", x: 60, y: 1280, r: 200, c: "#FF4F8B" }, { t: "anillo", x: 930, y: 210, r: 200, g: 34, c: "#141414", a: .9 }, { t: "flor", x: 930, y: 210, r: 140, c: "#141414", c2: "#FFC928", a: .9 }]);
+    ctx.fillStyle = "#141414"; ctx.textAlign = "left"; wrTexto(ctx, "Este año se llevaron", 70, 470, 900, 64, 74, 5);
+    const num = wrNum(d.unidades); const s = wrAjustar(ctx, num, 940, 300, 120); ctx.fillText(num, 62, 470 + 40 + s * .82);
+    ctx.font = wrF(72, 6); ctx.fillText("productos", 70, 470 + 40 + s * .82 + 100);
+    ctx.font = wrF(40, 5); ctx.fillStyle = "rgba(20,20,20,.78)"; wrTexto(ctx, "en " + wrNum(d.compras) + " compras" + (d.productos_distintos ? " y " + wrNum(d.productos_distintos) + " productos distintos" : ""), 70, 470 + 40 + s * .82 + 180, 760, 40, 52, 5, 3);
+    wrPie(ctx, d, "#141414", this.i, this.n);
+  } },
+  { id: "clientes", titulo: "Nuestra comunidad", hay: (d) => d.clientes > 0 || d.clientes_nuevos > 0, dibujar(ctx, d) {
+    wrFondo(ctx, { bg: "#12B886" }, [{ t: "o", x: 960, y: 200, r: 240, c: "#0B7A59" }, { t: "o", x: 160, y: 1250, r: 300, c: "#FFC928", a: .95 }]);
+    ctx.fillStyle = "#06281d"; ctx.textAlign = "left"; ctx.font = wrF(38, 5); ctx.fillText("NUESTRA COMUNIDAD", 70, 160);
+    let y = 400;
+    if (d.clientes_nuevos > 0) {
+      ctx.fillStyle = "#fff"; const t1 = "+" + wrNum(d.clientes_nuevos), s = wrAjustar(ctx, t1, 900, 260, 120); ctx.fillText(t1, 62, y + s * .8);
+      ctx.fillStyle = "#06281d"; y += s * .8 + 30; y += wrTexto(ctx, "clientes nuevos se sumaron este año", 70, y + 50, 900, 56, 66, 6, 2) + 50;
+    }
+    if (d.clientes > 0) { ctx.fillStyle = "#06281d"; y += wrTexto(ctx, wrNum(d.clientes) + " clientes registrados compraron con nosotros", 70, y + 50, 860, 44, 56, 5, 2) + 20; }
+    if (d.online > 0) { ctx.fillStyle = "#06281d"; wrTexto(ctx, wrNum(d.online) + " pedidos llegaron por la tienda online", 70, y + 50, 860, 44, 56, 5, 2); }
+    wrPie(ctx, d, "#06281d", this.i, this.n);
+  } },
+  { id: "favoritos", titulo: "Marca y categoría favoritas", hay: (d) => (d.marcas || []).length > 0 || (d.categorias || []).length > 0, dibujar(ctx, d) {
+    wrFondo(ctx, { bg: "#7B5CFF" }, [{ t: "o", x: 1000, y: 1250, r: 330, c: "#FF4F8B" }, { t: "anillo", x: 960, y: 160, r: 140, g: 30, c: "#FFC928" }]);
+    ctx.textAlign = "left"; let y = 330;
+    const bloque = (et, lista) => {
+      ctx.fillStyle = "#FFC928"; ctx.font = wrF(36, 5); ctx.fillText(et, 70, y);
+      ctx.fillStyle = "#fff"; const s = wrAjustar(ctx, lista[0].nombre, 940, 130, 60); ctx.fillText(lista[0].nombre, 66, y + s * 1.02);
+      y += s * 1.02 + 50; ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.font = wrF(34, 5);
+      lista.slice(1, 3).forEach((x, i) => { ctx.fillText((i + 2) + ". " + x.nombre, 70, y); y += 48; }); y += 90;
+    };
+    if ((d.marcas || []).length) bloque("LA MARCA FAVORITA", d.marcas);
+    if ((d.categorias || []).length) bloque("LO QUE MÁS SE LLEVARON", d.categorias);
+    wrPie(ctx, d, "#fff", this.i, this.n);
+  } },
+  { id: "momentos", titulo: "Los momentos del año", hay: (d) => !!(d.mes_top || d.dia_top), dibujar(ctx, d) {
+    wrFondo(ctx, { bg: "#FF7A1A" }, [{ t: "onda", y: 1060, l: 110, h: 30, f: 0, c: "#141414", a: .9 }, { t: "o", x: 960, y: 170, r: 150, c: "#FFC928" }]);
+    ctx.fillStyle = "#141414"; ctx.textAlign = "left"; ctx.font = wrF(38, 5); ctx.fillText("LOS MOMENTOS DEL AÑO", 70, 160);
+    const filas = [];
+    if (d.mes_top) filas.push(["El mes récord", WR_MESES[d.mes_top.mes - 1]]);
+    if (d.dia_top) filas.push(["El día favorito para comprar", WR_DIAS[d.dia_top.dia]]);
+    if (d.hora_top) filas.push(["La hora pico", d.hora_top.hora + " hs"]);
+    if (d.fecha_top) { const [a, m, dd] = d.fecha_top.fecha.split("-").map(Number); filas.push(["El día con más compras", dd + " de " + WR_MESES[m - 1]]); }
+    let y = 300;
+    filas.slice(0, 4).forEach(([et, v]) => {
+      ctx.fillStyle = "rgba(20,20,20,.75)"; ctx.font = wrF(34, 5); ctx.fillText(et, 70, y);
+      ctx.fillStyle = "#141414"; const vv = v.charAt(0).toUpperCase() + v.slice(1), s = wrAjustar(ctx, vv, 940, 104, 60); ctx.fillText(vv, 66, y + s * 1.0);
+      y += s + 92;
+    });
+    wrPie(ctx, d, "#fff", this.i, this.n);
+  } },
+  { id: "cierre", titulo: "Cierre", hay: () => true, dibujar(ctx, d, f, txt) {
+    wrFondo(ctx, { bg: "#141414" }, [{ t: "flor", x: 540, y: 430, r: 260, c: "#FFC928", c2: "#7a4a12" }, { t: "anillo", x: 540, y: 430, r: 330, g: 16, c: "#FF4F8B", a: .8 }]);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    const ls = (txt.gracias || "Gracias por ser parte de nuestro " + d.anio).trim();
+    ctx.font = wrF(76, 6); const l1 = wrLineas(ctx, ls, 920).slice(0, 3); l1.forEach((l, i) => ctx.fillText(l, WR_W / 2, 880 + i * 88));
+    ctx.fillStyle = "#FFC928"; ctx.font = wrF(48, 5); ctx.fillText(txt.cierre || "Nos vemos en " + (d.anio + 1), WR_W / 2, 880 + l1.length * 88 + 60);
+    if (txt.usuario) { ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.font = wrF(36, 5); ctx.fillText(txt.usuario, WR_W / 2, WR_H - 90); }
+  } },
+];
+
+function WrappedAnio({ temaPal }) {
+  const p = temaPal || PALETA_CLARA;
+  const anioAct = new Date().getFullYear();
+  const [anio, setAnio] = useState(anioAct);
+  const [d, setD] = useState(null);
+  const [error, setError] = useState("");
+  const [fotos, setFotos] = useState({});
+  const [fuentes, setFuentes] = useState(0);
+  const [fuera, setFuera] = useState([]);
+  const [txt, setTxt] = useState({ negocio: "", bajada: "", gracias: "", cierre: "", usuario: "" });
+  const [bajando, setBajando] = useState(false);
+  const lienzos = useRef({});
+  useEffect(() => { setD(null); setError(""); API.get("/wrapped?anio=" + anio).then(r => setD(r.data)).catch(e => setError(e.response?.data?.error || "No se pudo armar el resumen del año")); }, [anio]);
+  useEffect(() => { if (!d) return; setFotos({}); (d.top || []).forEach(x => { if (!x.foto) return; const im = new Image(); im.onload = () => setFotos(m => ({ ...m, [x.id]: im })); im.src = x.foto; }); }, [d]);
+  // las tipografías (las mismas del calendario de Adviento)
+  useEffect(() => { if (!window.FontFace || !document.fonts) return; Promise.all(ADV_FUENTES.filter(([fam]) => /^TwJ/.test(fam)).map(([fam, src, o]) => { if ([...document.fonts].some(f => f.family === fam)) return null; const ff = new FontFace(fam, src, o); return ff.load().then(x => document.fonts.add(x)).catch(() => {}); })).then(() => setFuentes(n => n + 1)); }, []);
+  const placas = d ? WR_PLACAS.filter(x => x.hay(d) && !fuera.includes(x.id)) : [];
+  useEffect(() => {
+    if (!d) return;
+    placas.forEach((pl, i) => { const c = lienzos.current[pl.id]; if (!c) return; const ctx = c.getContext("2d"); ctx.clearRect(0, 0, WR_W, WR_H); pl.dibujar.call({ i, n: placas.length }, ctx, d, fotos, txt); });
+  });
+  const blobDe = (c) => new Promise(r => c.toBlob(r, "image/png"));
+  const archivos = async () => { const out = []; for (let i = 0; i < placas.length; i++) { const b = await blobDe(lienzos.current[placas[i].id]); if (b) out.push(new File([b], "wrapped-" + d.anio + "-" + (i + 1) + ".png", { type: "image/png" })); } return out; };
+  const descargar = async () => {
+    setBajando(true);
+    try { const fs = await archivos(); for (const f of fs) { const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); await new Promise(r => setTimeout(r, 350)); URL.revokeObjectURL(u); } }
+    finally { setBajando(false); }
+  };
+  const [puedeCompartir, setPuedeCompartir] = useState(false);
+  useEffect(() => { try { setPuedeCompartir(!!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(["x"])], "x.png", { type: "image/png" })] }))); } catch (e) {} }, []);
+  const compartir = async () => { try { const fs = await archivos(); await navigator.share({ files: fs, title: "Wrapped " + d.anio }); } catch (e) {} };
+  const setT = (k, v) => setTxt(x => ({ ...x, [k]: v }));
+  return (
+    <div className="fade">
+      <div className="dash-head">
+        <div><div className="pt">Tu año · Wrapped</div><div className="ps">un carrusel para Instagram con lo mejor del año, al estilo Spotify Wrapped</div></div>
+        <div className="dash-actions">
+          <select className="sel" value={anio} onChange={e => setAnio(parseInt(e.target.value))} aria-label="Año">{[anioAct, anioAct - 1, anioAct - 2].map(a => <option key={a} value={a}>{a}</option>)}</select>
+        </div>
+      </div>
+      {error ? <div className="card" style={{ color: p.red }}>{error}</div> : !d ? <div className="card"><div className="skel" style={{ height: 260 }} /></div> : (
+        <>
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 13, color: p.textMuted, marginBottom: 10, lineHeight: 1.5 }}>Sale de las ventas de {d.anio} (sin anuladas ni ventas de prueba). <b style={{ color: p.text }}>No muestra plata</b>: solo cantidades y favoritos. Cada imagen es de 1080×1350, el tamaño del carrusel de Instagram.</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+              <div><label className="fl">Nombre en la portada</label><input className="inp" value={txt.negocio} placeholder={d.negocio} maxLength={40} onChange={e => setT("negocio", e.target.value)} /></div>
+              <div><label className="fl">Frase de la portada</label><input className="inp" value={txt.bajada} placeholder="Todo lo que vivimos juntos este año" maxLength={70} onChange={e => setT("bajada", e.target.value)} /></div>
+              <div><label className="fl">Mensaje final</label><input className="inp" value={txt.gracias} placeholder={"Gracias por ser parte de nuestro " + d.anio} maxLength={70} onChange={e => setT("gracias", e.target.value)} /></div>
+              <div><label className="fl">Despedida</label><input className="inp" value={txt.cierre} placeholder={"Nos vemos en " + (d.anio + 1)} maxLength={40} onChange={e => setT("cierre", e.target.value)} /></div>
+              <div><label className="fl">Usuario de Instagram (opcional)</label><input className="inp" value={txt.usuario} placeholder="@tunegocio" maxLength={40} onChange={e => setT("usuario", e.target.value)} /></div>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
+              {WR_PLACAS.filter(x => x.hay(d)).map(x => { const on = !fuera.includes(x.id); return <button key={x.id} className={"chip-btn" + (on ? " on" : "")} onClick={() => setFuera(f => on ? [...f, x.id] : f.filter(y => y !== x.id))}>{on ? "✓ " : ""}{x.titulo}</button>; })}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+              <button className="btn btn-p" disabled={bajando || !placas.length} onClick={descargar}>{bajando ? "Preparando…" : "⬇️ Descargar las " + placas.length + " imágenes"}</button>
+              {puedeCompartir && <button className="btn btn-g" disabled={!placas.length} onClick={compartir}>📲 Compartir (Instagram)</button>}
+            </div>
+          </div>
+          {d.compras === 0 ? <div className="empty">Todavía no hay ventas en {d.anio}.</div> : (
+            <div className="wr-grilla">
+              {placas.map((pl, i) => <div key={pl.id + fuentes} className="wr-placa"><canvas ref={el => { if (el) lienzos.current[pl.id] = el; }} width={WR_W} height={WR_H} aria-label={pl.titulo} /><span>{i + 1}. {pl.titulo}</span></div>)}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const p = temaPal, base = String(API.defaults.baseURL || "").replace(/\/+$/, "");
   const [dia, setDia] = useState(1);
@@ -47988,6 +48190,7 @@ function AppWrapper() {
     if (id === "comprobantes") return <Comprobantes localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "mejoras") return <IdeasMejoras localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "testers") return <Testers localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
+    if (id === "wrapped") return <WrappedAnio temaPal={paletaActual} />;
     if (id === "del-mes") return <DelMes usuario={usuario} paletaActual={paletaActual} />;
     if (id === "productividad") return <Productividad localId={local.id} paletaActual={paletaActual} />;
     if (id === "cupones") return <Cupones localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
