@@ -136,6 +136,7 @@ router.get('/agenda', async (req, res) => {
     const r = await pool.query(`${K.SELECT} WHERE r.inicio < $2::timestamp AND r.fin > $1::timestamp ORDER BY r.inicio`,
       [K.fechaHora(fecha, Math.min(desde, 0)), K.fechaHora(fecha, Math.max(hasta, 1440))]);
     const reservas = r.rows.map(K.fmt);
+    await K.completarPrecios(reservas).catch(e => console.error('[canchas] precios:', e.message));
     // Cuanto pagaron y cuanto falta cobrar de cada turno (solo de los que ya tienen jugadores cargados)
     const ctas = await K.cuentas(reservas.filter(x => x.estado !== 'cancelado'), false);
     reservas.forEach(x => { const c = ctas.get(x.id); x.cuenta = c && c.total_jugadores ? { pagaron: c.pagaron, total: c.total_jugadores, pendiente: c.pendiente, consumos: c.consumos_pendientes } : null; });
@@ -242,6 +243,7 @@ async function cuentaDe(id) {
   const r = (await pool.query(`${K.SELECT} WHERE r.id = $1`, [id])).rows[0];
   if (!r) return null;
   const x = K.fmt(r);
+  await K.completarPrecios([x]).catch(() => {});
   // Los turnos cobrados enteros antes de que existieran las cuentas por jugador no arman jugadores
   return { reserva: x, ...(await K.cuentas([x], x.estado !== 'cancelado' && !x.venta_id)).get(x.id) };
 }
