@@ -1671,7 +1671,7 @@ function Dashboard({ localId, paletaActual }) {
         API.get("/ventas?" + params),
         API.get("/productos"),
         API.get("/clientes"),
-        API.get("/finanzas/flujo?" + params).catch(() => ({ data: { resumen: { ingresos: 0, egresos: 0, neto: 0 } } })),
+        (puedeHacer("finanzas.flujo") ? API.get("/finanzas/flujo?" + params) : Promise.reject()).catch(() => ({ data: { resumen: { ingresos: 0, egresos: 0, neto: 0 } } })),
         API.get("/finanzas/facturacion-externa?" + params).catch(() => ({ data: { total: 0 } })),
         API.get("/ventas?" + paramsAnt).catch(() => ({ data: [] }))
       ]);
@@ -1882,13 +1882,19 @@ function Dashboard({ localId, paletaActual }) {
                 ? "vs " + fmt(Math.round(data.totalMesAnteriorMismoPeriodo)) + " al día " + new Date().getDate() + " de " + data.nombreMesAnt
                 : data.cantVentas + " transacciones"}
             />
-            <KpiCard p={p} indice={1}
+            {/* El resultado (ingresos − gastos) es de Finanzas: quien no tiene ese permiso ve el ticket promedio */}
+            {!puedeHacer("finanzas.flujo") ? <KpiCard p={p} indice={1}
+              titulo="Ticket promedio"
+              valor={data.ticketProm || 0} formato={v => fmt(Math.round(v))}
+              color={p.blue || p.text}
+              sub={data.cantVentas + " ventas este mes"}
+            /> : <KpiCard p={p} indice={1}
               titulo="Resultado neto"
               valor={data.fin.neto || 0} formato={v => fmt(Math.round(v))}
               color={(data.fin.neto || 0) >= 0 ? p.green : p.red}
               tag={<Tag nivel={(data.fin.neto || 0) >= 0 ? "ok" : "bad"}>{(data.fin.neto || 0) >= 0 ? "Positivo" : "Negativo"}</Tag>}
               sub="Ingresos − egresos"
-            />
+            />}
             <KpiCard p={p} indice={2}
               titulo="Margen bruto"
               valor={data.margenBruto} formato={v => Math.round(v) + "%"}
