@@ -42529,9 +42529,10 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
     ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.fillText(d.codigo, mx + 4 * u, yy + 63 * u); ctx.restore();
   } });
   // productos
-  const nF = Math.min(3, (di.productos || []).length);
+  // regalo con foto propia (ej. una muestra que no es un producto cargado): se muestra esa foto en vez de los productos
+  const cantP = d.regaloFoto ? 1 : (di.productos || []).length, nF = Math.min(3, cantP);
   if (nF) {
-    const gap = 28 * u, fs = Math.min(250 * u, (cw - 120 * u - (nF - 1) * gap) / nF), mas = (di.productos || []).length - nF;
+    const gap = 28 * u, fs = Math.min(250 * u, (cw - 120 * u - (nF - 1) * gap) / nF), mas = cantP - nF;
     ctx.font = advMS(600, 26 * u); const nombres = (d.prodsInfo || []).slice(0, nF).map(p => flyLineas(ctx, p.nombre || "", fs + 24 * u, 2)); while (nombres.length < nF) nombres.push([]);
     const hn = Math.max(0, ...nombres.map(l => l.length)) * 33 * u;
     B.push({ propio: true, h: fs + 20 * u + hn + (mas > 0 ? 50 * u : 0) + 24 * u, f: (yy) => {
@@ -42546,7 +42547,7 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
         if (im) { const k = Math.min(fs / im.width, fs / im.height) * .88; ctx.drawImage(im, fx + fs / 2 - im.width * k / 2, fy + fs / 2 - im.height * k / 2, im.width * k, im.height * k); }
         else { ctx.fillStyle = "#d9bf7f"; ctx.font = advDM(fs * .4); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("✿", fx + fs / 2, fy + fs / 2); }
         ctx.restore();
-        if (di.tipo === "descuento" && di.pct > 0) { ctx.font = advMS(800, 26 * u); const tx = "-" + di.pct + "%", bw = ctx.measureText(tx).width + 28 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, fx + fs - bw + 10 * u, fy - 12 * u, bw, 44 * u, 22 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(tx, fx + fs - bw / 2 + 10 * u, fy + 10 * u); ctx.textBaseline = "alphabetic"; }
+        if ((di.tipo === "descuento" && di.pct > 0) || d.regaloFoto) { ctx.font = advMS(800, 26 * u); const tx = d.regaloFoto ? "GRATIS" : "-" + di.pct + "%", bw = ctx.measureText(tx).width + 28 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, fx + fs - bw + 10 * u, fy - 12 * u, bw, 44 * u, 22 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(tx, fx + fs - bw / 2 + 10 * u, fy + 10 * u); ctx.textBaseline = "alphabetic"; }
         ctx.font = advMS(600, 26 * u); ctx.fillStyle = txt; ctx.textAlign = "center"; sombra(foto); nombres[i].forEach((l, j) => ctx.fillText(l, fx + fs / 2, fy + fs + 38 * u + j * 33 * u));
         ctx.restore();
       }
@@ -43010,6 +43011,7 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   datos.clips = clips;
   // los datos del video del producto: el nombre y el precio salen de la tienda (o de los productos de Lumiere)
   const precMap = { ...precios }; (di.productos || []).forEach(id => { if (!precMap[id]) { const x = (productos || []).find(q => q.id === id); if (x) precMap[id] = { nombre: x.nombre, marca: x.marca || "", precio: Number(x.precio) || 0 }; } });
+  if (di.tipo === "regalo" && di.regalo_foto && regaloImg) { datos.regaloFoto = true; datos.fotos = [regaloImg]; datos.prodsInfo = [{ nombre: di.regalo || "" }]; }
   datos.prod = advDatosProducto(di, dia, precMap, di.tipo === "regalo" && regaloImg ? [regaloImg] : datos.fotos, datos.web);
   const dRef = useRef(datos); dRef.current = datos;
   const durDe = () => modoRef.current === "producto" ? ADV_PROD_VID : ADV_VID;
