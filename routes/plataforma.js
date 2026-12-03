@@ -48,6 +48,7 @@ router.get('/negocios', soloAdmin, async (req, res) => {
       const r = negocios.resumen(n);
       out.push({
         id: n.id, nombre: n.nombre, estado: r.estado, plan: n.plan, prueba_hasta: n.prueba_hasta, dias_prueba: r.dias_prueba,
+        prueba_fija: r.prueba_fija, secciones_ocultas: r.secciones_ocultas,
         pais: n.pais, moneda: n.moneda, email_contacto: n.email_contacto, telefono: n.telefono, notas: n.notas,
         creado_en: n.creado_en, activado_en: n.activado_en, usuarios: n.usuarios, original: Number(n.id) === 1,
         terminos: acept[n.id] ? { version: acept[n.id].version, aceptado_en: acept[n.id].aceptado_en, email: acept[n.id].email } : null,
@@ -69,7 +70,11 @@ router.post('/negocios', soloAdmin, async (req, res) => {
       nombre: b.nombre, email: b.email, password: b.password, nombre_dueno: b.nombre_dueno, local: b.local,
       moneda: b.moneda, pais: b.pais, telefono: b.telefono, estado: b.estado, dias_prueba: b.dias_prueba,
     });
-    if (b.notas) await negocios.cambiarEstado(n.id, { notas: String(b.notas) });
+    const extra = {};
+    if (b.notas) extra.notas = String(b.notas);
+    if (b.prueba_fija) extra.prueba_fija = true;
+    if (Array.isArray(b.secciones_ocultas)) extra.secciones_ocultas = limpiarSecciones(b.secciones_ocultas);
+    if (Object.keys(extra).length) await negocios.cambiarEstado(n.id, extra);
     res.status(201).json({ id: n.id, nombre: n.nombre, ...negocios.resumen(n) });
   } catch (e) {
     if (e.codigo === 'DATOS' || e.codigo === 'MAIL_USADO') return res.status(400).json({ error: e.message });
@@ -77,6 +82,9 @@ router.post('/negocios', soloAdmin, async (req, res) => {
     res.status(500).json({ error: 'No se pudo crear el negocio. No quedó nada a medias: probá de nuevo.' });
   }
 });
+
+// Secciones del menu que un negocio no ve (ids del menu, ej. "finance")
+const limpiarSecciones = (l) => [...new Set(l.map(x => String(x || '').trim()).filter(x => /^[a-z0-9-]{1,40}$/.test(x)))].slice(0, 200);
 
 // Cambios: activar, suspender, volver a prueba, sumar dias de prueba, plan, notas, nombre
 router.put('/negocios/:id', soloAdmin, async (req, res) => {
@@ -93,6 +101,15 @@ router.put('/negocios/:id', soloAdmin, async (req, res) => {
     if (b.plan) cambios.plan = String(b.plan);
     if (b.notas !== undefined) cambios.notas = String(b.notas || '');
     if (b.nombre) cambios.nombre = String(b.nombre).trim();
+    // Prueba permanente: queda en prueba (no vence) y vende sin factura. No aplica al negocio original.
+    if (b.prueba_fija !== undefined) {
+      if (id === 1) return res.status(400).json({ error: 'El negocio original no puede quedar en prueba' });
+      cambios.prueba_fija = !!b.prueba_fija;
+      if (cambios.prueba_fija && !cambios.estado) cambios.estado = 'prueba';
+    }
+    if (Array.isArray(b.secciones_ocultas)) cambios.secciones_ocultas = limpiarSecciones(b.secciones_ocultas);
+    // Si se activa (pagó), deja de estar en prueba permanente y vuelve a facturar
+    if (b.estado === 'activo' && b.prueba_fija === undefined) cambios.prueba_fija = false;
     // Mas dias de prueba: se cuentan desde hoy si ya vencio, o se suman a lo que le queda
     const sumar = Number(b.sumar_dias);
     if (sumar > 0 && sumar <= 365) {
