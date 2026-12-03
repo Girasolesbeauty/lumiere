@@ -16604,6 +16604,7 @@ function AgendaCanchas({ paletaActual }) {
             cambiar(ver, pr ? { duracion: m, precio: nuevo } : { duracion: m }).then(() => cargarCta(ver.id));
           }}>{durTxt(m)}</button>)}
           <span style={{ width: 10 }} />
+          {(() => { const sug = cancha ? precioPorDuracion(precioCancha(cancha, ver.inicio.slice(0, 10), minDe(ver.inicio)), durAct, d.duracion) : 0; return sug > 0 && sug !== ver.precio && !ver.venta_id ? <button className="chip-btn" style={{ padding: "4px 9px", borderColor: temaPal.accent }} onClick={() => cambiar(ver, { precio: sug }).then(() => cargarCta(ver.id))}>Usar el precio de la cancha: {fmt(sug)}</button> : null; })()}
           <button className="chip-btn" style={{ padding: "4px 9px" }} onClick={() => { const v = prompt("Precio del turno (toda la cancha)", String(ver.precio || 0)); if (v !== null && v.trim() !== "" && !isNaN(parseFloat(v))) cambiar(ver, { precio: Math.max(0, parseFloat(v)) }).then(() => cargarCta(ver.id)); }}>✏️ Precio {fmt(ver.precio || 0)}</button>
         </div>); })()}
       {viva && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 10 }}>
