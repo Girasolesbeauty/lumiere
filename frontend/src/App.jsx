@@ -16306,6 +16306,8 @@ function CamaraFoto({ guia, titulo, onFoto, onCerrar, onSinCamara }) {
 }
 
 const avisoCaja = (temaPal, aviso) => aviso && <div className="pop-in" role={aviso.ok ? "status" : "alert"} style={{ background: aviso.ok ? temaPal.greenDim : temaPal.redDim, border: "1px solid " + (aviso.ok ? temaPal.green : temaPal.red), borderRadius: 8, padding: "8px 12px", fontSize: 12, fontWeight: 600, marginBottom: 12 }}>{aviso.texto}</div>;
+// El mismo aviso, pero flotando abajo de la pantalla: se ve aunque estés más abajo en la página
+const avisoFlotante = (temaPal, aviso) => aviso && <Ventana className="pop-in" role={aviso.ok ? "status" : "alert"} style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 500, maxWidth: "calc(100vw - 32px)", background: aviso.ok ? "#16a34a" : "#c0392b", color: "#fff", borderRadius: 12, padding: "12px 18px", fontSize: 14, fontWeight: 800, boxShadow: "0 12px 30px -8px rgba(0,0,0,.45)", display: "flex", gap: 8, alignItems: "center" }}>{aviso.ok ? "✅" : "⚠️"} {aviso.texto}</Ventana>;
 const usarAviso = () => {
   const [aviso, setAviso] = useState(null);
   return [aviso, (ok, texto) => { setAviso({ ok, texto }); setTimeout(() => setAviso(null), 4500); }];
@@ -16679,19 +16681,20 @@ function AgendaCanchas({ paletaActual }) {
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
         <button className="btn btn-g" style={{ borderColor: temaPal.accent, fontWeight: 800 }} onClick={() => irASeccion("config-canchas")}>⚙️ Horarios, precios y canchas</button>
+        <button className="btn btn-g" onClick={() => irASeccion("online-canchas")}>🌐 Reservas online</button>
         {!d.cerrado && dia >= diaISO(new Date()) && <button className="btn btn-g" onClick={() => { const m = prompt("¿Cerrar el " + diaLargo(dia) + "? Nadie va a poder reservar online ese día.\n\nMotivo:", "Feriado"); if (m !== null) API.put("/canchas/cerrado", { fecha: dia, motivo: m || "Cerrado", cerrar: true }).then(() => { cargar(); avisar(true, "Día cerrado"); }).catch(e => avisar(false, e.response?.data?.error || "No se pudo cerrar")); }}>🚫 Cerrar este día</button>}
       </div>
       {d.cerrado && <div className="pop-in" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10, padding: "10px 14px", borderRadius: 10, background: temaPal.red + "14", border: "1px solid " + temaPal.red + "66" }}>
         <span style={{ fontSize: 20 }}>🚫</span><span style={{ flex: 1, minWidth: 180 }}><b>Cerrado: {d.cerrado}.</b> No se puede reservar online. En la agenda igual podés cargar un turno si hace falta.</span>
         {(cfg ? (cfg.cerrados || []).some(x => x.fecha === dia) : true) && <button className="btn btn-g btn-sm" onClick={() => API.put("/canchas/cerrado", { fecha: dia, cerrar: false }).then(() => { cargar(); API.get("/canchas/config").then(r => setCfg(r.data)).catch(() => {}); }).catch(e => avisar(false, e.response?.data?.error || "No se pudo abrir"))}>Abrir este día</button>}
       </div>}
-      {avisoCaja(temaPal, aviso)}
+      {avisoFlotante(temaPal, aviso)}
       {nuevas.length > 0 && <div className="cli-tip pop-in" style={{ marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <span style={{ flex: 1, minWidth: 200 }}>🌐 <b>{nuevas.length === 1 ? "1 novedad online" : nuevas.length + " novedades online"}:</b> {nuevas.slice(0, 3).map(r => (r.estado === "cancelado" ? "❌ " : "") + r.nombre + " · " + r.cancha_nombre + " " + r.inicio.slice(8, 10) + "/" + r.inicio.slice(5, 7) + " " + r.inicio.slice(11, 16)).join(" · ")}</span>
         <button className="btn btn-g btn-sm" onClick={() => API.put("/canchas/nuevas/vistas").then(cargarNuevas)}>Listo, ya las vi</button>
       </div>}
       {!d.canchas.length && <div className="card"><div className="empty">Todavía no cargaste las canchas. <button className="btn btn-p btn-sm" onClick={() => irASeccion("config-canchas")}>Cargar canchas</button></div></div>}
-      {cfg && !cfg.online && d.canchas.length > 0 && <div className="cli-tip" style={{ marginBottom: 10 }}>💡 Prendé las <b>reservas online</b> y tus clientes reservan solos desde el celular: se anotan acá en la agenda. <button className="btn btn-g btn-sm" onClick={() => irASeccion("config-canchas")}>Activar</button></div>}
+      {cfg && !cfg.online && d.canchas.length > 0 && <div className="cli-tip" style={{ marginBottom: 10 }}>💡 Prendé las <b>reservas online</b> y tus clientes reservan solos desde el celular: se anotan acá en la agenda. <button className="btn btn-g btn-sm" onClick={() => irASeccion("online-canchas")}>Activar</button></div>}
       {link && <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10, fontSize: 12.5, color: temaPal.textMuted, flexWrap: "wrap" }}>🌐 Página de reservas: <a href={link} target="_blank" rel="noopener" style={{ color: temaPal.accentText, fontWeight: 700 }}>{link.replace(/^https?:\/\//, "")}</a><button className="btn btn-g btn-sm" onClick={() => { try { navigator.clipboard.writeText(link); avisar(true, "Link copiado: pegalo en Instagram o WhatsApp"); } catch (e) {} }}>Copiar link</button></div>}
 
       {esCel ? <HojaCelular abierta={!!form} onCerrar={() => setForm(null)}>{formulario}</HojaCelular> : formulario}
@@ -16731,23 +16734,28 @@ function AgendaCanchas({ paletaActual }) {
   );
 }
 
-function ConfigCanchas({ paletaActual }) {
+// Dos pantallas con la misma configuración: "canchas" (canchas, horarios, precios, días cerrados) y "online" (página de reservas)
+function ConfigCanchas({ paletaActual, parte = "canchas" }) {
   const temaPal = paletaActual || PALETA_CLARA;
   const [c, setC] = useState(null);
   const [nueva, setNueva] = useState({ nombre: "", detalle: "", precio: "" });
   const [edit, setEdit] = useState(null);
   const [cierre, setCierre] = useState({ fecha: "", motivo: "" });
+  const [guardando, setGuardando] = useState(false);
   const [aviso, avisar] = usarAviso();
   const cargar = () => API.get("/canchas/config").then(r => setC({ ...r.data, slug_pedido: r.data.slug || r.data.slug_sugerido })).catch(() => avisar(false, "No se pudo cargar"));
   useEffect(() => { cargar(); }, []);
   if (!c) return <div className="fade"><div className="pt">Canchas y reservas online</div></div>;
   const set = (k, v) => setC(x => ({ ...x, [k]: v }));
   const guardar = async () => {
-    try { const r = await API.put("/canchas/config", { ...c, slug: c.slug_pedido }); avisar(true, "Guardado"); setC(x => ({ ...x, slug: r.data.slug || x.slug })); }
+    if (guardando) return;
+    setGuardando(true);
+    try { const r = await API.put("/canchas/config", { ...c, slug: c.slug_pedido }); avisar(true, "Cambios guardados"); setC(x => ({ ...x, slug: r.data.slug || x.slug })); }
     catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+    setGuardando(false);
   };
   const guardarCancha = async (x) => {
-    try { const r = await API.post("/canchas/canchas", x); setC(v => ({ ...v, canchas: r.data })); setNueva({ nombre: "", detalle: "", precio: "" }); setEdit(null); }
+    try { const r = await API.post("/canchas/canchas", x); setC(v => ({ ...v, canchas: r.data })); setNueva({ nombre: "", detalle: "", precio: "" }); setEdit(null); avisar(true, (x.nombre || "Cancha") + " guardada"); }
     catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
   };
   const setFr = (i, k, v) => setEdit(e => ({ ...e, franjas: (e.franjas || []).map((x, j) => j === i ? { ...x, [k]: v } : x) }));
@@ -16795,12 +16803,13 @@ function ConfigCanchas({ paletaActual }) {
   const lbl = { display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", fontSize: 13.5 };
   return (
     <div className="fade" style={{ textAlign: "left", maxWidth: 820 }}>
-      <div className="dash-head"><div><div className="pt">Canchas y reservas online</div><div className="ps">Tus canchas, el horario y la página donde tus clientes reservan solos</div></div>
-        <div className="dash-actions"><button className="btn btn-p" onClick={guardar}>Guardar</button></div></div>
-      {avisoCaja(temaPal, aviso)}
+      <div className="dash-head"><div><div className="pt">{parte === "online" ? "Reservas online" : "Canchas, horarios y precios"}</div><div className="ps">{parte === "online" ? "La página donde tus clientes reservan solos desde el celular, cómo se ve y la seña" : "Tus canchas y lo que vale cada turno, qué días y en qué horario abren"}</div></div>
+        <div className="dash-actions"><button className="btn btn-p" onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar"}</button></div></div>
+      {avisoFlotante(temaPal, aviso)}
 
+      {parte !== "online" && <>
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="ct">🎾 Canchas</div>
+        <div className="ct">🎾 Canchas y precios</div>
         {c.canchas.map(x => edit && edit.id === x.id ? (
           <div key={x.id} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
             <input className="inp" style={{ flex: "2 1 140px" }} value={edit.nombre} onChange={e => setEdit(v => ({ ...v, nombre: e.target.value }))} />
@@ -16885,6 +16894,10 @@ function ConfigCanchas({ paletaActual }) {
           </div>))}</div>}
       </div>
 
+      <div className="cli-tip" style={{ marginBottom: 14 }}>🌐 La página para que tus clientes reserven solos está en <button className="btn btn-g btn-sm" onClick={() => irASeccion("online-canchas")}>Reservas online</button></div>
+      </>}
+      {parte === "online" && <>
+      {!c.canchas.length && <div className="cli-tip" style={{ marginBottom: 14 }}>Primero cargá tus canchas y sus precios. <button className="btn btn-g btn-sm" onClick={() => irASeccion("config-canchas")}>Canchas, horarios y precios</button></div>}
       <div className="card" style={{ marginBottom: 14, borderLeft: "4px solid " + (c.online ? temaPal.green : temaPal.border) }}>
         <div className="ct">🌐 Reservas online</div>
         <label style={lbl}><input type="checkbox" checked={!!c.online} onChange={e => set("online", e.target.checked)} style={{ marginTop: 3 }} /><span><b>Prender la página de reservas</b><div style={{ fontSize: 12, color: temaPal.textMuted }}>Tus clientes eligen día, hora y cancha desde el celular. Cada reserva aparece sola en la Agenda, y lo que cargás en la Agenda deja de estar libre online.</div></span></label>
@@ -16966,7 +16979,9 @@ function ConfigCanchas({ paletaActual }) {
           {ejemploSena > 0 && <div style={{ gridColumn: "1 / -1", fontSize: 12.5, color: temaPal.textMuted }}>Ejemplo: un turno de {fmt((c.canchas[0] || {}).precio || 0)} → seña de <b>{fmt(Math.min(ejemploSena, (c.canchas[0] || {}).precio || ejemploSena))}</b>.</div>}
         </div>}
       </div>}
-      <button className="btn btn-p" style={{ width: "100%" }} onClick={guardar}>Guardar</button>
+      <div className="cli-tip" style={{ marginBottom: 14 }}>🕒 Los horarios, los días cerrados y los precios de cada cancha están en <button className="btn btn-g btn-sm" onClick={() => irASeccion("config-canchas")}>Canchas, horarios y precios</button></div>
+      </>}
+      <button className="btn btn-p" style={{ width: "100%" }} onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar"}</button>
     </div>
   );
 }
@@ -30996,7 +31011,8 @@ const NAV_SECTIONS = [
     { id: "compras-obras", icon: "🧾", label: "Compras", k: "factura proveedor compra materiales cuentas a pagar ingreso", soloConstructora: true }] },
   { section: "CANCHAS", color: "#16a34a", items: [
     { id: "agenda-canchas", icon: "🎾", label: "Agenda de canchas", k: "canchas cancha padel paddle futbol tenis reservas turnos agenda turno fijo", soloCanchas: true },
-    { id: "config-canchas", icon: "⚙️", label: "Canchas y reservas online", k: "canchas precios horario reservas online pagina link seña sena mercado pago", soloCanchas: true, soloJefe: true }] },
+    { id: "config-canchas", icon: "⚙️", label: "Canchas, horarios y precios", k: "canchas precios valores tarifas franjas horario horarios dias cerrados feriados duracion turnos", soloCanchas: true, soloJefe: true },
+    { id: "online-canchas", icon: "🌐", label: "Reservas online", k: "reservas online pagina link seña sena mercado pago logo colores whatsapp", soloCanchas: true, soloJefe: true }] },
   { section: "CONSULTORIO", color: "#16a085", items: [
     { id: "agenda", icon: "📅", label: "Agenda", k: "turnos turno citas agenda pacientes consultorio", soloConsultorio: true },
     { id: "pacientes", icon: "🩺", label: "Pacientes", k: "historia clinica ficha fotos antes despues evolucion paciente", soloConsultorio: true },
@@ -47571,7 +47587,8 @@ function AppWrapper() {
     if (id === "recordatorios") return <RecordatoriosConsultorio localId={local.id} paletaActual={paletaActual} />;
     if (id === "indicadores-cons") return <IndicadoresConsultorio localId={local.id} paletaActual={paletaActual} />;
     if (id === "agenda-canchas") return <AgendaCanchas paletaActual={paletaActual} />;
-    if (id === "config-canchas") return <ConfigCanchas paletaActual={paletaActual} />;
+    if (id === "config-canchas") return <ConfigCanchas paletaActual={paletaActual} parte="canchas" />;
+    if (id === "online-canchas") return <ConfigCanchas paletaActual={paletaActual} parte="online" />;
     if (id === "config-consultorio") return <ConfigConsultorio usuario={usuario} paletaActual={paletaActual} />;
     if (id === "cocina") return <Cocina localId={local.id} paletaActual={paletaActual} />;
     if (id === "presupuestos") return <Presupuestos paletaActual={paletaActual} localId={local.id} />;
