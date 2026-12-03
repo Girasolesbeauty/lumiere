@@ -16494,6 +16494,8 @@ function AgendaCanchas({ paletaActual }) {
     try { id = sessionStorage.getItem("lumiere_cancha_abrir"); sessionStorage.removeItem("lumiere_cancha_abrir"); } catch (e) {}
     if (id) API.get("/canchas/reservas/" + id + "/cuenta").then(r => { setDia(r.data.reserva.inicio.slice(0, 10)); setVer(r.data.reserva); setCta(r.data); }).catch(() => {});
   }, []);
+  const [msjRec, setMsjRec] = useState(null);
+  useEffect(() => { API.get("/canchas/mensajes").then(r => setMsjRec(r.data)).catch(() => {}); }, []);
   if (!d) return <div className="fade"><div className="pt">Agenda de canchas</div><div className="card"><div className="empty">Cargando…</div></div></div>;
   const paso = Math.min(30, d.intervalo || 30), filas = Math.ceil((d.hasta - d.desde) / paso);
   const ahora = new Date(), esHoy = dia === diaISO(ahora), ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
@@ -16551,6 +16553,15 @@ function AgendaCanchas({ paletaActual }) {
   };
   // Cobrar: pasa al Punto de Venta con la parte de la cancha y lo que consumió cada uno (y vuelve a la ficha)
   const cobrar = (jugadores, consumos) => { try { sessionStorage.setItem("lumiere_pos_cancha_cuenta", JSON.stringify({ reserva_id: ver.id, jugadores, consumos: consumos || [] })); } catch (e) {} irASeccion("pos"); };
+  // Recordatorio con un toque desde la ficha (el mensaje es el de "Recordatorios de reservas")
+  const recordar = (r) => {
+    const m = msjRec || {};
+    const txt = llenarMensaje(m.msj_recordatorio || "Hola {nombre}! Te recordamos tu turno el {dia} a las {hora} en {cancha}. ¡Te esperamos!", { nombre: String(r.nombre || "").split(" ")[0], deporte: m.deporte || "pádel", dia: diaLargo(r.inicio.slice(0, 10)), hora: r.inicio.slice(11, 16), cancha: r.cancha_nombre || "la cancha", negocio: m.negocio || "" });
+    const link = linkWhatsapp(r.telefono, txt);
+    if (!link) return;
+    window.open(link, "_blank");
+    API.put("/canchas/reservas/" + r.id + "/recordatorio").then(() => { setVer(v => v && v.id === r.id ? { ...v, recordatorio_en: new Date().toISOString() } : v); cargar(); }).catch(() => {});
+  };
   const wa = (r) => { const tel = numeroWhatsapp(r.telefono); return tel ? "https://wa.me/" + tel + "?text=" + encodeURIComponent("¡Hola " + String(r.nombre).split(" ")[0] + "! Te escribimos por tu reserva de la " + r.cancha_nombre + " el " + diaLargo(r.inicio.slice(0, 10)) + " a las " + r.inicio.slice(11, 16) + " h 🎾") : null; };
   const pacEnc = busca.trim().length >= 2 ? clientes.filter(c => (c.nombre + " " + (c.telefono || "") + " " + (c.cuit_dni || "")).toLowerCase().includes(busca.trim().toLowerCase())).slice(0, 6) : [];
   const horasForm = Array.from({ length: filas }, (_, i) => deMin((d.desde + i * paso) % 1440));
@@ -16658,6 +16669,7 @@ function AgendaCanchas({ paletaActual }) {
         {["confirmado", "presente", "ausente"].map(e => <button key={e} className={"chip-btn" + (ver.estado === e ? " on" : "")} onClick={() => cambiar(ver, { estado: e }).then(() => cargarCta(ver.id))}>{ESTADOS_CANCHA[e].t}</button>)}
         {ver.sena_estado === "pendiente" && <button className="btn btn-p btn-sm" onClick={() => cambiar(ver, { sena_pagada: true }).then(() => cargarCta(ver.id))}>✅ Llegó la seña</button>}
         {wa(ver) && <a className="btn btn-g btn-sm" href={wa(ver)} target="_blank" rel="noopener" style={{ textDecoration: "none" }}>💬 WhatsApp</a>}
+        {wa(ver) && ["reservado", "confirmado"].includes(ver.estado) && <button className="btn btn-g btn-sm" title={ver.recordatorio_en ? "Ya se le mandó el recordatorio" : "Mandar el recordatorio del turno por WhatsApp"} onClick={() => recordar(ver)}>{ver.recordatorio_en ? "🔔 Recordado ✓" : "🔔 Recordar"}</button>}
       </div>}
 
       {viva && !c && <div className="empty" style={{ padding: 18 }}>Cargando la cuenta…</div>}
@@ -17559,7 +17571,7 @@ function RecordatoriosConsultorio({ localId, paletaActual }) {
     API.post("/consultorio/volver/contactado", { paciente_id: x.paciente_id, servicio_id: x.servicio_id }).then(cargar).catch(() => {});
   };
   if (!cfg || !turnos || !volver) return <div className="fade"><div className="skel" style={{ height: 300 }} /></div>;
-  const auto = cfg.modo_mensajes === "automatico";
+  const auto = cfg.modo_mensajes === "automatico" || cfg.modo_mensajes === "lumiere";
   const pendientes = turnos.filter(t => !t.recordatorio_en);
   return (
     <div className="fade" style={{ textAlign: "left" }}>
@@ -17610,6 +17622,164 @@ function RecordatoriosConsultorio({ localId, paletaActual }) {
   );
 }
 
+// ---------- Recordatorios de reservas (complejos de canchas) ----------
+// Con un toque (sale desde el WhatsApp del complejo) o automáticos: con la cuenta de WhatsApp Business del
+// complejo o con el servicio de Lumiere (se contrata por mes). La plantilla es la misma para los dos.
+const PLANTILLA_WA_RECORDATORIO = "Hola {{1}}! Te recordamos tu turno de {{2}} el {{3}} a las {{4}} en {{5}}. ¿Nos confirmás si venís? Si no podés, avisanos así se lo damos a otra persona. ¡Gracias!";
+function OpcionesEnvioWA({ modo, onModo, servicio, precio, temaPal, extraToque }) {
+  const opciones = [
+    ["toque", "👆 Con un toque", "Lumiere arma la lista con el mensaje listo; tocás Enviar y sale desde tu WhatsApp. Gratis." + (extraToque || "")],
+    ["lumiere", "🤖 Automático con Lumiere", servicio?.contratado ? "Salen solos desde el WhatsApp de Lumiere, sin configurar nada. Ya lo tenés contratado." : "Salen solos desde el WhatsApp de Lumiere, sin configurar nada." + (precio ? " Cuesta " + fmt(precio).replace(SIN_CEROS, "") + " por mes." : "") + " Pedilo y te lo activamos."],
+    ["automatico", "⚙️ Automático con tu cuenta", "Salen solos desde tu propio número de WhatsApp Business oficial. Requiere cuenta de Meta verificada y una plantilla aprobada; Meta te cobra cada mensaje (≈ US$0,03)."],
+  ];
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 8 }}>
+      {opciones.map(([k, t, d]) => {
+        const bloqueado = k === "lumiere" && !servicio?.contratado;
+        return (
+          <button key={k} className={"chip-btn" + (modo === k ? " on" : "")} style={{ borderRadius: 10, padding: 12, textAlign: "left", whiteSpace: "normal", opacity: bloqueado ? 0.85 : 1 }} aria-pressed={modo === k} onClick={() => onModo(k)}>
+            <div style={{ fontWeight: 800, fontSize: 14 }}>{t}{bloqueado && <span className="tag tag-neutral" style={{ marginLeft: 6 }}>no contratado</span>}</div><div style={{ fontSize: 12, fontWeight: 400, marginTop: 4 }}>{d}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+// Aviso para pedir el servicio de Lumiere (cuando lo eligen sin tenerlo)
+function PedirServicioWA({ precio, temaPal }) {
+  const txt = "Hola! Quiero contratar los recordatorios automáticos por WhatsApp de Lumiere.";
+  return (
+    <div className="cli-tip pop-in" style={{ marginTop: 12 }}>
+      📲 Todavía no lo tenés contratado{precio ? " (" + fmt(precio).replace(SIN_CEROS, "") + " por mes)" : ""}. Escribinos y te lo activamos: desde ese momento los recordatorios salen solos, sin que tengas que configurar nada.
+      <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+        <a className="btn btn-p btn-sm" style={{ textDecoration: "none" }} href={"mailto:hola@sistemalumiere.com?subject=" + encodeURIComponent("Recordatorios automáticos por WhatsApp") + "&body=" + encodeURIComponent(txt)}>✉️ Pedirlo por mail</a>
+      </div>
+    </div>
+  );
+}
+
+function RecordatoriosCanchas({ paletaActual }) {
+  const temaPal = paletaActual || PALETA_CLARA;
+  const jefe = ES_JEFE_ACTUAL || (() => { try { return ["jefe", "admin", "administrativo"].includes(JSON.parse(localStorage.getItem("lumiere_user") || "{}").rol); } catch (e) { return false; } })();
+  const [tab, setTab] = useState(() => tabInicialDe("recordatorios-canchas") || "turnos");
+  const [cfg, setCfg] = useState(null);
+  const [wa, setWa] = useState(null);
+  const [precio, setPrecio] = useState(null);
+  const [fecha, setFecha] = useState(() => sumarDias(diaISO(new Date()), 1));
+  const [lista, setLista] = useState(null);
+  const [prueba, setPrueba] = useState("");
+  const [aviso, avisar] = usarAviso();
+  const cargarCfg = () => API.get("/canchas/mensajes").then(r => { setCfg(r.data); setWa(w => w || { ...r.data, wa_token: "" }); }).catch(() => setCfg({}));
+  const cargar = () => API.get("/canchas/recordatorios?fecha=" + fecha).then(r => setLista(r.data.reservas || [])).catch(() => setLista([]));
+  useEffect(() => { cargarCfg(); API.get("/plataforma/servicio-wa").then(r => setPrecio(r.data?.precio || null)).catch(() => {}); }, []);
+  useEffect(() => { cargar(); }, [fecha]);
+  if (!cfg || !wa || !lista) return <div className="fade"><div className="skel" style={{ height: 300 }} /></div>;
+  const texto = (t) => llenarMensaje(cfg.msj_recordatorio, { nombre: String(t.nombre || "").split(" ")[0], deporte: cfg.deporte, dia: diaLargo(t.inicio.slice(0, 10)), hora: t.inicio.slice(11, 16), cancha: t.cancha_nombre || "la cancha", negocio: cfg.negocio || "" });
+  const enviar = (t) => {
+    const txt = texto(t);
+    window.open(linkWhatsapp(t.telefono, txt) || ("https://wa.me/?text=" + encodeURIComponent(txt)), "_blank");
+    API.put("/canchas/reservas/" + t.id + "/recordatorio").then(cargar).catch(() => {});
+  };
+  const confirmo = (t) => API.put("/canchas/reservas/" + t.id, { estado: "confirmado" }).then(cargar).catch(() => avisar(false, "No se pudo marcar"));
+  const auto = cfg.modo_mensajes === "automatico" || (cfg.modo_mensajes === "lumiere" && cfg.servicio?.contratado);
+  const cuandoTxt = cfg.recordatorio_cuando === "horas" ? cfg.recordatorio_horas + " " + (cfg.recordatorio_horas === 1 ? "hora" : "horas") + " antes del turno" : "el día anterior desde las " + cfg.hora_recordatorio;
+  const pendientes = lista.filter(t => !t.recordatorio_en);
+  const esManana = fecha === sumarDias(diaISO(new Date()), 1);
+  const guardar = async () => {
+    try { await API.put("/canchas/mensajes", wa); avisar(true, "✓ Guardado"); setCfg(null); setWa(null); cargarCfg(); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+  };
+  return (
+    <div className="fade" style={{ textAlign: "left" }}>
+      <div className="dash-head"><div><div className="pt">Recordatorios de reservas</div><div className="ps">{auto ? "🤖 se mandan solos por WhatsApp " + cuandoTxt : "con un toque: el mensaje sale listo desde tu WhatsApp"}</div></div></div>
+      {avisoCaja(temaPal, aviso)}
+      <div className="tabs" style={{ marginBottom: 10 }}>
+        <button className={"tab" + (tab === "turnos" ? " on" : "")} onClick={() => setTab("turnos")}>Turnos de {esManana ? "mañana" : diaLargo(fecha)} ({pendientes.length} sin avisar)</button>
+        {jefe && <button className={"tab" + (tab === "envio" ? " on" : "")} onClick={() => setTab("envio")}>⚙️ Cómo se mandan</button>}
+      </div>
+      {tab === "turnos" && (
+        <div className="card">
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+            <span className="fl" style={{ margin: 0 }}>Día</span>
+            <button className="btn btn-g btn-sm" aria-label="Día anterior" onClick={() => setFecha(f => sumarDias(f, -1))}>‹</button>
+            <input className="inp" type="date" style={{ width: 160 }} value={fecha} onChange={e => e.target.value && setFecha(e.target.value)} aria-label="Elegir día" />
+            <button className="btn btn-g btn-sm" aria-label="Día siguiente" onClick={() => setFecha(f => sumarDias(f, 1))}>›</button>
+            {fecha !== diaISO(new Date()) && <button className="mini-chip" onClick={() => setFecha(diaISO(new Date()))}>Hoy</button>}
+            {auto && <span className="tag tag-ok">🤖 Automático activado</span>}
+          </div>
+          {lista.length === 0 ? <div className="empty">No hay reservas para ese día.</div> : lista.map(t => (
+            <div key={t.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "9px 0", borderTop: "1px solid " + temaPal.border, flexWrap: "wrap" }}>
+              <b style={{ width: 48, fontVariantNumeric: "tabular-nums" }}>{t.inicio.slice(11, 16)}</b>
+              <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                <div style={{ fontWeight: 700 }}>{t.nombre} {t.estado === "confirmado" && <span className="tag tag-ok">Confirmó</span>}</div>
+                <div style={{ fontSize: 11.5, color: temaPal.textMuted }}>{t.cancha_nombre}{t.telefono ? " · " + t.telefono : " · sin teléfono"}{t.origen === "online" ? " · reservó online" : ""}</div>
+                {t.recordatorio_en ? <div style={{ fontSize: 11.5, color: temaPal.green, fontWeight: 600 }}>✓ Recordatorio enviado{t.recordatorio_auto ? " (automático)" : ""}</div>
+                  : t.recordatorio_error ? <div style={{ fontSize: 11.5, color: temaPal.red }}>⚠️ No salió automático: {t.recordatorio_error}</div> : null}
+              </div>
+              <button className={"btn btn-sm " + (t.recordatorio_en ? "btn-g" : "btn-p")} disabled={!t.telefono} title={t.telefono ? "" : "La reserva no tiene teléfono"} onClick={() => enviar(t)}>💬 {t.recordatorio_en ? "Reenviar" : "Enviar"}</button>
+              {t.estado !== "confirmado" && <button className="btn btn-g btn-sm" onClick={() => confirmo(t)}>✓ Confirmó</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      {tab === "envio" && jefe && (
+        <div className="card">
+          <div className="ct">¿Cómo se mandan los recordatorios?</div>
+          <OpcionesEnvioWA modo={wa.modo_mensajes} onModo={k => setWa(w => ({ ...w, modo_mensajes: k }))} servicio={cfg.servicio} precio={precio} temaPal={temaPal} />
+          {wa.modo_mensajes === "lumiere" && !cfg.servicio?.contratado && <PedirServicioWA precio={precio} temaPal={temaPal} />}
+          {wa.modo_mensajes !== "toque" && (
+            <div className="pop-in" style={{ marginTop: 14 }}>
+              <div className="fl">¿Cuándo se mandan?</div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <button className={"chip-btn" + (wa.recordatorio_cuando !== "horas" ? " on" : "")} onClick={() => setWa(w => ({ ...w, recordatorio_cuando: "dia_antes" }))}>El día anterior</button>
+                <button className={"chip-btn" + (wa.recordatorio_cuando === "horas" ? " on" : "")} onClick={() => setWa(w => ({ ...w, recordatorio_cuando: "horas" }))}>Unas horas antes</button>
+                {wa.recordatorio_cuando === "horas"
+                  ? <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><select className="sel" style={{ width: 80 }} value={wa.recordatorio_horas} onChange={e => setWa(w => ({ ...w, recordatorio_horas: parseInt(e.target.value) }))}>{[1, 2, 3, 4, 5, 6, 8, 12].map(h => <option key={h} value={h}>{h}</option>)}</select> horas antes del turno</label>
+                  : <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>desde las <input className="inp" type="time" style={{ width: 110 }} value={wa.hora_recordatorio} onChange={e => setWa(w => ({ ...w, hora_recordatorio: e.target.value }))} /></label>}
+              </div>
+              {wa.recordatorio_cuando === "horas" && <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 4 }}>Al que reserva con menos anticipación que eso no le llega (ya lo tiene fresco).</div>}
+            </div>
+          )}
+          {wa.modo_mensajes === "automatico" && (
+            <div className="pop-in" style={{ marginTop: 14 }}>
+              <div style={{ fontSize: 12.5, lineHeight: 1.7, marginBottom: 10 }}>
+                <b>Qué necesitás de Meta</b> (una sola vez, en business.facebook.com → WhatsApp Manager):
+                <ol style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                  <li>Un número de WhatsApp Business conectado a la API (no puede ser el mismo que usás en la app del celular).</li>
+                  <li>El <b>ID del número de teléfono</b> y un <b>token de acceso permanente</b> (de un usuario del sistema).</li>
+                  <li>Una plantilla de categoría "Utilidad", idioma Español (ARG), con este texto:</li>
+                </ol>
+                <div style={{ background: temaPal.bg, borderRadius: 8, padding: "10px 12px", margin: "6px 0 10px", fontSize: 12.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "all" }}>{PLANTILLA_WA_RECORDATORIO}</div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                <div><div className="fl">Token de acceso {cfg.wa_conectado ? "(ya cargado; dejalo vacío para no cambiarlo)" : ""}</div><input className="inp" type="password" autoComplete="off" placeholder={cfg.wa_conectado ? "••••••••" : "EAAG…"} value={wa.wa_token} onChange={e => setWa(w => ({ ...w, wa_token: e.target.value }))} /></div>
+                <div><div className="fl">ID del número de teléfono</div><input className="inp" placeholder="Ej: 109876543210987" value={wa.wa_phone_id} onChange={e => setWa(w => ({ ...w, wa_phone_id: e.target.value }))} /></div>
+                <div><div className="fl">Nombre de la plantilla</div><input className="inp" placeholder="Ej: recordatorio_turno" value={wa.wa_plantilla_recordatorio} onChange={e => setWa(w => ({ ...w, wa_plantilla_recordatorio: e.target.value }))} /></div>
+                <div><div className="fl">Idioma de la plantilla</div><input className="inp" value={wa.wa_idioma} onChange={e => setWa(w => ({ ...w, wa_idioma: e.target.value }))} /></div>
+              </div>
+            </div>
+          )}
+          <div style={{ marginTop: 14 }}>
+            <div className="fl">Mensaje para enviar con un toque</div>
+            <textarea className="inp" rows={3} value={wa.msj_recordatorio} onChange={e => setWa(w => ({ ...w, msj_recordatorio: e.target.value }))} />
+            <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 4, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              Se completan solos: {"{nombre} {deporte} {dia} {hora} {cancha} {negocio}"}
+              {wa.msj_recordatorio !== cfg.msj_defecto && <button className="mini-chip" onClick={() => setWa(w => ({ ...w, msj_recordatorio: cfg.msj_defecto }))}>Volver al mensaje original</button>}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", marginTop: 14, flexWrap: "wrap" }}>
+            {(cfg.modo_mensajes === "automatico" || (cfg.modo_mensajes === "lumiere" && cfg.servicio?.contratado)) && wa.modo_mensajes === cfg.modo_mensajes && <>
+              <input className="inp" style={{ width: 170 }} inputMode="tel" placeholder="Tu celular para probar" value={prueba} onChange={e => setPrueba(e.target.value)} />
+              <button className="btn btn-g" disabled={!prueba.trim()} onClick={() => API.post("/canchas/mensajes/probar", { telefono: prueba }).then(() => avisar(true, "✓ Mensaje de prueba enviado")).catch(e => avisar(false, e.response?.data?.error || "No salió"))}>Mandar prueba</button>
+            </>}
+            <button className="btn btn-p" disabled={wa.modo_mensajes === "lumiere" && !cfg.servicio?.contratado} onClick={guardar}>Guardar</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------- Indicadores ----------
 function IndicadoresConsultorio({ localId, paletaActual }) {
   const temaPal = paletaActual || PALETA_CLARA;
@@ -17651,6 +17821,8 @@ function ConfigConsultorio({ usuario, paletaActual }) {
   const [prof, setProf] = useState(null);
   const [wa, setWa] = useState(null);
   const [prueba, setPrueba] = useState("");
+  const [srv, setSrv] = useState(null); // servicio de WhatsApp de Lumiere: { precio, contratado, disponible }
+  useEffect(() => { API.get("/plataforma/servicio-wa").then(r => setSrv(r.data)).catch(() => setSrv({})); }, []);
   const [aviso, avisar] = usarAviso();
   const cargar = () => API.get("/consultorio/config").then(r => {
     setCfg(r.data);
@@ -17723,14 +17895,9 @@ function ConfigConsultorio({ usuario, paletaActual }) {
         <>
           <div className="card" style={{ marginBottom: 12 }}>
             <div className="ct">¿Cómo se mandan los recordatorios?</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 8 }}>
-              {[["toque", "👆 Con un toque", "Lumiere arma la lista de los turnos de mañana con el mensaje listo; tocás Enviar y sale desde el WhatsApp del consultorio. Gratis."],
-                ["automatico", "🤖 Automático", "Salen solos el día anterior por WhatsApp Business oficial. Requiere cuenta de Meta Business verificada y plantillas aprobadas; Meta cobra cada mensaje (≈ US$0,03 un recordatorio)."]].map(([k, t, d]) => (
-                <button key={k} className={"chip-btn" + (wa.modo_mensajes === k ? " on" : "")} style={{ borderRadius: 10, padding: 12, textAlign: "left", whiteSpace: "normal" }} onClick={() => setWa(w => ({ ...w, modo_mensajes: k }))}>
-                  <div style={{ fontWeight: 800, fontSize: 14 }}>{t}</div><div style={{ fontSize: 12, fontWeight: 400, marginTop: 4 }}>{d}</div>
-                </button>
-              ))}
-            </div>
+            <OpcionesEnvioWA modo={wa.modo_mensajes} onModo={k => setWa(w => ({ ...w, modo_mensajes: k }))} servicio={srv} precio={srv?.precio} temaPal={temaPal} />
+            {wa.modo_mensajes === "lumiere" && !srv?.contratado && <PedirServicioWA precio={srv?.precio} temaPal={temaPal} />}
+            {wa.modo_mensajes === "lumiere" && srv?.contratado && <div className="pop-in" style={{ marginTop: 12 }}><div className="fl">Mandarlos el día anterior desde las</div><input className="inp" type="time" style={{ width: 130 }} value={wa.hora_recordatorio} onChange={e => setWa(w => ({ ...w, hora_recordatorio: e.target.value }))} /></div>}
             {wa.modo_mensajes === "automatico" && (
               <div className="pop-in" style={{ marginTop: 14 }}>
                 <div style={{ fontSize: 12.5, lineHeight: 1.7, marginBottom: 10 }}>
@@ -17756,7 +17923,7 @@ function ConfigConsultorio({ usuario, paletaActual }) {
               </div>
             )}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
-              <button className="btn btn-p" onClick={() => accion(() => API.put("/consultorio/whatsapp", wa), "✓ Guardado: " + (wa.modo_mensajes === "automatico" ? "los recordatorios se mandan solos" : "recordatorios con un toque")).then(() => setWa(w => ({ ...w, wa_token: "" })))}>Guardar</button>
+              <button className="btn btn-p" onClick={() => accion(() => API.put("/consultorio/whatsapp", wa), "✓ Guardado: " + (wa.modo_mensajes !== "toque" ? "los recordatorios se mandan solos" : "recordatorios con un toque")).then(() => setWa(w => ({ ...w, wa_token: "" })))}>Guardar</button>
             </div>
             {cfg.modo_mensajes === "automatico" && cfg.wa_conectado && (
               <div style={{ display: "flex", gap: 8, marginTop: 12, paddingTop: 12, borderTop: "1px solid " + temaPal.border, flexWrap: "wrap", alignItems: "center" }}>
@@ -31060,6 +31227,7 @@ const NAV_SECTIONS = [
   { section: "CANCHAS", color: "#16a34a", items: [
     { id: "agenda-canchas", icon: "🎾", label: "Agenda de canchas", k: "canchas cancha padel paddle futbol tenis reservas turnos agenda turno fijo", soloCanchas: true },
     { id: "config-canchas", icon: "⚙️", label: "Canchas, horarios y precios", k: "canchas precios valores tarifas franjas horario horarios dias cerrados feriados duracion turnos", soloCanchas: true, soloJefe: true },
+    { id: "recordatorios-canchas", icon: "💬", label: "Recordatorios de reservas", k: "recordatorio recordatorios whatsapp avisar confirmar turno reserva mensaje automatico", soloCanchas: true },
     { id: "online-canchas", icon: "🌐", label: "Reservas online", k: "reservas online pagina link seña sena mercado pago logo colores whatsapp", soloCanchas: true, soloJefe: true }] },
   { section: "CONSULTORIO", color: "#16a085", items: [
     { id: "agenda", icon: "📅", label: "Agenda", k: "turnos turno citas agenda pacientes consultorio", soloConsultorio: true },
@@ -44743,7 +44911,7 @@ try { aplicarLetra(localStorage.getItem("lumiere_letra") || "normal"); } catch (
 const BOTONES_PANEL = {
   canchas: [
     ["agenda-canchas", "🎾", "Agenda", "#16a34a"], ["pos", "🛒", "Punto de venta", "#2d7a4f"], ["online-canchas", "🌐", "Reservas online", "#2471a3"],
-    ["inventory", "📦", "Stock", "#a0522d"], ["cierre", "🔒", "Cierre de caja", "#b7950b"], ["caja", "💵", "Caja", "#d35400"],
+    ["recordatorios-canchas", "💬", "Recordatorios", "#8e44ad"], ["inventory", "📦", "Stock", "#a0522d"], ["cierre", "🔒", "Cierre de caja", "#b7950b"], ["caja", "💵", "Caja", "#d35400"],
     ["clients", "👥", "Clientes", "#8e44ad"], ["config-canchas", "⚙️", "Horarios y precios", "#16a085"], ["gerente", "✨", "Mi gerente", "#c9a84c"],
   ],
   constructora: [
@@ -45804,6 +45972,10 @@ function PanelPlataforma({ paletaActual }) {
   const [notas, setNotas] = useState(null); // { negocio, texto }
   const [mods, setMods] = useState(null); // { negocio, actividad, gastronomia }
   const [secs, setSecs] = useState(null); // { negocio, ocultas: Set } secciones del menú que ese negocio no ve
+  // Servicio de recordatorios por WhatsApp de Lumiere: precio por mes y si está configurado el número
+  const [ajustes, setAjustes] = useState(null);
+  const [precioWa, setPrecioWa] = useState("");
+  useEffect(() => { API.get("/plataforma/ajustes").then(r => { setAjustes(r.data); setPrecioWa(r.data.wa_servicio_precio || ""); }).catch(() => setAjustes({})); }, []);
   const avisar = (m) => { setMsg(m); if (!m.startsWith("Error")) setTimeout(() => setMsg(x => (x === m ? "" : x)), 4000); };
   const cargar = () => API.get("/plataforma/negocios").then(r => setNegocios(r.data || [])).catch(e => { setNegocios([]); avisar("Error: " + (e.response?.data?.error || "no se pudo cargar la lista")); });
   useEffect(() => { cargar(); }, []);
@@ -45861,6 +46033,16 @@ function PanelPlataforma({ paletaActual }) {
         <KpiCard p={p} titulo="Prueba vencida" valor={String(cuenta.vencido)} color={cuenta.vencido ? p.red : p.textMuted} indice={3} sub="para contactar y activar" />
       </div>
 
+      {ajustes && (
+        <div className="chart-card" style={{ marginBottom: 12, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+            <div style={{ fontWeight: 800 }}>💬 Recordatorios automáticos por WhatsApp (servicio de Lumiere)</div>
+            <div style={{ fontSize: 12, color: p.textMuted, marginTop: 2 }}>{ajustes.wa_servicio_listo ? "✓ El número de WhatsApp de Lumiere está conectado." : "⚠️ Falta conectar el número de WhatsApp de Lumiere (variables WA_LUMIERE_TOKEN y WA_LUMIERE_PHONE_ID en el servidor). Hasta entonces no sale ningún mensaje."} Se activa en cada negocio con «💬 Activar WhatsApp automático».</div>
+          </div>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>Precio por mes <input className="inp" type="number" min="0" style={{ width: 120 }} value={precioWa} onChange={e => setPrecioWa(e.target.value)} placeholder="Ej: 15000" /></label>
+          <button className="btn btn-g btn-sm" onClick={() => API.put("/plataforma/ajustes", { wa_servicio_precio: precioWa }).then(() => avisar("✓ Precio guardado: los negocios lo ven al elegir cómo mandar los recordatorios")).catch(() => avisar("Error: no se pudo guardar el precio"))}>Guardar precio</button>
+        </div>
+      )}
       <div className="chart-card" style={{ marginBottom: 12 }}>
         <div className="cli-chips" style={{ marginBottom: 10 }}>
           {[["todos", "Todos"], ["prueba", "En prueba"], ["vencido", "Prueba vencida"], ["activo", "Activos"], ["suspendido", "Suspendidos"]].map(([k, l]) => (
@@ -45903,14 +46085,18 @@ function PanelPlataforma({ paletaActual }) {
                   {n.modulos?.constructora && <span className="tag tag-ok">🏗️ Constructora</span>}
                   <button className="btn btn-g btn-sm" onClick={() => setMods({ negocio: n, actividad: n.modulos?.actividad || "", gastronomia: !!n.modulos?.gastronomia, consultorio: !!n.modulos?.consultorio, constructora: !!n.modulos?.constructora, canchas: !!n.modulos?.canchas })}>🧩 Módulos</button>
                 </div>
-                {!n.original && (n.prueba_fija || (n.secciones_ocultas || []).length > 0) && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
+                {!n.original && (n.prueba_fija || n.wa_servicio || (n.secciones_ocultas || []).length > 0) && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
                   {n.prueba_fija && <span className="tag tag-warn">🧪 Prueba permanente · vende sin factura</span>}
+                  {n.wa_servicio && <span className="tag tag-ok">💬 WhatsApp automático</span>}
                   {(n.secciones_ocultas || []).length > 0 && <span className="tag tag-neutral" title={(n.secciones_ocultas || []).map(id => (NAV_SECTIONS.flatMap(x => x.items).find(i => i.id === id) || {}).label || id).join(", ")}>🙈 {n.secciones_ocultas.length} {n.secciones_ocultas.length === 1 ? "sección oculta" : "secciones ocultas"}</span>}
                 </div>}
                 {n.notas && <div className="cli-tip" style={{ margin: 0 }}>📝 {n.notas}</div>}
                 {!n.original && (
                   <div className="plt-acciones">
                     <button className="btn btn-g btn-sm" onClick={() => setSecs({ negocio: n, ocultas: new Set(n.secciones_ocultas || []) })}>👁️ Secciones</button>
+                    {(n.modulos?.canchas || n.modulos?.consultorio) && (n.wa_servicio
+                      ? <button className="btn btn-g btn-sm" onClick={() => { if (confirm("¿Dar de baja los recordatorios automáticos por WhatsApp de " + n.nombre + "? Dejan de salir solos (pueden seguir mandándolos con un toque).")) cambiar(n, { wa_servicio: false }, "WhatsApp automático dado de baja para " + n.nombre); }}>💬 Quitar WhatsApp automático</button>
+                      : <button className="btn btn-g btn-sm" onClick={() => { if (confirm("¿Activar los recordatorios automáticos por WhatsApp de Lumiere para " + n.nombre + "? (el servicio que se cobra por mes)")) cambiar(n, { wa_servicio: true }, "WhatsApp automático activado para " + n.nombre + ". Tienen que elegirlo en Recordatorios → Cómo se mandan"); }}>💬 Activar WhatsApp automático</button>)}
                     {n.prueba_fija
                       ? <button className="btn btn-g btn-sm" onClick={() => { if (confirm("¿Sacar a " + n.nombre + " de la prueba permanente? Vuelve a facturar en ARCA y la prueba vence en la fecha que tenga (sumale días si hace falta).")) cambiar(n, { prueba_fija: false }, n.nombre + " ya no está en prueba permanente"); }}>🧪 Quitar prueba permanente</button>
                       : n.estado !== "suspendido" && <button className="btn btn-g btn-sm" onClick={() => { if (confirm("¿Dejar a " + n.nombre + " en prueba permanente? La cuenta no vence y el Punto de Venta guarda las ventas (stock, caja, cierre y finanzas) pero nunca factura en ARCA.")) cambiar(n, { prueba_fija: true }, n.nombre + " quedó en prueba permanente"); }}>🧪 Prueba permanente</button>}
@@ -47591,7 +47777,7 @@ function AppWrapper() {
       "comisiones": "comisiones.propias", "proveedores": "proveedores.ver",
       "calculadoras": "calculadoras.ver", "productividad": "productividad.ver",
       "cupones": "cupones.ver", "promociones": "promociones.ver", "cyber": "cyber.ver", "black-friday": "promociones.ver", "bf-ofertas": "pos.ver", "postventa": "postventa.ver", "club-wa": "postventa.ver", "portal": "portal.ver",
-      "caja": "caja.ver", "caja-respaldo": "caja_respaldo.ver", "cierre": "cierre_caja.ver", "giftcards": "giftcards.ver",
+      "recordatorios-canchas": "pos.ver", "caja": "caja.ver", "caja-respaldo": "caja_respaldo.ver", "cierre": "cierre_caja.ver", "giftcards": "giftcards.ver",
       "usuarios": "usuarios.ver", "config-negocio": "config_negocio.editar",
     };
     if (["usuarios", "config-ticket", "config-insumos", "auditoria"].includes(modulo)) return false; // solo el dueno
@@ -47717,6 +47903,7 @@ function AppWrapper() {
     if (id === "indicadores-cons") return <IndicadoresConsultorio localId={local.id} paletaActual={paletaActual} />;
     if (id === "agenda-canchas") return <AgendaCanchas paletaActual={paletaActual} />;
     if (id === "config-canchas") return <ConfigCanchas paletaActual={paletaActual} parte="canchas" />;
+    if (id === "recordatorios-canchas") return <RecordatoriosCanchas paletaActual={paletaActual} />;
     if (id === "online-canchas") return <ConfigCanchas paletaActual={paletaActual} parte="online" />;
     if (id === "config-consultorio") return <ConfigConsultorio usuario={usuario} paletaActual={paletaActual} />;
     if (id === "cocina") return <Cocina localId={local.id} paletaActual={paletaActual} />;

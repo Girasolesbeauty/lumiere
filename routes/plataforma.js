@@ -27,6 +27,27 @@ function soloAdmin(req, res, next) {
 // La pantalla pregunta si tiene que mostrar el panel (no da error si no corresponde)
 router.get('/acceso', (req, res) => res.json({ admin: esAdmin(req) }));
 
+// Servicio de recordatorios por WhatsApp de Lumiere: precio por mes (lo pone el panel) y si este negocio lo tiene.
+// Lo lee cualquier usuario del negocio (para mostrar la opción en la configuración de mensajes).
+const mensajeria = require('../lib/mensajeria');
+router.get('/servicio-wa', async (req, res) => {
+  try {
+    const precio = await negocios.leerAjuste('wa_servicio_precio').catch(() => null);
+    res.json({ precio: precio ? Number(precio) : null, ...mensajeria.estadoServicio(req.negocio) });
+  } catch (e) { res.json({ precio: null, contratado: false, disponible: false }); }
+});
+router.get('/ajustes', soloAdmin, async (req, res) => {
+  const precio = await negocios.leerAjuste('wa_servicio_precio').catch(() => null);
+  res.json({ wa_servicio_precio: precio ? Number(precio) : null, wa_servicio_listo: mensajeria.servicioListo() });
+});
+router.put('/ajustes', soloAdmin, async (req, res) => {
+  try {
+    const p = Number((req.body || {}).wa_servicio_precio);
+    await negocios.guardarAjuste('wa_servicio_precio', p > 0 ? String(Math.round(p)) : null);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'No se pudo guardar' }); }
+});
+
 // Cuanto se usa cada negocio: ventas, productos y ultima venta (leido de su propio cajon)
 async function actividad(n) {
   if (!nombreSchemaValido(n.schema)) return {};
@@ -48,7 +69,7 @@ router.get('/negocios', soloAdmin, async (req, res) => {
       const r = negocios.resumen(n);
       out.push({
         id: n.id, nombre: n.nombre, estado: r.estado, plan: n.plan, prueba_hasta: n.prueba_hasta, dias_prueba: r.dias_prueba,
-        prueba_fija: r.prueba_fija, secciones_ocultas: r.secciones_ocultas,
+        prueba_fija: r.prueba_fija, secciones_ocultas: r.secciones_ocultas, wa_servicio: r.wa_servicio,
         pais: n.pais, moneda: n.moneda, email_contacto: n.email_contacto, telefono: n.telefono, notas: n.notas,
         creado_en: n.creado_en, activado_en: n.activado_en, usuarios: n.usuarios, original: Number(n.id) === 1,
         terminos: acept[n.id] ? { version: acept[n.id].version, aceptado_en: acept[n.id].aceptado_en, email: acept[n.id].email } : null,
@@ -108,6 +129,7 @@ router.put('/negocios/:id', soloAdmin, async (req, res) => {
       if (cambios.prueba_fija && !cambios.estado) cambios.estado = 'prueba';
     }
     if (Array.isArray(b.secciones_ocultas)) cambios.secciones_ocultas = limpiarSecciones(b.secciones_ocultas);
+    if (b.wa_servicio !== undefined) cambios.wa_servicio = !!b.wa_servicio;
     // Si se activa (pagó), deja de estar en prueba permanente y vuelve a facturar
     if (b.estado === 'activo' && b.prueba_fija === undefined) cambios.prueba_fija = false;
     // Mas dias de prueba: se cuentan desde hoy si ya vencio, o se suman a lo que le queda

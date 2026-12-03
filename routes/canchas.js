@@ -3,6 +3,8 @@ const router = express.Router();
 const pool = require('../config/database');
 const tienda = require('../lib/tienda');
 const K = require('../lib/canchas');
+const wa = require('../lib/whatsappOficial');
+const mensajeria = require('../lib/mensajeria');
 
 // Canchas (dentro de Lumiere): canchas y horario del complejo, agenda de turnos y la pagina publica
 // de reservas. La parte publica esta en routes/reservasPublica.js. Ver lib/canchas.js.
@@ -21,7 +23,8 @@ router.get('/config', async (req, res) => {
     const slug = await tienda.slugDeNegocio(negId(req)).catch(() => null);
     const neg = (await pool.query('SELECT nombre_negocio FROM configuracion_negocio LIMIT 1').catch(() => ({ rows: [] }))).rows[0] || {};
     const sugerido = String(neg.nombre_negocio || 'mi-complejo').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'mi-complejo';
-    res.json({ ...c, horarios: K.horariosDe(c), cerrados: (Array.isArray(c.cerrados) ? c.cerrados : []).filter(x => x && x.fecha >= K.isoDia(K.ahoraAR())), slug, slug_sugerido: sugerido, nombre_negocio: neg.nombre_negocio || '', canchas: await K.listaCanchas(false) });
+    const { wa_token, ...sinToken } = c; // el token de WhatsApp no vuelve nunca al navegador
+    res.json({ ...sinToken, horarios: K.horariosDe(c), cerrados: (Array.isArray(c.cerrados) ? c.cerrados : []).filter(x => x && x.fecha >= K.isoDia(K.ahoraAR())), slug, slug_sugerido: sugerido, nombre_negocio: neg.nombre_negocio || '', canchas: await K.listaCanchas(false) });
   } catch (e) { console.error('[canchas] config:', e.message); res.status(500).json({ error: 'No se pudo leer la configuración' }); }
 });
 
@@ -399,4 +402,114 @@ router.put('/reservas/:id/cobrado', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'No se pudo marcar como cobrado' }); }
 });
 
+// ---------- Recordatorios por WhatsApp ----------
+const MSJ_RECORDATORIO = 'Hola {nombre}! Te recordamos tu turno de {deporte} el {dia} a las {hora} en {cancha} de {negocio}. ¡Te esperamos! Si no podés venir, avisanos así liberamos la cancha.';
+const DEPORTE_TXT = { padel: 'pádel', futbol: 'fútbol', tenis: 'tenis', otro: 'cancha' };
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const nombreNegocio = async () => (((await pool.query('SELECT nombre_negocio FROM configuracion_negocio LIMIT 1').catch(() => ({ rows: [] }))).rows[0] || {}).nombre_negocio || 'el complejo');
+const diaTxt = (inicio) => { const d = new Date(String(inicio).slice(0, 10) + 'T12:00:00'); return DIAS[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
+
+// Configuración de los mensajes (sin el token)
+router.get('/mensajes', async (req, res) => {
+  try {
+    const c = await K.leerConfig();
+    res.json({ modo_mensajes: c.modo_mensajes || 'toque', wa_conectado: !!(c.wa_token && c.wa_phone_id), wa_phone_id: c.wa_phone_id || '',
+      wa_plantilla_recordatorio: c.wa_plantilla_recordatorio || '', wa_idioma: c.wa_idioma || 'es_AR', recordatorio_cuando: c.recordatorio_cuando || 'dia_antes',
+      hora_recordatorio: c.hora_recordatorio || '10:00', recordatorio_horas: c.recordatorio_horas || 3, msj_recordatorio: c.msj_recordatorio || MSJ_RECORDATORIO,
+      msj_defecto: MSJ_RECORDATORIO, deporte: DEPORTE_TXT[c.deporte] || 'pádel', negocio: await nombreNegocio(), servicio: mensajeria.estadoServicio(req.negocio) });
+  } catch (e) { console.error('[canchas] mensajes:', e.message); res.status(500).json({ error: 'No se pudo leer la configuración de mensajes' }); }
+});
+router.put('/mensajes', async (req, res) => {
+  try {
+    if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o la administración pueden cambiar esto' });
+    await K.asegurar();
+    const b = req.body || {};
+    const modo = ['automatico', 'lumiere'].includes(b.modo_mensajes) ? b.modo_mensajes : 'toque';
+    if (modo === 'lumiere' && !mensajeria.servicioContratado(req.negocio)) return res.status(400).json({ error: 'Todavía no tenés contratado el servicio de WhatsApp automático de Lumiere' });
+    const c = await K.leerConfig();
+    const token = String(b.wa_token || '').trim() || c.wa_token || null;
+    const phone = String(b.wa_phone_id || '').replace(/[^0-9]/g, '') || null;
+    const plRec = String(b.wa_plantilla_recordatorio || '').trim().slice(0, 100) || null;
+    if (modo === 'automatico' && (!token || !phone || !plRec)) return res.status(400).json({ error: 'Para usar tu propia cuenta completá el token, el ID del número y el nombre de la plantilla' });
+    const msj = String(b.msj_recordatorio || '').trim().slice(0, 600);
+    await pool.query(`UPDATE canch_config SET modo_mensajes=$1, wa_token=$2, wa_phone_id=$3, wa_plantilla_recordatorio=$4, wa_idioma=$5,
+      recordatorio_cuando=$6, hora_recordatorio=$7, recordatorio_horas=$8, msj_recordatorio=$9 WHERE id = 1`,
+      [modo, token, phone, plRec, String(b.wa_idioma || 'es_AR').trim().slice(0, 10) || 'es_AR', b.recordatorio_cuando === 'horas' ? 'horas' : 'dia_antes',
+       /^\d{2}:\d{2}$/.test(String(b.hora_recordatorio || '')) ? b.hora_recordatorio : '10:00', Math.min(24, Math.max(1, parseInt(b.recordatorio_horas) || 3)),
+       msj && msj !== MSJ_RECORDATORIO ? msj : null]);
+    res.json({ ok: true });
+  } catch (e) { console.error('[canchas] guardar mensajes:', e.message); res.status(500).json({ error: 'No se pudo guardar' }); }
+});
+router.post('/mensajes/probar', async (req, res) => {
+  try {
+    if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o la administración' });
+    const c = await K.leerConfig();
+    const k = mensajeria.cuenta(c, req.negocio);
+    if (!k) return res.status(400).json({ error: 'Primero elegí y guardá el envío automático' });
+    const r = await wa.enviarPlantilla({ ...k, telefono: req.body && req.body.telefono, parametros: ['Prueba', (DEPORTE_TXT[c.deporte] || 'pádel') + ' · Cancha 1', 'mañana', '18:00', await nombreNegocio()] });
+    res.json({ ok: true, id: r.id });
+  } catch (e) { res.status(400).json({ error: 'WhatsApp no aceptó el mensaje: ' + e.message }); }
+});
+
+// Turnos de un día (mañana por defecto) para mandar el recordatorio
+router.get('/recordatorios', async (req, res) => {
+  try {
+    await K.asegurar();
+    const fecha = K.fechaOk(req.query.fecha) ? req.query.fecha : K.sumarDias(K.isoDia(K.ahoraAR()), 1);
+    const r = await pool.query(`${K.SELECT} WHERE r.inicio >= $1::date AND r.inicio < $1::date + 1 AND r.estado IN ('reservado','confirmado') ORDER BY r.inicio, c.orden`, [fecha]);
+    res.json({ fecha, reservas: r.rows.map(K.fmt) });
+  } catch (e) { console.error('[canchas] recordatorios:', e.message); res.status(500).json({ error: 'No se pudieron cargar los recordatorios' }); }
+});
+router.put('/reservas/:id/recordatorio', async (req, res) => {
+  try {
+    await K.asegurar();
+    await pool.query('UPDATE canch_reservas SET recordatorio_en = NOW(), recordatorio_error = NULL WHERE id = $1', [parseInt(req.params.id)]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'No se pudo marcar' }); }
+});
+
+// Envío automático (lo llama jobs/consultorioMensajes.js dentro del cajón de cada negocio).
+// 'dia_antes': desde la hora elegida, a los turnos de mañana. 'horas': a los turnos que empiezan dentro de
+// las próximas N horas (si se reservaron antes de eso: al que reserva para dentro de una hora no se le recuerda).
+async function enviarAutomaticos(negocio) {
+  const c = await K.leerConfig();
+  const k = mensajeria.cuenta(c, negocio);
+  if (!k) return { omitido: true };
+  const ahora = K.ahoraAR();
+  const hoy = K.isoDia(ahora);
+  const ahoraTxt = hoy + ' ' + String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0') + ':00';
+  let filtro, params;
+  if (c.recordatorio_cuando === 'horas') {
+    const horas = Math.min(24, Math.max(1, c.recordatorio_horas || 3));
+    filtro = `r.inicio > $1::timestamp AND r.inicio <= $1::timestamp + ($2 || ' hours')::interval AND r.creado_en < r.inicio - ($2 || ' hours')::interval`;
+    params = [ahoraTxt, String(horas)];
+  } else {
+    const hhmm = ahoraTxt.slice(11, 16);
+    if (hhmm < (c.hora_recordatorio || '10:00')) return { temprano: true };
+    filtro = `r.inicio >= $1::date + 1 AND r.inicio < $1::date + 2`;
+    params = [hoy];
+  }
+  const lista = (await pool.query(`${K.SELECT} WHERE ${filtro} AND r.estado IN ('reservado','confirmado') AND r.recordatorio_en IS NULL
+    AND r.recordatorio_intentos < 3 AND COALESCE(r.telefono, '') <> '' ORDER BY r.inicio LIMIT 200`, params)).rows.map(K.fmt);
+  const neg = await nombreNegocio();
+  const deporte = DEPORTE_TXT[c.deporte] || 'pádel';
+  let enviados = 0, fallidos = 0;
+  for (const t of lista) {
+    // Se marca el intento antes de mandar: si hubiera dos servidores, no se manda dos veces
+    const marca = await pool.query('UPDATE canch_reservas SET recordatorio_intentos = recordatorio_intentos + 1 WHERE id = $1 AND recordatorio_en IS NULL RETURNING id', [t.id]);
+    if (!marca.rows.length) continue;
+    try {
+      await wa.enviarPlantilla({ ...k, telefono: t.telefono,
+        parametros: [String(t.nombre || '').split(' ')[0], deporte + ' · ' + (t.cancha_nombre || 'la cancha'), diaTxt(t.inicio), t.inicio.slice(11, 16), neg] });
+      await pool.query('UPDATE canch_reservas SET recordatorio_en = NOW(), recordatorio_auto = TRUE, recordatorio_error = NULL WHERE id = $1', [t.id]);
+      enviados++;
+    } catch (e) {
+      await pool.query('UPDATE canch_reservas SET recordatorio_error = $1 WHERE id = $2', [String(e.message).slice(0, 300), t.id]);
+      fallidos++;
+    }
+  }
+  return { enviados, fallidos };
+}
+
 module.exports = router;
+module.exports.enviarAutomaticos = enviarAutomaticos;
