@@ -13,6 +13,7 @@ function rutaLibre(req) {
   if (p === '/pagos/webhook') return true; // avisos de Mercado Pago (se verifican por la firma y consultando a Mercado Pago)
   if (p === '/portal' || p.startsWith('/portal/')) return true;
   if (p === '/legal' || p === '/legal/') return true; // los terminos se pueden leer sin sesion
+  if (p.startsWith('/reservas-publica/')) return true; // la pagina de reservas de canchas la ve cualquiera
   if (p.startsWith('/tienda-publica/') || p === '/tienda-dominio') return true; // la tienda web la ve cualquiera (el negocio sale de la direccion)
   return false;
 }
