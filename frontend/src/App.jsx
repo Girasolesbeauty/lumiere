@@ -4472,6 +4472,9 @@ function POS({ localId, usuario, paletaActual }) {
       setJustificacionesStock({}); setItemsSinStock(null); setMontoRecibidoEfectivo(""); quitarGiftCard();
         return;
       }
+      // Si venía de la ficha de un turno de cancha, en la agenda igual queda cobrado (así se puede practicar todo el circuito)
+      const ctaPrueba = (cart.find(i => i.cancha_cuenta) || {}).cancha_cuenta;
+      if (ctaPrueba) { API.put("/canchas/cobrado", { reserva_id: ctaPrueba, venta_id: null, jugadores: cart.flatMap(i => i.cancha_jugadores || []), consumos: cart.flatMap(i => i.cancha_consumo_ids || []) }).catch(() => {}); setVolverCancha(ctaPrueba); }
       const datosPrueba = {
         items: cart.filter(i => !String(i.id).startsWith("insumo-")).map(i => ({ nombre: i.nombre || i.name, cantidad: i.qty, precio_unitario: (i.precio || i.price) * (1 - (i.descuento_pct || 0) / 100) })),
         total: total, cliente: clienteSeleccionado?.nombre || null, numero: "PRUEBA", prueba: true,
