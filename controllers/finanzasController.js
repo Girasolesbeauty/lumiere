@@ -26,6 +26,7 @@ const paramsPeriodo = (mes, anio, rango) => (rango ? [rango.desde, rango.hasta] 
 const VENTA_VALIDA = (a = 'v') => `COALESCE(${a}.anulada, FALSE) = FALSE
   AND (COALESCE(${a}.es_preventa, FALSE) = FALSE OR ${a}.estado_pago = 'confirmada')
   AND COALESCE(${a}.canal, '') <> 'prueba'`;
+const TIPOS_COSTO = ['variable', 'fijo', 'administrativo', 'sueldo'];
 const NO_ANULADO = (a) => `COALESCE(${a}.anulado, FALSE) = FALSE`;
 
 const num = (x) => parseFloat(x) || 0;
@@ -735,6 +736,138 @@ const getFacturacionExterna = async (req, res) => {
 // Movimientos cargados (movimientos_caja) con busqueda y filtros, para ver/editar/borrar.
 // Las fechas "desde"/"hasta" son dias argentinos e incluyen el dia "hasta" completo
 // (antes se cortaba a las 00:00 y el ultimo dia quedaba afuera).
+// ---- Costos repetidos ----
+// Busca egresos que parecen cargados dos veces: mismo importe, pocos dias de diferencia y concepto
+// o categoria parecidos (tambien uno en la Caja de efectivo y el mismo en Finanzas). No borra nada:
+// avisa, y la persona marca "no es repetido" para que no vuelva a aparecer.
+const repetidosOkListo = porNegocio(false);
+async function asegurarRepetidosOk() {
+  if (repetidosOkListo.get()) return;
+  await pool.query(`CREATE TABLE IF NOT EXISTS finanzas_repetidos_ok (clave TEXT PRIMARY KEY, creado_en TIMESTAMP NOT NULL DEFAULT NOW())`);
+  repetidosOkListo.set(true);
+}
+const PALABRAS_VACIAS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'y', 'a', 'en', 'por', 'para', 'pago', 'con', 'al', 'mes']);
+const MESES_TXT = /\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/g;
+function palabrasConcepto(txt) {
+  const limpio = String(txt || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(MESES_TXT, ' ').replace(/[^a-z0-9ñ ]/g, ' ');
+  return limpio.split(/\s+/).filter(w => w.length > 1 && !PALABRAS_VACIAS.has(w) && !/^\d+$/.test(w));
+}
+function parecido(a, b) {
+  const A = new Set(palabrasConcepto(a)), B = new Set(palabrasConcepto(b));
+  if (!A.size || !B.size) return 0;
+  let comun = 0; A.forEach(w => { if (B.has(w)) comun++; });
+  return comun / Math.min(A.size, B.size);
+}
+const claveId = (m) => (m.origen === 'efectivo' ? 'ef-' : '') + String(m.id).replace(/^ef-/, '');
+const DIA_MS = 86400000;
+
+// Recibe los egresos y devuelve grupos de posibles repetidos (sin los pares ya descartados)
+function buscarRepetidos(egresos, descartados) {
+  const porImporte = new Map();
+  for (const m of egresos) {
+    const imp = Math.round(num(m.importe) * 100);
+    if (imp <= 0) continue;
+    if (!porImporte.has(imp)) porImporte.set(imp, []);
+    porImporte.get(imp).push(m);
+  }
+  const pares = [];
+  for (const lista of porImporte.values()) {
+    if (lista.length < 2) continue;
+    lista.sort((a, b) => a.fecha.localeCompare(b.fecha));
+    for (let i = 0; i < lista.length; i++) {
+      for (let j = i + 1; j < lista.length; j++) {
+        const a = lista[i], b = lista[j];
+        const dias = Math.round((new Date(b.fecha) - new Date(a.fecha)) / DIA_MS);
+        if (dias > 5) break;
+        const clave = [claveId(a), claveId(b)].sort().join('|');
+        if (descartados.has(clave)) continue;
+        const sim = parecido(a.concepto, b.concepto);
+        const mismaCat = a.categoria_nombre && a.categoria_nombre === b.categoria_nombre;
+        const mismoTexto = palabrasConcepto(a.concepto).join(' ') === palabrasConcepto(b.concepto).join(' ');
+        const otraCaja = (a.origen === 'efectivo') !== (b.origen === 'efectivo');
+        let nivel = null, motivo = '';
+        if (mismoTexto && dias === 0) { nivel = 'repetido'; motivo = 'Mismo concepto, mismo importe y mismo día'; }
+        else if (sim >= 0.6) { nivel = 'posible'; motivo = dias === 0 ? 'Concepto parecido y mismo importe el mismo día' : `Concepto parecido y mismo importe con ${dias} día${dias === 1 ? '' : 's'} de diferencia`; }
+        else if (otraCaja && dias <= 2) { nivel = 'posible'; motivo = 'Mismo importe en la Caja de efectivo y en Finanzas'; }
+        else if (mismaCat && dias <= 2) { nivel = 'posible'; motivo = 'Misma categoría y mismo importe' + (dias === 0 ? ' el mismo día' : ` con ${dias} día${dias === 1 ? '' : 's'} de diferencia`); }
+        if (nivel) pares.push({ a, b, clave, nivel, motivo });
+      }
+    }
+  }
+  // Se juntan en grupos (si se cargo tres veces, sale una sola alerta con los tres)
+  const grupos = [];
+  const grupoDe = new Map();
+  for (const par of pares) {
+    const ka = claveId(par.a), kb = claveId(par.b);
+    let g = grupoDe.get(ka) || grupoDe.get(kb);
+    if (!g) { g = { nivel: par.nivel, motivo: par.motivo, importe: num(par.a.importe), items: [], pares: [] }; grupos.push(g); }
+    for (const m of [par.a, par.b]) { const k = claveId(m); if (!grupoDe.has(k)) { grupoDe.set(k, g); g.items.push(m); } }
+    g.pares.push(par.clave);
+    if (par.nivel === 'repetido') { g.nivel = 'repetido'; g.motivo = par.motivo; }
+  }
+  grupos.forEach(g => g.items.sort((x, y) => x.fecha.localeCompare(y.fecha) || new Date(x.creado_en) - new Date(y.creado_en)));
+  grupos.sort((x, y) => (x.nivel === y.nivel ? y.importe - x.importe : x.nivel === 'repetido' ? -1 : 1));
+  return grupos;
+}
+
+const getPosiblesRepetidos = async (req, res) => {
+  try {
+    await asegurarRepetidosOk();
+    const { local_id } = req.query;
+    const hoyAr = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(req.query.desde || '') ? req.query.desde : new Date(Date.now() - 62 * DIA_MS).toISOString().slice(0, 10);
+    const hasta = /^\d{4}-\d{2}-\d{2}$/.test(req.query.hasta || '') ? req.query.hasta : hoyAr;
+    // Se miran 5 dias antes del rango, asi un repetido que cruza el inicio igual aparece
+    const params = [desde, hasta];
+    let filtroLocal = '', filtroLocalEf = '';
+    const localNum = normalizarLocalId(local_id);
+    if (localNum !== null) { params.push(localNum); filtroLocal = ` AND (m.local_id = $3 OR m.local_id IS NULL)`; filtroLocalEf = ` AND (e.local_id = $3 OR e.local_id IS NULL)`; }
+    const [r, ef, ok] = await Promise.all([
+      pool.query(`
+        SELECT m.id, m.concepto, m.importe, m.creado_en, m.local_id, m.forma_pago, cc.nombre AS categoria_nombre, cp.nombre AS cuenta_nombre,
+               to_char(${AR('m.creado_en')}, 'YYYY-MM-DD') AS fecha, NULL AS origen
+        FROM movimientos_caja m
+        LEFT JOIN categorias_costo cc ON m.categoria_id = cc.id
+        LEFT JOIN cuentas_pago cp ON m.cuenta_pago_id = cp.id
+        WHERE ${NO_ANULADO('m')} AND m.tipo = 'E'
+          AND NOT (m.concepto ~* '^(Venta |Gift Card|Seña|Cobro diferencia|Devolucion de diferencia|Pago (total )?comisiones)')
+          AND ${AR('m.creado_en')}::date BETWEEN ($1::date - 5) AND $2::date${filtroLocal}
+        ORDER BY m.creado_en LIMIT 3000`, params),
+      pool.query(`
+        SELECT 'ef-' || e.id AS id, e.concepto, e.importe, e.creado_en, e.local_id, 'efectivo' AS forma_pago, e.destino_origen AS categoria_nombre,
+               'Caja de efectivo' AS cuenta_nombre, to_char(${AR('e.creado_en')}, 'YYYY-MM-DD') AS fecha, 'efectivo' AS origen
+        FROM movimientos_caja_efectivo e
+        WHERE e.tipo IN ('egreso', 'E') AND ${NO_ANULADO('e')} AND COALESCE(e.destino_origen, '') <> 'Pago de comisiones'
+          AND ${AR('e.creado_en')}::date BETWEEN ($1::date - 5) AND $2::date${filtroLocalEf}
+        ORDER BY e.creado_en LIMIT 3000`, params).catch(() => ({ rows: [] })),
+      pool.query('SELECT clave FROM finanzas_repetidos_ok'),
+    ]);
+    const egresos = [...r.rows, ...ef.rows.map(row => ({ ...row, categoria_nombre: etiquetaDestinoOrigen(row.categoria_nombre) }))];
+    const descartados = new Set(ok.rows.map(x => x.clave));
+    // Solo cuentan los grupos con algun movimiento dentro del rango pedido
+    const grupos = buscarRepetidos(egresos, descartados).filter(g => g.items.some(m => m.fecha >= desde));
+    res.json({ desde, hasta, grupos });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'No se pudieron revisar los costos repetidos' });
+  }
+};
+
+// "No es repetido": guarda los pares para que esa alerta no vuelva a salir
+const postRepetidosOk = async (req, res) => {
+  try {
+    await asegurarRepetidosOk();
+    const pares = (Array.isArray(req.body?.pares) ? req.body.pares : []).filter(c => typeof c === 'string' && /^[\w-]+\|[\w-]+$/.test(c)).slice(0, 100);
+    if (!pares.length) return res.status(400).json({ error: 'Faltan los movimientos' });
+    for (const c of pares) await pool.query('INSERT INTO finanzas_repetidos_ok (clave) VALUES ($1) ON CONFLICT DO NOTHING', [c]);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'No se pudo guardar' });
+  }
+};
+
 const getMovimientosDetalle = async (req, res) => {
   try {
     const { desde, hasta, busqueda, tipo, local_id } = req.query;
@@ -760,6 +893,11 @@ const getMovimientosDetalle = async (req, res) => {
       if (localNum !== null) { params.push(localNum); query += ` AND (m.local_id = $${params.length} OR m.local_id IS NULL)`; }
     }
     if (req.query.sin_categoria === '1') query += ` AND m.categoria_id IS NULL AND m.tipo = 'E'`;
+    // Tipo de costo: variable, fijo, administrativo (administrativos y marketing) o sueldo. Solo egresos.
+    const catTipo = TIPOS_COSTO.includes(req.query.categoria_tipo) ? req.query.categoria_tipo : null;
+    if (catTipo) { params.push(catTipo); query += ` AND m.tipo = 'E' AND cc.tipo = $${params.length}`; }
+    const catId = parseInt(req.query.categoria_id);
+    if (catId) { params.push(catId); query += ` AND m.categoria_id = $${params.length}`; }
     if (busqueda && busqueda.trim()) {
       params.push('%' + busqueda.trim() + '%');
       query += ` AND (m.concepto ILIKE $${params.length} OR cc.nombre ILIKE $${params.length})`;
@@ -768,7 +906,9 @@ const getMovimientosDetalle = async (req, res) => {
     // Los egresos pagados desde la Caja de efectivo tambien suman en Finanzas (obtenerEgresos): se listan aca
     // para que el total de Movimientos de lo mismo que la tarjeta de Egresos. Son de solo lectura: se corrigen
     // o anulan desde la Caja. El pago de comisiones no va porque ya figura en movimientos_caja.
-    const conEfectivo = tipo !== 'I' && req.query.sin_categoria !== '1' && local_id !== 'compartido';
+    // Los de la Caja de efectivo no tienen categoria propia: solo cuentan como sueldo o costo variable.
+    const conEfectivo = tipo !== 'I' && req.query.sin_categoria !== '1' && local_id !== 'compartido' && !catId
+      && (!catTipo || catTipo === 'sueldo' || catTipo === 'variable');
     let qEf = null;
     if (conEfectivo) {
       const pe = [];
@@ -786,6 +926,7 @@ const getMovimientosDetalle = async (req, res) => {
       const localNum = normalizarLocalId(local_id);
       if (localNum !== null) { pe.push(localNum); sq += ` AND (e.local_id = $${pe.length} OR e.local_id IS NULL)`; }
       if (busqueda && busqueda.trim()) { pe.push('%' + busqueda.trim() + '%'); sq += ` AND (e.concepto ILIKE $${pe.length} OR e.destino_origen ILIKE $${pe.length})`; }
+      if (catTipo) sq += ` AND ${catTipo === 'sueldo' ? '' : 'NOT '}(CONCAT(e.concepto, ' ', e.destino_origen) ~* '(sueldo|aguinaldo)')`;
       sq += ' ORDER BY e.creado_en DESC LIMIT 500';
       qEf = pool.query(sq, pe);
     }
@@ -2190,4 +2331,4 @@ const getBalanceExcel = async (req, res) => {
   } catch (e) { console.error('[balance excel]', e); res.status(500).json({ error: 'No se pudo armar el Excel' }); }
 };
 
-module.exports = { getBalanceAnual, putBalanceManual, putBalanceReferencia, postLeerPlanillaBalance, getBalanceExcel, getReparto, putRepartoConfig, postRepartoSemana, postRepartoAporte, postRepartoAporteBorrar, postRepartoMovimientos, postRepartoCuentaReiniciar, postRepartoMovimiento, postRepartoAjuste, putRepartoMovimiento, deleteRepartoMovimiento, getExportarMes, getInformeMes, getBaseDecisiones, getMedallas, getRepartoSugerido, getFlujo, getFlujoEstructurado, agregarEgreso, getMiUltimoEgreso, getGastosCargados, getPuntoEquilibrio, getResumen, getComisiones, getCMV, guardarFacturacionExterna, getFacturacionExterna, getMovimientosDetalle, updateMovimiento, recategorizarMovimientos, deleteMovimiento, getAnalisisFinanciero, getComparativaMeses };
+module.exports = { getBalanceAnual, putBalanceManual, putBalanceReferencia, postLeerPlanillaBalance, getBalanceExcel, getReparto, putRepartoConfig, postRepartoSemana, postRepartoAporte, postRepartoAporteBorrar, postRepartoMovimientos, postRepartoCuentaReiniciar, postRepartoMovimiento, postRepartoAjuste, putRepartoMovimiento, deleteRepartoMovimiento, getExportarMes, getInformeMes, getBaseDecisiones, getMedallas, getRepartoSugerido, getFlujo, getFlujoEstructurado, agregarEgreso, getMiUltimoEgreso, getGastosCargados, getPuntoEquilibrio, getResumen, getComisiones, getCMV, guardarFacturacionExterna, getFacturacionExterna, getMovimientosDetalle, getPosiblesRepetidos, postRepetidosOk, updateMovimiento, recategorizarMovimientos, deleteMovimiento, getAnalisisFinanciero, getComparativaMeses };
