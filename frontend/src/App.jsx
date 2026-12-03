@@ -44712,6 +44712,11 @@ const aplicarLetra = (id) => {
 try { aplicarLetra(localStorage.getItem("lumiere_letra") || "normal"); } catch (e) {}
 
 const BOTONES_PANEL = {
+  canchas: [
+    ["agenda-canchas", "🎾", "Agenda", "#16a34a"], ["pos", "🛒", "Punto de venta", "#2d7a4f"], ["online-canchas", "🌐", "Reservas online", "#2471a3"],
+    ["inventory", "📦", "Stock", "#a0522d"], ["cierre", "🔒", "Cierre de caja", "#b7950b"], ["caja", "💵", "Caja", "#d35400"],
+    ["clients", "👥", "Clientes", "#8e44ad"], ["config-canchas", "⚙️", "Horarios y precios", "#16a085"], ["gerente", "✨", "Mi gerente", "#c9a84c"],
+  ],
   constructora: [
     ["stock-obras", "📲", "Salida rápida", "#d35400"], ["obras", "🏗️", "Obras", "#2471a3"], ["compras-obras", "🧾", "Compras", "#8e44ad"],
     ["licitaciones", "📋", "Licitaciones", "#16a085"], ["resumen-obras", "📊", "Panel", "#2d7a4f"], ["caja", "💵", "Caja", "#b7950b"], ["gerente", "✨", "Mi gerente", "#c9a84c"],
@@ -44734,8 +44739,25 @@ function PanelCelular({ secciones, usuario, localId, avisos, setPage, onMenu, on
   const temaPal = paletaActual || PALETA_CLARA;
   const [letra, setLetra] = useState(() => { try { return localStorage.getItem("lumiere_letra") || "normal"; } catch (e) { return "normal"; } });
   const [hoy, setHoy] = useState(null);
-  const tipo = CONSTRUCTORA_ACTIVO ? "constructora" : CONSULTORIO_ACTIVO ? "consultorio" : GASTRO_ACTIVO ? "gastronomia" : "comercio";
+  const tipo = CANCHAS_ACTIVO ? "canchas" : CONSTRUCTORA_ACTIVO ? "constructora" : CONSULTORIO_ACTIVO ? "consultorio" : GASTRO_ACTIVO ? "gastronomia" : "comercio";
   const permitidas = new Set(secciones.flatMap(s => s.items.map(i => i.id)));
+  // Complejo de canchas: cuántos turnos hay hoy, el próximo, lo que falta cobrar y las reservas online nuevas
+  const [canch, setCanch] = useState(null);
+  useEffect(() => {
+    if (tipo !== "canchas") return;
+    const cargar = () => Promise.all([
+      API.get("/canchas/agenda?fecha=" + diaISO(new Date())).then(r => r.data).catch(() => null),
+      API.get("/canchas/nuevas").then(r => (r.data || []).length).catch(() => 0),
+    ]).then(([a, nuevas]) => {
+      if (!a) return;
+      const vivas = (a.reservas || []).filter(r => r.estado !== "cancelado" && r.inicio.slice(0, 10) === a.fecha);
+      const d = new Date(), ahora = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      const prox = vivas.filter(r => r.fin.slice(11, 16) > ahora).sort((x, y) => x.inicio.localeCompare(y.inicio))[0];
+      const falta = vivas.reduce((t, r) => t + (r.cuenta ? r.cuenta.pendiente : 0), 0);
+      setCanch({ turnos: vivas.length, prox, falta, nuevas, cerrado: a.cerrado });
+    });
+    cargar(); const t = setInterval(() => { if (!document.hidden) cargar(); }, 30000); return () => clearInterval(t);
+  }, [tipo]);
   useEffect(() => {
     if (tipo !== "consultorio") return;
     const d = new Date(); const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -44756,7 +44778,7 @@ function PanelCelular({ secciones, usuario, localId, avisos, setPage, onMenu, on
     const sig = TAMANOS_LETRA[(i + 1) % TAMANOS_LETRA.length][0];
     setLetra(sig); aplicarLetra(sig);
   };
-  const numero = (id) => id === "recordatorios" ? (hoy?.porAvisar || 0) : id === "agenda" ? 0 : id === "inventory" ? (avisos?.compras || 0) + (avisos?.inventory || 0) : (avisos?.[id] || 0);
+  const numero = (id) => id === "online-canchas" ? (canch?.nuevas || 0) : id === "agenda-canchas" ? 0 : id === "recordatorios" ? (hoy?.porAvisar || 0) : id === "agenda" ? 0 : id === "inventory" ? (avisos?.compras || 0) + (avisos?.inventory || 0) : (avisos?.[id] || 0);
   const botones = (BOTONES_PANEL[tipo] || BOTONES_PANEL.comercio).filter(([id]) => permitidas.has(id));
   const nombre = (usuario?.nombre || "").split(" ")[0];
   const hora = new Date().getHours();
@@ -44782,6 +44804,15 @@ function PanelCelular({ secciones, usuario, localId, avisos, setPage, onMenu, on
         <button onClick={() => setPage("agenda")} style={{ width: "100%", textAlign: "left", border: "none", borderRadius: 18, padding: "16px 18px", marginBottom: 14, background: temaPal.card, boxShadow: "0 2px 10px " + temaPal.shadowSoft, fontFamily: "inherit", color: temaPal.text, cursor: "pointer" }}>
           <div style={{ fontSize: 20, fontWeight: 900 }}>{hoy.turnos === 0 ? "Hoy no hay turnos" : hoy.turnos === 1 ? "Hoy hay 1 turno" : "Hoy hay " + hoy.turnos + " turnos"}</div>
           {hoy.prox && <div style={{ fontSize: 17, marginTop: 4 }}>Próximo: <b>{hoy.prox.inicio.slice(11, 16)}</b> · {hoy.prox.paciente_nombre}</div>}
+        </button>
+      )}
+      {tipo === "canchas" && canch && (
+        <button onClick={() => setPage("agenda-canchas")} style={{ width: "100%", textAlign: "left", border: "none", borderRadius: 18, padding: "16px 18px", marginBottom: 14, background: temaPal.card, boxShadow: "0 2px 10px " + temaPal.shadowSoft, fontFamily: "inherit", color: temaPal.text, cursor: "pointer" }}>
+          <div style={{ fontSize: 20, fontWeight: 900 }}>{canch.cerrado ? "🚫 Hoy está cerrado" : canch.turnos === 0 ? "Hoy no hay turnos" : canch.turnos === 1 ? "🎾 Hoy hay 1 turno" : "🎾 Hoy hay " + canch.turnos + " turnos"}</div>
+          {canch.prox && <div style={{ fontSize: 17, marginTop: 4 }}>{canch.prox.inicio.slice(11, 16) <= String(new Date().getHours()).padStart(2, "0") + ":" + String(new Date().getMinutes()).padStart(2, "0") ? "Jugando ahora: " : "Próximo: "}<b>{canch.prox.inicio.slice(11, 16)}</b> · {canch.prox.cancha_nombre} · {canch.prox.nombre}</div>}
+          {canch.falta > 0 && <div style={{ fontSize: 16, marginTop: 4, fontWeight: 800, color: "#b9770e" }}>Falta cobrar {fmt(canch.falta)}</div>}
+          {canch.nuevas > 0 && <div style={{ fontSize: 16, marginTop: 4, fontWeight: 800, color: "#2471a3" }}>🌐 {canch.nuevas === 1 ? "1 reserva online nueva" : canch.nuevas + " reservas online nuevas"}</div>}
+          <div style={{ fontSize: 13.5, marginTop: 6, color: temaPal.textMuted }}>Tocá para ver la agenda →</div>
         </button>
       )}
       <div className="pcel-grid">
@@ -44811,6 +44842,13 @@ const BARRA_CELU_CONS = [
   { ids: ["pacientes"], icon: "🩺", label: "Pacientes" },
   { ids: ["pos"], icon: "💵", label: "Cobrar" },
 ];
+// En un complejo de canchas la barra lleva a la agenda, a cobrar y al stock del buffet
+const BARRA_CELU_CANCHAS = [
+  { ids: ["panel"], icon: "🏠", label: "Inicio" },
+  { ids: ["agenda-canchas"], icon: "🎾", label: "Agenda" },
+  { ids: ["pos"], icon: "🛒", label: "Vender" },
+  { ids: ["inventory"], icon: "📦", label: "Stock" },
+];
 // En una constructora la barra lleva a lo del dia a dia: salida rapida, obras y compras
 const BARRA_CELU_OBRAS = [
   { ids: ["panel"], icon: "🏠", label: "Inicio" },
@@ -44821,7 +44859,7 @@ const BARRA_CELU_OBRAS = [
 function BarraCelular({ secciones, page, setPage, avisos, onMas }) {
   const permitidas = new Set(secciones.flatMap(s => s.items.map(i => i.id)).concat(["panel"]));
   const usadas = new Set();
-  const botones = (CONSTRUCTORA_ACTIVO ? BARRA_CELU_OBRAS : CONSULTORIO_ACTIVO ? BARRA_CELU_CONS : BARRA_CELU).map(b => {
+  const botones = (CANCHAS_ACTIVO ? BARRA_CELU_CANCHAS : CONSTRUCTORA_ACTIVO ? BARRA_CELU_OBRAS : CONSULTORIO_ACTIVO ? BARRA_CELU_CONS : BARRA_CELU).map(b => {
     const id = b.ids.find(x => permitidas.has(x) && !usadas.has(x));
     if (!id) return null;
     usadas.add(id);
@@ -47215,14 +47253,15 @@ function AppWrapper() {
   // En el celular se arranca en el Inicio de botones grandes; en la computadora, en el Dashboard
   // Al actualizar la pagina vuelve a la seccion donde estaba (se guarda en la pestaña del navegador)
   // y la direccion (app.sistemalumiere.com/ingresos) manda: se puede compartir o guardar en favoritos
-  // Los complejos de canchas arrancan directo en la Agenda de canchas (lo que más usan)
+  // Los complejos de canchas arrancan directo en la Agenda de canchas (lo que más usan); en el celular, en su Inicio
   const arranqueLibre = useRef(false);
   const [page, setPage] = useState(() => {
     const u = paginaDeUrl();
     if (u) { if (u.pestana) { try { sessionStorage.setItem("lumiere_tab_" + u.id, u.pestana); } catch (e) {} } return u.id; }
     try { const g = sessionStorage.getItem("lumiere_pagina"); if (g) return g; } catch (e) {}
     arranqueLibre.current = true;
-    if (CANCHAS_ACTIVO) return "agenda-canchas";
+    const celu = typeof window !== "undefined" && window.innerWidth < 760;
+    if (CANCHAS_ACTIVO) return celu ? "panel" : "agenda-canchas";
     return typeof window !== "undefined" && window.innerWidth < 760 ? "panel" : CONSTRUCTORA_ACTIVO ? "resumen-obras" : "dashboard";
   });
   // Cuantas veces abre cada grupo del menu este usuario (para ordenar el menu de los vendedores).
@@ -47319,7 +47358,7 @@ function AppWrapper() {
     API.get("/modulos").then(r => {
       aplicarModulos(r.data);
       // Primera vez en este navegador (todavía no sabía que era un complejo de canchas): va a la agenda
-      if (arranqueLibre.current && CANCHAS_ACTIVO) setPage(pg => (pg === "dashboard" || pg === "panel") ? "agenda-canchas" : pg);
+      if (arranqueLibre.current && CANCHAS_ACTIVO) setPage(pg => window.innerWidth < 760 ? (pg === "dashboard" || pg === "agenda-canchas" ? "panel" : pg) : (pg === "dashboard" || pg === "panel") ? "agenda-canchas" : pg);
       arranqueLibre.current = false;
     }).catch(() => {});
   }, [usuario?.id]);
