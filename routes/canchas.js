@@ -57,6 +57,7 @@ router.put('/config', async (req, res) => {
       [senaModo, senaTipo, senaTipo === 'pct' ? Math.min(100, senaValor) : senaValor, Math.min(1440, Math.max(5, parseInt(b.sena_minutos) || 30)), transf || null]);
     // Apariencia: logo y portada como imagen chica (la achica el navegador), colores y deporte
     const img = (x, max) => /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(x || '')) && String(x).length < max ? String(x) : null;
+    if (b.jugadores !== undefined) await pool.query('UPDATE canch_config SET jugadores = $1 WHERE id = 1', [Math.min(22, Math.max(1, parseInt(b.jugadores) || 4))]);
     await pool.query('UPDATE canch_config SET logo=$1, portada=$2, acento=$3, deporte=$4 WHERE id = 1',
       [img(b.logo, 500000), img(b.portada, 1500000), /^#[0-9a-f]{6}$/i.test(String(b.acento || '')) ? b.acento : null, ['padel', 'futbol', 'tenis', 'otro'].includes(b.deporte) ? b.deporte : 'padel']);
     await pool.query(`UPDATE canch_config SET hora_desde=$1, hora_hasta=$2, duracion=$3, intervalo=$4, online=$5, titulo=$6, mensaje=$7, whatsapp=$8, color=$9, dias_adelante=$10, cancelar_horas=$11 WHERE id = 1`,
@@ -100,7 +101,11 @@ router.get('/agenda', async (req, res) => {
     // Entra todo lo que toca el horario del dia (tambien lo que pasa la medianoche)
     const r = await pool.query(`${K.SELECT} WHERE r.inicio < $2::timestamp AND r.fin > $1::timestamp ORDER BY r.inicio`,
       [K.fechaHora(fecha, Math.min(desde, 0)), K.fechaHora(fecha, Math.max(hasta, 1440))]);
-    res.json({ fecha, desde, hasta, duracion: cfg.duracion, intervalo: cfg.intervalo, canchas: await K.listaCanchas(false), reservas: r.rows.map(K.fmt) });
+    const reservas = r.rows.map(K.fmt);
+    // Cuanto pagaron y cuanto falta cobrar de cada turno (solo de los que ya tienen jugadores cargados)
+    const ctas = await K.cuentas(reservas.filter(x => x.estado !== 'cancelado'), false);
+    reservas.forEach(x => { const c = ctas.get(x.id); x.cuenta = c && c.total_jugadores ? { pagaron: c.pagaron, total: c.total_jugadores, pendiente: c.pendiente, consumos: c.consumos_pendientes } : null; });
+    res.json({ fecha, desde, hasta, duracion: cfg.duracion, intervalo: cfg.intervalo, canchas: await K.listaCanchas(false), reservas });
   } catch (e) { console.error('[canchas] agenda:', e.message); res.status(500).json({ error: 'No se pudo cargar la agenda' }); }
 });
 
@@ -182,6 +187,110 @@ router.put('/reservas/:id', async (req, res) => {
     if (b.precio !== undefined) await pool.query('UPDATE canch_reservas SET precio = $1 WHERE id = $2', [Math.max(0, K.num(b.precio)), id]);
     res.json(K.fmt((await pool.query(`${K.SELECT} WHERE r.id = $1`, [id])).rows[0]));
   } catch (e) { console.error('[canchas] cambiar reserva:', e.message); res.status(500).json({ error: 'No se pudo cambiar la reserva' }); }
+});
+
+// ---------- Cuenta del turno: jugadores, lo que consumió cada uno y quién pagó ----------
+async function cuentaDe(id) {
+  const r = (await pool.query(`${K.SELECT} WHERE r.id = $1`, [id])).rows[0];
+  if (!r) return null;
+  const x = K.fmt(r);
+  // Los turnos cobrados enteros antes de que existieran las cuentas por jugador no arman jugadores
+  return { reserva: x, ...(await K.cuentas([x], x.estado !== 'cancelado' && !x.venta_id)).get(x.id) };
+}
+router.get('/reservas/:id/cuenta', async (req, res) => {
+  try {
+    await K.asegurar();
+    const c = await cuentaDe(parseInt(req.params.id));
+    if (!c) return res.status(404).json({ error: 'No se encontró la reserva' });
+    res.json(c);
+  } catch (e) { console.error('[canchas] cuenta:', e.message); res.status(500).json({ error: 'No se pudo cargar la cuenta del turno' }); }
+});
+// Sumar o sacar un jugador (no uno que ya pagó). Lo que consumió el que sale queda "sin asignar"
+router.post('/reservas/:id/jugadores', async (req, res) => {
+  try {
+    await K.asegurar();
+    const id = parseInt(req.params.id);
+    const n = (await pool.query('SELECT COALESCE(MAX(numero), 0) + 1 AS n, COUNT(*) AS c FROM canch_jugadores WHERE reserva_id = $1', [id])).rows[0];
+    if (parseInt(n.c) >= 22) return res.status(400).json({ error: 'Ya hay demasiados jugadores' });
+    await pool.query('INSERT INTO canch_jugadores (reserva_id, numero) VALUES ($1, $2)', [id, n.n]);
+    res.json(await cuentaDe(id));
+  } catch (e) { res.status(500).json({ error: 'No se pudo sumar el jugador' }); }
+});
+router.delete('/jugadores/:id', async (req, res) => {
+  try {
+    await K.asegurar();
+    const j = (await pool.query('SELECT * FROM canch_jugadores WHERE id = $1', [parseInt(req.params.id)])).rows[0];
+    if (!j) return res.status(404).json({ error: 'No se encontró el jugador' });
+    if (j.pagado) return res.status(400).json({ error: 'Ese jugador ya pagó: no se puede sacar' });
+    const quedan = (await pool.query('SELECT COUNT(*) AS c FROM canch_jugadores WHERE reserva_id = $1', [j.reserva_id])).rows[0].c;
+    if (parseInt(quedan) <= 1) return res.status(400).json({ error: 'Tiene que quedar al menos un jugador' });
+    await pool.query('UPDATE canch_consumos SET jugador_id = NULL WHERE jugador_id = $1', [j.id]);
+    await pool.query('DELETE FROM canch_jugadores WHERE id = $1', [j.id]);
+    res.json(await cuentaDe(j.reserva_id));
+  } catch (e) { res.status(500).json({ error: 'No se pudo sacar el jugador' }); }
+});
+router.put('/jugadores/:id', async (req, res) => {
+  try {
+    await K.asegurar();
+    const b = req.body || {};
+    const j = (await pool.query('UPDATE canch_jugadores SET nombre = $1, cliente_id = $2 WHERE id = $3 RETURNING reserva_id',
+      [String(b.nombre || '').trim().slice(0, 80) || null, parseInt(b.cliente_id) || null, parseInt(req.params.id)])).rows[0];
+    if (!j) return res.status(404).json({ error: 'No se encontró el jugador' });
+    res.json(await cuentaDe(j.reserva_id));
+  } catch (e) { res.status(500).json({ error: 'No se pudo guardar el nombre' }); }
+});
+// Lo que se llevan del buffet/kiosco (una coca, una cerveza…): al precio del producto. El stock sale al cobrarlo
+router.post('/reservas/:id/consumos', async (req, res) => {
+  try {
+    await K.asegurar();
+    const id = parseInt(req.params.id), b = req.body || {};
+    const prod = (await pool.query('SELECT id, nombre, precio FROM productos WHERE id = $1', [parseInt(b.producto_id)])).rows[0];
+    if (!prod) return res.status(400).json({ error: 'Elegí un producto' });
+    const jug = parseInt(b.jugador_id) || null;
+    // A uno que ya pagó la cancha se le pueden sumar cosas: queda debiendo solo eso
+    if (jug && !(await pool.query('SELECT 1 FROM canch_jugadores WHERE id = $1 AND reserva_id = $2', [jug, id])).rows.length) return res.status(400).json({ error: 'No se encontró el jugador' });
+    const cant = Math.min(99, Math.max(1, parseInt(b.cantidad) || 1));
+    // Si ya tiene ese mismo producto sin pagar, se suma a la misma línea
+    const ya = (await pool.query('SELECT id FROM canch_consumos WHERE reserva_id = $1 AND producto_id = $2 AND jugador_id IS NOT DISTINCT FROM $3 AND NOT pagado AND precio = $4 LIMIT 1', [id, prod.id, jug, prod.precio])).rows[0];
+    if (ya) await pool.query('UPDATE canch_consumos SET cantidad = cantidad + $1 WHERE id = $2', [cant, ya.id]);
+    else await pool.query('INSERT INTO canch_consumos (reserva_id, jugador_id, producto_id, nombre, cantidad, precio, creado_por) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, jug, prod.id, prod.nombre, cant, K.num(prod.precio), await nombreUsuario(req)]);
+    res.json(await cuentaDe(id));
+  } catch (e) { console.error('[canchas] consumo:', e.message); res.status(500).json({ error: 'No se pudo agregar' }); }
+});
+router.put('/consumos/:id', async (req, res) => {
+  try {
+    await K.asegurar();
+    const c = (await pool.query('SELECT * FROM canch_consumos WHERE id = $1', [parseInt(req.params.id)])).rows[0];
+    if (!c) return res.status(404).json({ error: 'No se encontró' });
+    if (c.pagado) return res.status(400).json({ error: 'Eso ya está cobrado' });
+    const b = req.body || {};
+    if (b.jugador_id !== undefined) await pool.query('UPDATE canch_consumos SET jugador_id = $1 WHERE id = $2', [parseInt(b.jugador_id) || null, c.id]);
+    if (b.cantidad !== undefined) {
+      const n = parseInt(b.cantidad) || 0;
+      if (n <= 0) await pool.query('DELETE FROM canch_consumos WHERE id = $1', [c.id]);
+      else await pool.query('UPDATE canch_consumos SET cantidad = $1 WHERE id = $2', [Math.min(99, n), c.id]);
+    }
+    res.json(await cuentaDe(c.reserva_id));
+  } catch (e) { res.status(500).json({ error: 'No se pudo cambiar' }); }
+});
+// Lo llama el Punto de Venta al cobrar: quedan pagados esos jugadores (con su parte de la cancha) y esos consumos
+router.put('/cobrado', async (req, res) => {
+  try {
+    await K.asegurar();
+    const b = req.body || {}, venta = parseInt(b.venta_id) || null;
+    const jugs = (Array.isArray(b.jugadores) ? b.jugadores : []).map(j => ({ id: parseInt(j.id), importe: Math.max(0, K.num(j.importe)) })).filter(j => j.id > 0);
+    const cons = (Array.isArray(b.consumos) ? b.consumos : []).map(Number).filter(x => x > 0);
+    for (const j of jugs) await pool.query('UPDATE canch_jugadores SET pagado = TRUE, importe = $1, venta_id = $2, pagado_en = NOW() WHERE id = $3 AND NOT pagado', [j.importe, venta, j.id]);
+    if (cons.length) await pool.query('UPDATE canch_consumos SET pagado = TRUE, venta_id = $1 WHERE id = ANY($2) AND NOT pagado', [venta, cons]);
+    // Si en el turno ya no falta cobrar nada: queda cobrado (y "llegaron")
+    const rid = parseInt(b.reserva_id);
+    if (rid) {
+      const c = await cuentaDe(rid);
+      if (c && c.pendiente <= 0 && c.jugadores.every(j => j.pagado)) await pool.query(`UPDATE canch_reservas SET venta_id = COALESCE(venta_id, $1), visto = TRUE, estado = CASE WHEN estado IN ('reservado','confirmado') THEN 'presente' ELSE estado END WHERE id = $2`, [venta, rid]);
+    }
+    res.json({ ok: true });
+  } catch (e) { console.error('[canchas] cobrado:', e.message); res.status(500).json({ error: 'No se pudo marcar como cobrado' }); }
 });
 
 // Lo llama el Punto de Venta al cobrar el turno de la cancha
