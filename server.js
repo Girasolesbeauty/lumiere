@@ -30,6 +30,7 @@ app.use(cors({
 app.use('/api/productos/importar', express.json({ limit: '9mb' }));
 app.use('/api/finanzas/balance-anual/leer-planilla', express.json({ limit: '12mb' })); // la planilla de Excel viaja en el pedido // el Excel de productos viaja en el pedido
 app.use('/api/canchas/config', express.json({ limit: '3mb' })); // logo y foto de portada de la pagina de reservas
+app.use('/api/promociones/adviento-tienda', express.json({ limit: '20mb' })); // el calendario de Adviento viaja con la foto de regalo de cada día
 app.use(express.json({ limit: '1mb' })); // 1mb: el logo del negocio viaja como imagen chica en el pedido
 
 // Que version del codigo esta corriendo (Railway pone el commit): Lumiere la compara con la de las pantallas

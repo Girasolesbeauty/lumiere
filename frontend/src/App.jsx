@@ -35935,6 +35935,8 @@ function twAdvLiviano() {
     if (n <= 4 || m <= 3 || (navigator.connection && navigator.connection.saveData)) document.documentElement.classList.add("tw-liviano");
   } catch (e) {}
 }
+// Con el link de vista previa (?adviento=codigo) las fotos de los días que todavía no llegaron también se piden con el código
+const advQsVista = () => { try { const t = new URLSearchParams(window.location.search).get("adviento") || sessionStorage.getItem("tienda_adviento"); return t ? "?adviento=" + encodeURIComponent(t) : ""; } catch (e) { return ""; } };
 function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, onVerTodos }) {
   const secRef = useRef(null);
   // Fuera de pantalla, las luces, la nieve y el trineo se pausan (no gastan batería ni trabajan de más)
@@ -36144,7 +36146,7 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
               {info && !pctDia && !regFoto && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
               {sel.tipo === "descuento" && sel.alcance && sel.alcance.length > 0 && <p className="tw-adv-alcance">Vale en todo: <b>{sel.alcance.join(" · ")}</b></p>}
               {sel.codigo && sel.tipo === "codigo" && !(info || {}).paso && <div className="tw-adv-cod"><code>{sel.codigo}</code><button className="tw-adv-btn sec" onClick={() => { try { navigator.clipboard.writeText(sel.codigo); setCopiado(true); } catch (e) {} }}>{copiado ? "✓ Copiado" : "Copiar"}</button></div>}
-              {sel.tipo === "regalo" && sel.regalo_foto && !(info || {}).paso && <div className="tw-adv-regalos grande pct"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia} alt="" /><em><b>GRATIS</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
+              {sel.tipo === "regalo" && sel.regalo_foto && !(info || {}).paso && <div className="tw-adv-regalos grande pct"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>GRATIS</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
               {prods.length > 0 && <div className={"tw-adv-regalos" + (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "") + (sel.tipo === "descuento" ? " pct" : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
                 <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em><b>{sel.pct}%</b> OFF</em>}<i className="moñito" aria-hidden="true" />
                   {/* Primero es un regalo que se abre (con sonido) y de adentro sale el producto */}
