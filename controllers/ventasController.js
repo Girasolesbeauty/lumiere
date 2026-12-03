@@ -102,13 +102,16 @@ const getAll = async (req, res) => {
       params.push(local_id);
       query += ` AND v.local_id = $${params.length}`;
     }
+    // El mes se cuenta con la hora de Argentina (la base guarda la hora del servidor): si no, lo
+    // vendido la noche del último día del mes caía en el mes siguiente
+    const HORA_AR = `((v.creado_en AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')`;
     if (mes) {
       params.push(parseInt(mes));
-      query += ` AND EXTRACT(MONTH FROM v.creado_en) = $${params.length}`;
+      query += ` AND EXTRACT(MONTH FROM ${HORA_AR}) = $${params.length}`;
     }
     if (anio) {
       params.push(parseInt(anio));
-      query += ` AND EXTRACT(YEAR FROM v.creado_en) = $${params.length}`;
+      query += ` AND EXTRACT(YEAR FROM ${HORA_AR}) = $${params.length}`;
     }
     if (es_preventa === 'true') {
       // Con que medios pago la seña (y el saldo, si ya se entrego)

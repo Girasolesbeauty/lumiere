@@ -1675,15 +1675,18 @@ function Dashboard({ localId, paletaActual }) {
         API.get("/finanzas/facturacion-externa?" + params).catch(() => ({ data: { total: 0 } })),
         API.get("/ventas?" + paramsAnt).catch(() => ({ data: [] }))
       ]);
-      const ventas = ventasRes.data || [];
+      // Igual que en Finanzas: no cuentan las anuladas, las preventas sin entregar ni las de práctica
+      const ventaValida = (v) => !v.anulada && (!v.es_preventa || v.estado_pago === "confirmada") && v.canal !== "prueba";
+      const ventas = (ventasRes.data || []).filter(ventaValida);
       const productos = prodRes.data || [];
       const clientes = clientesRes.data || [];
       const fin = finRes.data?.resumen || { ingresos: 0, egresos: 0, neto: 0 };
-      const totalMesAnterior = (ventasAntRes.data || []).reduce((s, v) => s + parseFloat(v.total || 0), 0);
+      const ventasAnt = (ventasAntRes.data || []).filter(ventaValida);
+      const totalMesAnterior = ventasAnt.reduce((s, v) => s + parseFloat(v.total || 0), 0);
       // Para comparar parejo: del mes anterior solo se suman los dias 1..hoy (si no, el mes
       // en curso, que va por la mitad, siempre parece peor que un mes anterior completo).
       const diaHoy = new Date().getDate();
-      const totalMesAnteriorMismoPeriodo = (ventasAntRes.data || [])
+      const totalMesAnteriorMismoPeriodo = ventasAnt
         .filter(v => new Date(v.creado_en).getDate() <= diaHoy)
         .reduce((s, v) => s + parseFloat(v.total || 0), 0);
       const nombresMeses = ["", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -1727,7 +1730,7 @@ function Dashboard({ localId, paletaActual }) {
       const diasEnMes = new Date(anio, mes, 0).getDate();
       // Mismo dia del mes anterior (linea punteada de referencia en el grafico)
       const porDiaAnt = {};
-      (ventasAntRes.data || []).forEach(v => {
+      ventasAnt.forEach(v => {
         const dia = new Date(v.creado_en).getDate();
         porDiaAnt[dia] = (porDiaAnt[dia] || 0) + parseFloat(v.total || 0);
       });
