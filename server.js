@@ -54,6 +54,7 @@ app.use('/api/asistente', require('./routes/asistente'));
 app.use('/api/inventario', require('./routes/inventario'));
 app.use('/api/insumos', require('./routes/insumos'));
 app.use('/api/finanzas', require('./routes/finanzas'));
+app.use('/api/wrapped', require('./routes/wrapped'));
 app.use('/api/cupones', require('./routes/cupones'));
 app.use('/api/fidelizacion', require('./routes/fidelizacion'));
 app.use('/api/postventa', require('./routes/postventa'));
