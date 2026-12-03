@@ -198,6 +198,11 @@ const EJEMPLOS = {
     ['Cinta métrica 5 m', 'Stanley', 'Herramientas', 6200, 3300, 20], ['Pintura látex blanca 10 L', 'Alba', 'Pinturas', 46900, 31500, 8], ['Rodillo pintor 22 cm', 'Rodillos', 'Pinturas', 4500, 2200, 25],
     ['Cable unipolar 2,5 mm x 100 m', 'Pirelli', 'Electricidad', 52900, 36400, 7], ['Lámpara LED 9 W', 'Philips', 'Electricidad', 2300, 1100, 60], ['Tornillos autoperforantes x100', 'Fix', 'Bulonería', 3900, 1900, 30], ['Candado 50 mm', 'Yale', 'Seguridad', 8900, 4700, 16],
   ] },
+  buffet: { nombre: 'Buffet de complejo deportivo', items: [
+    ['Coca-Cola 1 L', 'Coca-Cola', 'Bebidas', 3500, 2100, 36], ['Coca-Cola 500 ml', 'Coca-Cola', 'Bebidas', 2200, 1300, 48], ['Agua mineral 1 L', 'Villavicencio', 'Bebidas', 1800, 900, 48],
+    ['Agua mineral 500 ml', 'Villavicencio', 'Bebidas', 1200, 600, 60], ['Cerveza 1 L', 'Quilmes', 'Cervezas', 4500, 2700, 36], ['Cerveza lata 473 ml', 'Quilmes', 'Cervezas', 2800, 1600, 48],
+    ['Gatorade 500 ml', 'Gatorade', 'Bebidas', 2600, 1500, 30], ['Sprite 1 L', 'Sprite', 'Bebidas', 3300, 2000, 24], ['Alfajor', 'Jorgito', 'Snacks', 1200, 650, 40], ['Pelotas de pádel x3', 'Head', 'Accesorios', 14900, 9500, 12],
+  ] },
 };
 const asegurarDemo = () => pool.query('ALTER TABLE productos ADD COLUMN IF NOT EXISTS es_demo BOOLEAN NOT NULL DEFAULT FALSE');
 
