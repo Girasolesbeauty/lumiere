@@ -15,6 +15,17 @@ const fechaD = (iso) => new Date(iso.slice(0, 10) + "T12:00:00");
 const diaLargo = (iso) => { const d = fechaD(iso); return DIAS_L[d.getDay()] + " " + d.getDate() + " de " + MESES[d.getMonth()]; };
 const hoyISO = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 const senaDe = (c, precio) => { const s = c && c.sena; if (!s || !(precio > 0)) return 0; return Math.min(precio, Math.round(s.tipo === "monto" ? s.valor : precio * s.valor / 100)); };
+// Número para WhatsApp (wa.me): con 549 adelante y sin el 0 ni el 15 de Argentina.
+// "2964 15-555111", "02964 555111", "+54 9 2964 555111" → 5492964555111
+export const numeroWhatsapp = (tel) => {
+  const crudo = String(tel || "").replace(/\D/g, "");
+  let n = crudo.replace(/^00/, "");
+  if (!n) return "";
+  if (n.startsWith("54")) { n = n.slice(2); if (n.startsWith("9")) n = n.slice(1); }
+  n = n.replace(/^0/, "");
+  if (n.length === 12) for (const a of n.startsWith("11") ? [2] : [3, 4, 2]) if (n.slice(a, a + 2) === "15") { n = n.slice(0, a) + n.slice(a + 2); break; }
+  return n.length === 10 ? "549" + n : crudo;
+};
 const guardadas = (slug) => { try { return JSON.parse(localStorage.getItem("rv_mias_" + slug) || "[]"); } catch (e) { return []; } };
 const guardar = (slug, lista) => { try { localStorage.setItem("rv_mias_" + slug, JSON.stringify(lista.slice(0, 10))); } catch (e) { /* sin storage */ } };
 
@@ -280,7 +291,7 @@ export default function ReservasPublica({ slug }) {
   const img = (u) => /^imagen\//.test(u) ? base + "/" + u : u;
   const emoji = c.deporte === "futbol" ? "⚽" : c.deporte === "otro" ? "🏟️" : "🎾";
   const hoy = hoyISO(), manana = (() => { const d = fechaD(hoy); d.setDate(d.getDate() + 1); return d.toLocaleDateString("en-CA"); })();
-  const waLink = (txt) => "https://wa.me/" + String(c.whatsapp).replace(/\D/g, "") + "?text=" + encodeURIComponent(txt);
+  const waLink = (txt) => "https://wa.me/" + numeroWhatsapp(c.whatsapp) + "?text=" + encodeURIComponent(txt);
   const proximas = mias.filter(m => m.inicio && m.inicio.slice(0, 10) >= hoy).slice(0, 4);
 
   return (

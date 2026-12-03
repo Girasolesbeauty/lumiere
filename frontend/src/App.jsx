@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { getProductos, createVenta, getClientes, getFlujo, getPuntoEquilibrio, agregarEgreso, getResumenFinanzas, getVentas, getAlertasStock, getCupones, createCupon, updateCupon, getRanking, getReglas, createRegla as createReglaWA, updateRegla as updateReglaWA, login, register } from "./api";
 import API from "./api";
 import { ADV_ILUS } from "./advIlus";
-import ReservasPublica from "./ReservasPublica";
+import ReservasPublica, { numeroWhatsapp } from "./ReservasPublica";
 import { sAbrirVentana, sRegalo, sSelloDia, sEstrella, sCascabeles, sNevada, sHover, sClic, sPop, sBurbuja, sPapel, sCinta, sSuave, sBrillo, sNota } from "./advSonidos";
 import JsBarcode from "jsbarcode";
 import { BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart, ReferenceLine } from "recharts";
@@ -3736,7 +3736,7 @@ function POS({ localId, usuario, paletaActual }) {
       let cambio = false;
       const out = prev.map(i => {
         // (el precio cambiado a mano o redondeado en efectivo se respeta)
-        if (i.es_kit || i.es_ajuste || i.presupuesto_id || i.gastro_ids || i.turno_id || i.cancha_reserva_id || i.tienda_pedido || i.redondeado || i.precio_manual || !(parseInt(i.id) > 0) || String(i.id).startsWith("insumo")) return i;
+        if (i.es_kit || i.es_ajuste || i.presupuesto_id || i.gastro_ids || i.turno_id || i.cancha_reserva_id || i.cancha_cuenta || i.tienda_pedido || i.redondeado || i.precio_manual || !(parseInt(i.id) > 0) || String(i.id).startsWith("insumo")) return i;
         const base = i.precio_base !== undefined ? i.precio_base : (i.precio ?? i.price);
         const objetivo = precioDeLista(listaSel, parseInt(i.id), base);
         if (i.precio_base === base && i.precio === objetivo) return i;
@@ -4576,6 +4576,12 @@ function POS({ localId, usuario, paletaActual }) {
       // Si la venta salio de un turno de la agenda, el turno queda cobrado (y atendido)
       cart.filter(i => i.turno_id).forEach(i => API.put("/consultorio/turnos/" + i.turno_id + "/cobrado", { venta_id: ventaRes.data.id }).catch(() => {}));
       cart.filter(i => i.cancha_reserva_id).forEach(i => API.put("/canchas/reservas/" + i.cancha_reserva_id + "/cobrado", { venta_id: ventaRes.data.id }).catch(() => {}));
+      // Si la venta salio de la cuenta de un turno de cancha: esos jugadores y esos consumos quedan pagados
+      const ctaCancha = (cart.find(i => i.cancha_cuenta) || {}).cancha_cuenta;
+      if (ctaCancha) {
+        API.put("/canchas/cobrado", { reserva_id: ctaCancha, venta_id: ventaRes.data.id, jugadores: cart.flatMap(i => i.cancha_jugadores || []), consumos: cart.flatMap(i => i.cancha_consumo_ids || []) }).catch(() => {});
+        setVolverCancha(ctaCancha);
+      }
       // Si la venta salio de una mesa, esos items quedan cobrados (y si no queda nada, se libera la mesa)
       const gastroIds = cart.flatMap(i => i.gastro_ids || []);
       if (gastroIds.length) API.put("/gastro/items-pagados", { item_ids: gastroIds, venta_id: ventaRes.data.id }).catch(() => {});
@@ -4882,6 +4888,42 @@ function POS({ localId, usuario, paletaActual }) {
       setTimeout(() => setMensaje(""), 6000);
     }).catch(() => setMensaje("No se pudo cargar la reserva"));
   }, []);
+  // Si vienen de la ficha de un turno de cancha: entra la parte de la cancha de cada jugador elegido y lo que consumió
+  const [volverCancha, setVolverCancha] = useState(null);
+  useEffect(() => {
+    if (!productos.length) return;
+    let pedido = null;
+    try { pedido = JSON.parse(sessionStorage.getItem("lumiere_pos_cancha_cuenta") || "null"); sessionStorage.removeItem("lumiere_pos_cancha_cuenta"); } catch (e) {}
+    if (!pedido || !pedido.reserva_id) return;
+    API.get("/canchas/reservas/" + pedido.reserva_id + "/cuenta").then(r => {
+      const cu = r.data, rid = cu.reserva.id, js = new Set((pedido.jugadores || []).map(Number)), cs = new Set((pedido.consumos || []).map(Number));
+      const hora = cu.reserva.inicio.slice(11, 16), lineas = [], sinPlata = [];
+      cu.jugadores.filter(j => js.has(j.id)).forEach(j => {
+        j.consumos.filter(c => !c.pagado).forEach(c => cs.add(c.id));
+        if (j.pagado) return;
+        if (j.parte > 0) lineas.push({ id: "ajuste-cancha-j" + j.id, es_ajuste: true, cancha_cuenta: rid, cancha_jugadores: [{ id: j.id, importe: j.parte }], nombre: "🎾 " + cu.reserva.cancha_nombre + " " + hora + " · " + j.nombre, precio: j.parte, qty: 1, disponible: 9999 });
+        else sinPlata.push({ id: j.id, importe: 0 });
+      });
+      const todos = cu.jugadores.flatMap(j => j.consumos).concat(cu.sin_asignar).filter(c => cs.has(c.id) && !c.pagado), porProd = {};
+      todos.forEach(c => {
+        const clave = c.producto_id ? c.producto_id + "|" + c.precio : "libre-" + c.id;
+        if (!porProd[clave]) {
+          const prod = c.producto_id && productos.find(p => String(p.id) === String(c.producto_id));
+          porProd[clave] = prod ? { ...prod, precio: c.precio, precio_base: c.precio, qty: 0, cancha_cuenta: rid, cancha_consumo_ids: [] }
+            : { id: "ajuste-cancha-c" + c.id, es_ajuste: true, nombre: c.nombre, precio: c.precio, disponible: 9999, qty: 0, cancha_cuenta: rid, cancha_consumo_ids: [] };
+          lineas.push(porProd[clave]);
+        }
+        porProd[clave].qty += c.cantidad;
+        porProd[clave].cancha_consumo_ids.push(c.id);
+      });
+      if (!lineas.length) { setMensaje("No queda nada por cobrar de esos jugadores"); return; }
+      if (sinPlata.length) lineas[0] = { ...lineas[0], cancha_jugadores: (lineas[0].cancha_jugadores || []).concat(sinPlata) };
+      setCart(lineas);
+      const quienes = cu.jugadores.filter(j => js.has(j.id)).map(j => j.nombre);
+      setMensaje("🎾 " + cu.reserva.cancha_nombre + " " + hora + (quienes.length === 1 ? ": cobrale a " + quienes[0] : quienes.length ? ": " + quienes.length + " jugadores" : "") + ". Revisá y cobrá.");
+      setTimeout(() => setMensaje(""), 7000);
+    }).catch(() => setMensaje("No se pudo cargar la cuenta del turno"));
+  }, [productos.length > 0]);
   // Si vienen de Mesas con "Cobrar", entran los items elegidos de la cuenta (y el pago dividido en partes)
   useEffect(() => {
     if (!productos.length) return;
@@ -6245,6 +6287,13 @@ function POS({ localId, usuario, paletaActual }) {
       {mensaje && (
         <div style={{ background: mensaje.includes("Error") ? "#c0392b12" : "#2d7a4f12", border: "1px solid " + (mensaje.includes("Error") ? "#c0392b" : "#2d7a4f"), borderRadius: 6, padding: "10px 16px", marginBottom: 16, fontSize: 12, color: mensaje.includes("Error") ? "#c0392b" : "#2d7a4f" }}>
           {mensaje}
+        </div>
+      )}
+      {volverCancha && !cart.length && (
+        <div className="pop-in" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", background: "#2d7a4f12", border: "1px solid #2d7a4f", borderRadius: 8, padding: "10px 14px", marginBottom: 14 }}>
+          <span style={{ flex: 1, minWidth: 180, fontSize: 13 }}>🎾 Listo, quedó anotado en la ficha del turno.</span>
+          <button className="btn btn-p btn-sm" onClick={() => { try { sessionStorage.setItem("lumiere_cancha_abrir", String(volverCancha)); } catch (e) {} setVolverCancha(null); irASeccion("agenda-canchas"); }}>Volver a la agenda</button>
+          <button className="btn btn-g btn-sm" onClick={() => setVolverCancha(null)} aria-label="Cerrar">✕</button>
         </div>
       )}
       {pedidoWeb && referenciaVenta === "Tienda web " + pedidoWeb.codigo && (
@@ -10545,10 +10594,8 @@ const diasDesdeFecha = (f) => (f ? Math.floor((Date.now() - new Date(f).getTime(
 const textoHace = (d) => (d === null ? "nunca" : d === 0 ? "hoy" : d === 1 ? "ayer" : d < 30 ? "hace " + d + " días" : d < 365 ? "hace " + Math.round(d / 30) + (Math.round(d / 30) === 1 ? " mes" : " meses") : "hace más de un año");
 const cumpleEsteMes = (f) => { if (!f) return false; const d = new Date(f); return d.getUTCMonth() === new Date().getMonth(); };
 const linkWhatsapp = (tel, texto) => {
-  let n = String(tel || "").replace(/[^0-9]/g, "");
+  const n = numeroWhatsapp(tel);
   if (!n) return null;
-  if (n.startsWith("0")) n = n.slice(1);
-  if (!n.startsWith("54")) n = "549" + n;
   return "https://wa.me/" + n + (texto ? "?text=" + encodeURIComponent(texto) : "");
 };
 const inicialesDe = (nombre) => String(nombre || "?").replace(/,/g, " ").split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join("");
@@ -16308,6 +16355,40 @@ const CSS_CANCHAS = `
 .ca-ahora::before{content:"";position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:#e74c3c}
 @keyframes caEntra{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
 @keyframes caLate{0%,100%{box-shadow:0 0 0 3px #f5c518}50%{box-shadow:0 0 0 6px rgba(245,197,24,.35)}}
+.ca-ficha{width:min(920px,100%);max-height:calc(100vh - 40px);overflow-y:auto;text-align:left}
+.ca-resumen{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 10px}
+.ca-resumen .ca-pild{border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:800;background:var(--hov);white-space:nowrap}
+.ca-jugs{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px}
+.ca-jug{position:relative;min-width:0;border:1.5px solid var(--bd);border-radius:14px;padding:10px 11px 11px;background:var(--card);display:flex;flex-direction:column;gap:6px;transition:border-color .2s,background .2s,transform .2s;animation:caEntra .3s both}
+.ca-jug.pago{border-color:#16a34a;background:linear-gradient(180deg,#16a34a14,transparent 70%)}
+.ca-jug.debe{border-color:#f39c12aa}
+.ca-jug-top{display:flex;align-items:center;gap:7px}
+.ca-num{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:12.5px;color:#fff;background:var(--ac)}
+.ca-jug.pago .ca-num{background:#16a34a}
+.ca-nom{flex:1;min-width:0;border:none;background:transparent;font:inherit;font-weight:800;font-size:14px;color:inherit;padding:3px 4px;border-radius:6px;outline:none}
+.ca-nom:hover,.ca-nom:focus{background:var(--hov)}
+.ca-est{font-size:10.5px;font-weight:900;border-radius:6px;padding:2px 7px;white-space:nowrap;text-transform:uppercase;letter-spacing:.3px}
+.ca-lin{display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.3}
+.ca-lin span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ca-lin .ca-mas{border:none;background:var(--hov);color:inherit;width:22px;height:22px;border-radius:6px;cursor:pointer;font-weight:900;line-height:1;padding:0;font-family:inherit}
+.ca-lin .ca-mas:hover{background:var(--bd)}
+.ca-lin.paga{opacity:.6}
+@media (hover:hover){.ca-lin .ca-mas{display:none}.ca-lin:hover .ca-mas{display:inline-block}}
+.ca-tot{display:flex;align-items:center;justify-content:space-between;gap:6px;border-top:1px dashed var(--bd);padding-top:7px;margin-top:auto}
+.ca-tot b{font-size:15px;font-variant-numeric:tabular-nums}
+.ca-add{border:1.5px dashed var(--bd);background:transparent;border-radius:9px;padding:5px 8px;font:inherit;font-size:12px;font-weight:700;color:inherit;opacity:.75;cursor:pointer;text-align:left}
+.ca-add:hover{opacity:1;border-color:var(--ac)}
+.ca-picker{border:1.5px solid var(--ac);border-radius:12px;padding:8px;background:var(--card);animation:caEntra .2s both}
+.ca-prods{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;max-height:170px;overflow-y:auto}
+.ca-prod{border:1px solid var(--bd);background:var(--card);border-radius:999px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer;color:inherit;transition:transform .12s,background .12s}
+.ca-prod:hover{background:var(--hov);transform:translateY(-1px)}
+.ca-prod small{opacity:.65;margin-left:4px}
+.ca-x{position:absolute;top:6px;right:6px;border:none;background:none;color:inherit;opacity:.35;cursor:pointer;font-size:13px;padding:2px 4px}
+.ca-x:hover{opacity:.9}
+.ca-pagobar{height:6px;border-radius:4px;background:var(--hov);overflow:hidden;flex:1;min-width:80px}
+.ca-pagobar i{display:block;height:100%;background:#16a34a;border-radius:4px;transition:width .5s cubic-bezier(.2,.8,.2,1)}
+@media (max-width:760px){.ca-jugs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ca-jug{padding:9px 8px 10px;min-width:0}.ca-nom{font-size:13px}.ca-lin{font-size:11.5px;gap:4px}.ca-tot b{font-size:13.5px}.ca-lin.ed{flex-wrap:wrap;row-gap:3px}.ca-lin.ed span:first-child{flex-basis:100%;white-space:normal}.ca-lin.ed b{margin-left:auto}.ca-tot .btn{padding:6px 9px}.ca-num{width:22px;height:22px;font-size:11px}.ca-resumen .ca-pild{font-size:11.5px;padding:4px 9px}}
+@media (max-width:370px){.ca-jugs{grid-template-columns:1fr}}
 `;
 
 function AgendaCanchas({ paletaActual }) {
@@ -16318,6 +16399,10 @@ function AgendaCanchas({ paletaActual }) {
   const [clientes, setClientes] = useState([]);
   const [form, setForm] = useState(null);
   const [ver, setVer] = useState(null);
+  const [cta, setCta] = useState(null); // cuenta del turno abierto: jugadores, consumos, quién pagó
+  const [prods, setProds] = useState(null);
+  const [eligiendo, setEligiendo] = useState(null); // { jugador_id } con el buscador de productos abierto
+  const [buscaProd, setBuscaProd] = useState("");
   const [nuevas, setNuevas] = useState([]);
   const [busca, setBusca] = useState("");
   const [aviso, avisar] = usarAviso();
@@ -16340,6 +16425,12 @@ function AgendaCanchas({ paletaActual }) {
   // Cada 20 segundos: así las reservas online aparecen solas
   useEffect(() => { cargar(); cargarNuevas(); const t = setInterval(() => { if (!document.hidden) { cargar(); cargarNuevas(); } }, 20000); return () => clearInterval(t); }, [dia]);
 
+  // Al volver del Punto de Venta, se abre de nuevo la ficha de ese turno
+  useEffect(() => {
+    let id = null;
+    try { id = sessionStorage.getItem("lumiere_cancha_abrir"); sessionStorage.removeItem("lumiere_cancha_abrir"); } catch (e) {}
+    if (id) API.get("/canchas/reservas/" + id + "/cuenta").then(r => { setDia(r.data.reserva.inicio.slice(0, 10)); setVer(r.data.reserva); setCta(r.data); }).catch(() => {});
+  }, []);
   if (!d) return <div className="fade"><div className="pt">Agenda de canchas</div><div className="card"><div className="empty">Cargando…</div></div></div>;
   const paso = d.intervalo || 30, filas = Math.ceil((d.hasta - d.desde) / paso);
   const ahora = new Date(), esHoy = dia === diaISO(ahora), ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
@@ -16348,6 +16439,7 @@ function AgendaCanchas({ paletaActual }) {
   const plataDia = vivas.filter(r => r.estado !== "ausente").reduce((s, r) => s + (r.precio || 0), 0);
   const ocupacion = d.canchas.length ? Math.round(100 * vivas.filter(r => r.estado !== "ausente").reduce((s, r) => s + (minDe(r.fin) - minDe(r.inicio)), 0) / (d.canchas.length * (d.hasta - d.desde))) : 0;
   const nuevaIds = new Set(nuevas.map(x => x.id));
+  const faltaCobrar = vivas.reduce((t, r) => t + (r.cuenta ? r.cuenta.pendiente : 0), 0);
 
   const nuevo = (cancha_id, min) => {
     setVer(null); setBusca("");
@@ -16365,9 +16457,19 @@ function AgendaCanchas({ paletaActual }) {
     try { const x = await API.put("/canchas/reservas/" + r.id, cambios); setVer(x.data); cargar(); cargarNuevas(); }
     catch (e) { avisar(false, e.response?.data?.error || "No se pudo cambiar"); }
   };
-  const abrir = (r) => { setForm(null); setVer(r); if (!r.visto) API.put("/canchas/reservas/" + r.id, { visto: true }).then(() => { cargarNuevas(); }).catch(() => {}); };
-  const cobrar = (r) => { try { sessionStorage.setItem("lumiere_pos_cancha", String(r.id)); } catch (e) {} irASeccion("pos"); };
-  const wa = (r) => { const tel = String(r.telefono || "").replace(/\D/g, ""); return tel ? "https://wa.me/" + (tel.length <= 10 ? "54" + tel : tel) + "?text=" + encodeURIComponent("¡Hola " + String(r.nombre).split(" ")[0] + "! Te escribimos por tu reserva de la " + r.cancha_nombre + " el " + diaLargo(r.inicio.slice(0, 10)) + " a las " + r.inicio.slice(11, 16) + " h 🎾") : null; };
+  const cargarCta = (id) => API.get("/canchas/reservas/" + id + "/cuenta").then(r => { setCta(r.data); setVer(r.data.reserva); }).catch(() => setCta(null));
+  const abrir = (r) => { setForm(null); setVer(r); setCta(null); setEligiendo(null); cargarCta(r.id); if (!r.visto) API.put("/canchas/reservas/" + r.id, { visto: true }).then(() => { cargarNuevas(); }).catch(() => {}); };
+  const cerrarFicha = () => { setVer(null); setCta(null); setEligiendo(null); };
+  const opCta = async (fn) => { try { const r = await fn(); if (r && r.data && r.data.jugadores) { setCta(r.data); } cargar(); } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); } };
+  const abrirPicker = (jugador_id) => { setBuscaProd(""); setEligiendo({ jugador_id }); if (!prods) API.get("/productos").then(r => setProds((r.data || []).filter(p => p.activo !== false && !p.es_demo))).catch(() => setProds([])); };
+  const frecuentes = () => { try { return JSON.parse(localStorage.getItem("ca_frecuentes") || "[]"); } catch (e) { return []; } };
+  const sumarConsumo = (prod, jugador_id) => {
+    try { const f = frecuentes().filter(x => x !== prod.id); f.unshift(prod.id); localStorage.setItem("ca_frecuentes", JSON.stringify(f.slice(0, 10))); } catch (e) {}
+    opCta(() => API.post("/canchas/reservas/" + ver.id + "/consumos", { producto_id: prod.id, cantidad: 1, jugador_id }));
+  };
+  // Cobrar: pasa al Punto de Venta con la parte de la cancha y lo que consumió cada uno (y vuelve a la ficha)
+  const cobrar = (jugadores, consumos) => { try { sessionStorage.setItem("lumiere_pos_cancha_cuenta", JSON.stringify({ reserva_id: ver.id, jugadores, consumos: consumos || [] })); } catch (e) {} irASeccion("pos"); };
+  const wa = (r) => { const tel = numeroWhatsapp(r.telefono); return tel ? "https://wa.me/" + tel + "?text=" + encodeURIComponent("¡Hola " + String(r.nombre).split(" ")[0] + "! Te escribimos por tu reserva de la " + r.cancha_nombre + " el " + diaLargo(r.inicio.slice(0, 10)) + " a las " + r.inicio.slice(11, 16) + " h 🎾") : null; };
   const pacEnc = busca.trim().length >= 2 ? clientes.filter(c => (c.nombre + " " + (c.telefono || "") + " " + (c.cuit_dni || "")).toLowerCase().includes(busca.trim().toLowerCase())).slice(0, 6) : [];
   const horasForm = Array.from({ length: filas }, (_, i) => deMin((d.desde + i * paso) % 1440));
   const link = cfg && cfg.online && cfg.slug ? linkReservas(cfg.slug) : "";
@@ -16402,37 +16504,113 @@ function AgendaCanchas({ paletaActual }) {
       </div>
     </div>);
 
-  const detalle = ver && (() => { const est = ESTADOS_CANCHA[ver.estado] || ESTADOS_CANCHA.reservado; return (
-    <div className="card pop-in" style={{ borderLeft: "5px solid " + est.c, marginBottom: esCel ? 0 : 12 }}>
+  const estilos = { "--bd": temaPal.border, "--bd2": temaPal.border + "99", "--card": temaPal.card, "--hov": temaPal.accent + "14", "--ac": temaPal.accent };
+  const detalle = ver && (() => {
+    const est = ESTADOS_CANCHA[ver.estado] || ESTADOS_CANCHA.reservado, c = cta && cta.reserva.id === ver.id ? cta : null;
+    const jugs = c ? c.jugadores : [], sinA = c ? c.sin_asignar.filter(x => !x.pagado) : [], sinAP = c ? c.sin_asignar.filter(x => x.pagado) : [];
+    const pagaron = jugs.filter(j => j.pagado && j.debe <= 0).length;
+    const deben = jugs.filter(j => j.debe > 0);
+    const viva = ver.estado !== "cancelado";
+    const pf = (prods || []).filter(p => !buscaProd.trim() || normTxt(p.nombre + " " + (p.marca || "") + " " + (p.codigo_barras || "")).includes(normTxt(buscaProd)));
+    const fr = frecuentes().map(id => (prods || []).find(p => p.id === id)).filter(Boolean);
+    const lista = (buscaProd.trim() ? pf : fr.concat(pf.filter(p => !fr.includes(p)))).slice(0, 24);
+    const picker = (jid) => eligiendo && eligiendo.jugador_id === jid && (
+      <div className="ca-picker">
+        <div style={{ display: "flex", gap: 6 }}>
+          <input className="inp" autoFocus placeholder="🔎 Coca, cerveza, agua…" value={buscaProd} onChange={e => setBuscaProd(e.target.value)} style={{ flex: 1, padding: "6px 9px", fontSize: 13 }} aria-label="Buscar producto" />
+          <button className="btn btn-g btn-sm" onClick={() => setEligiendo(null)} aria-label="Cerrar">✕</button>
+        </div>
+        <div className="ca-prods">
+          {!prods && <span style={{ fontSize: 12, opacity: .6 }}>Cargando productos…</span>}
+          {prods && !lista.length && <span style={{ fontSize: 12, opacity: .6 }}>{buscaProd ? "No hay productos con ese nombre" : "Cargá los productos del buffet en Inventario"}</span>}
+          {lista.map(p => <button key={p.id} className="ca-prod" onClick={() => sumarConsumo(p, jid)}>{p.nombre}<small>{fmt(parseFloat(p.precio) || 0)}</small></button>)}
+        </div>
+      </div>);
+    const lineaConsumo = (x, editable) => (
+      <div key={x.id} className={"ca-lin" + (x.pagado ? " paga" : editable ? " ed" : "")}>
+        <span title={x.nombre}>{x.cantidad > 1 ? x.cantidad + "× " : "🥤 "}{x.nombre}</span>
+        {editable && !x.pagado && <>
+          <button className="ca-mas" aria-label={"Sacar un " + x.nombre} onClick={() => opCta(() => API.put("/canchas/consumos/" + x.id, { cantidad: x.cantidad - 1 }))}>−</button>
+          <button className="ca-mas" aria-label={"Sumar un " + x.nombre} onClick={() => opCta(() => API.put("/canchas/consumos/" + x.id, { cantidad: x.cantidad + 1 }))}>+</button>
+        </>}
+        <b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(x.precio * x.cantidad)}</b>
+      </div>);
+    return (
+    <div className={"card" + (esCel ? "" : " ca-ficha pop-in")} style={{ ...estilos, borderTop: "5px solid " + est.c, marginBottom: 0 }} onClick={e => e.stopPropagation()}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 17, fontWeight: 900 }}>{ver.nombre} {ver.origen === "online" && <span className="badge" style={{ background: temaPal.accentDim || "#eef", color: temaPal.accentText, fontSize: 11, verticalAlign: 2 }}>🌐 Reservó online</span>} {ver.grupo && <span className="badge" style={{ fontSize: 11, verticalAlign: 2 }}>🔁 Turno fijo</span>}</div>
-          <div style={{ fontSize: 12.5, color: temaPal.textMuted }}>{ver.cancha_nombre} · {diaLargo(ver.inicio.slice(0, 10))} · {ver.inicio.slice(11, 16)}–{ver.fin.slice(11, 16)}{ver.precio ? " · " + fmt(ver.precio) : ""}{ver.telefono ? " · 📱 " + ver.telefono : ""}{ver.codigo ? " · Código " + ver.codigo : ""}</div>
-          {ver.sena > 0 && <div style={{ fontSize: 12.5, marginTop: 5, fontWeight: 700, color: ver.sena_estado === "pagada" ? temaPal.green : temaPal.warn }}>{ver.sena_estado === "pagada" ? "✅ Seña pagada: " + fmt(ver.sena) + (ver.sena_medio === "mp" ? " (Mercado Pago)" : "") + " · resta " + fmt(Math.max(0, (ver.precio || 0) - ver.sena)) : ver.sena_estado === "pendiente" ? "⏳ Seña pendiente: " + fmt(ver.sena) + (ver.sena_medio === "mp" ? " por Mercado Pago" : " por transferencia") : "Seña " + (ver.sena_estado || "") + ": " + fmt(ver.sena)}</div>}
+          <div style={{ fontSize: 18, fontWeight: 900 }}>🎾 {ver.cancha_nombre} · {ver.inicio.slice(11, 16)}–{ver.fin.slice(11, 16)} {ver.origen === "online" && <span className="badge" style={{ background: temaPal.accentDim || "#eef", color: temaPal.accentText, fontSize: 11, verticalAlign: 2 }}>🌐 Online</span>} {ver.grupo && <span className="badge" style={{ fontSize: 11, verticalAlign: 2 }}>🔁 Turno fijo</span>}</div>
+          <div style={{ fontSize: 12.5, color: temaPal.textMuted }}>Reservó <b style={{ color: temaPal.text }}>{ver.nombre}</b> · {diaLargo(ver.inicio.slice(0, 10))}{ver.precio ? " · " + fmt(ver.precio) : ""}{ver.telefono ? " · 📱 " + ver.telefono : ""}{ver.codigo ? " · Código " + ver.codigo : ""}</div>
+          {ver.sena > 0 && <div style={{ fontSize: 12.5, marginTop: 5, fontWeight: 700, color: ver.sena_estado === "pagada" ? temaPal.green : temaPal.warn }}>{ver.sena_estado === "pagada" ? "✅ Seña pagada: " + fmt(ver.sena) + (ver.sena_medio === "mp" ? " (Mercado Pago)" : "") + " · se descuenta de la cancha" : ver.sena_estado === "pendiente" ? "⏳ Seña pendiente: " + fmt(ver.sena) + (ver.sena_medio === "mp" ? " por Mercado Pago" : " por transferencia") : "Seña " + (ver.sena_estado || "") + ": " + fmt(ver.sena)}</div>}
           {ver.nota && <div style={{ fontSize: 12.5, marginTop: 4 }}>📝 {ver.nota}</div>}
-          {ver.venta_id && <div style={{ fontSize: 12, marginTop: 4, color: temaPal.green, fontWeight: 700 }}>💵 Cobrado</div>}
         </div>
-        <button className="btn btn-g btn-sm" onClick={() => setVer(null)} aria-label="Cerrar">✕</button>
+        <button className="btn btn-g btn-sm" onClick={cerrarFicha} aria-label="Cerrar">✕</button>
       </div>
-      {ver.estado !== "cancelado" && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 10 }}>
-        {["confirmado", "presente", "ausente"].map(e => <button key={e} className={"chip-btn" + (ver.estado === e ? " on" : "")} onClick={() => cambiar(ver, { estado: e })}>{ESTADOS_CANCHA[e].t}</button>)}
-      </div>}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-        {ver.sena_estado === "pendiente" && <button className="btn btn-p btn-sm" onClick={() => cambiar(ver, { sena_pagada: true })}>✅ Llegó la seña</button>}
-        {!ver.venta_id && ver.estado !== "cancelado" && <button className="btn btn-p btn-sm" onClick={() => cobrar(ver)}>💵 Cobrar{ver.sena_estado === "pagada" ? " el resto" : ""}</button>}
+      {viva && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 10 }}>
+        {["confirmado", "presente", "ausente"].map(e => <button key={e} className={"chip-btn" + (ver.estado === e ? " on" : "")} onClick={() => cambiar(ver, { estado: e }).then(() => cargarCta(ver.id))}>{ESTADOS_CANCHA[e].t}</button>)}
+        {ver.sena_estado === "pendiente" && <button className="btn btn-p btn-sm" onClick={() => cambiar(ver, { sena_pagada: true }).then(() => cargarCta(ver.id))}>✅ Llegó la seña</button>}
         {wa(ver) && <a className="btn btn-g btn-sm" href={wa(ver)} target="_blank" rel="noopener" style={{ textDecoration: "none" }}>💬 WhatsApp</a>}
-        {ver.estado !== "cancelado" && <button className="btn btn-g btn-sm" style={{ color: temaPal.red }} onClick={() => { if (confirm("¿Cancelar esta reserva? La cancha queda libre (también online).")) cambiar(ver, { estado: "cancelado" }); }}>Cancelar</button>}
-        {ver.estado !== "cancelado" && ver.grupo && <button className="btn btn-g btn-sm" style={{ color: temaPal.red }} onClick={() => { if (confirm("¿Cancelar este turno fijo y todas las semanas que siguen?")) cambiar(ver, { estado: "cancelado", todas: true }); }}>Cancelar turno fijo</button>}
-        {ver.estado === "cancelado" && <button className="btn btn-g btn-sm" onClick={() => cambiar(ver, { estado: "reservado" })}>Volver a reservar</button>}
+      </div>}
+
+      {viva && !c && <div className="empty" style={{ padding: 18 }}>Cargando la cuenta…</div>}
+      {viva && c && <>
+        <div className="ca-resumen">
+          {jugs.length > 0 && <span className="ca-pild" style={{ background: pagaron === jugs.length && c.pendiente <= 0 ? "#16a34a22" : undefined, color: pagaron === jugs.length && c.pendiente <= 0 ? "#16a34a" : undefined }}>{pagaron === jugs.length && c.pendiente <= 0 ? "✅ Pagaron todos" : "💵 Pagaron " + pagaron + " de " + jugs.length}</span>}
+          {jugs.length > 0 && <div className="ca-pagobar" aria-hidden="true"><i style={{ width: (100 * pagaron / jugs.length) + "%" }} /></div>}
+          {c.pendiente > 0 ? <span className="ca-pild" style={{ background: "#f39c1222", color: "#b9770e" }}>Falta cobrar {fmt(c.pendiente)}</span> : ver.venta_id && !jugs.length ? <span className="ca-pild" style={{ background: "#16a34a22", color: "#16a34a" }}>💵 Cobrado</span> : null}
+        </div>
+        {jugs.length > 0 && <div className="ca-jugs">
+          {jugs.map(j => {
+            const sinPagar = j.consumos.filter(x => !x.pagado);
+            return (
+            <div key={j.id} className={"ca-jug" + (j.debe <= 0 ? " pago" : j.pagado ? "" : " debe")}>
+              {!j.pagado && jugs.length > 1 && !j.consumos.length && <button className="ca-x" title="Sacar jugador" aria-label={"Sacar a " + j.nombre} onClick={() => opCta(() => API.delete("/canchas/jugadores/" + j.id))}>✕</button>}
+              <div className="ca-jug-top" style={{ paddingRight: 16 }}>
+                <span className="ca-num">{j.debe <= 0 ? "✓" : j.numero}</span>
+                <input className="ca-nom" defaultValue={j.nombre} key={j.id + j.nombre} aria-label={"Nombre del jugador " + j.numero} onFocus={e => /^Jugador \d+$/.test(e.target.value) && e.target.select()} onBlur={e => { const v = e.target.value.trim(); if (v && v !== j.nombre) opCta(() => API.put("/canchas/jugadores/" + j.id, { nombre: v })); }} onKeyDown={e => e.key === "Enter" && e.target.blur()} />
+              </div>
+              <div><span className="ca-est" style={j.debe <= 0 ? { background: "#16a34a22", color: "#16a34a" } : { background: "#f39c1222", color: "#b9770e" }}>{j.debe <= 0 ? "Pagó" : j.pagado ? "Debe consumos" : "Debe"}</span></div>
+              <div className={"ca-lin" + (j.pagado ? " paga" : "")}><span>🎾 Cancha</span><b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(j.parte)}</b></div>
+              {j.consumos.map(x => lineaConsumo(x, true))}
+              {picker(j.id) || <button className="ca-add" onClick={() => abrirPicker(j.id)}>+ Coca, cerveza…</button>}
+              <div className="ca-tot">
+                {j.debe > 0 ? <><b>{fmt(j.debe)}</b><button className="btn btn-p btn-sm" onClick={() => cobrar([j.id], sinPagar.map(x => x.id))}>Cobrar</button></>
+                  : <span style={{ fontSize: 12, color: "#16a34a", fontWeight: 800 }}>✅ {fmt(j.parte + j.consumos.reduce((t, x) => t + x.precio * x.cantidad, 0))}</span>}
+              </div>
+            </div>); })}
+        </div>}
+        {(sinA.length > 0 || sinAP.length > 0 || (eligiendo && eligiendo.jugador_id === 0)) && <div style={{ marginTop: 12, border: "1.5px dashed " + temaPal.border, borderRadius: 12, padding: 10 }}>
+          <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6 }}>🥤 Consumos sin asignar <span style={{ fontWeight: 500, fontSize: 12, color: temaPal.textMuted }}>· elegí de quién es cada uno</span></div>
+          {sinA.map(x => <div key={x.id} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 5 }}>
+            <div style={{ flex: "1 1 180px" }}>{lineaConsumo(x, true)}</div>
+            {jugs.length > 0 && <select className="sel" style={{ width: "auto", padding: "4px 8px", fontSize: 12.5 }} value="" onChange={e => e.target.value && opCta(() => API.put("/canchas/consumos/" + x.id, { jugador_id: parseInt(e.target.value) }))} aria-label={"De quién es " + x.nombre}>
+              <option value="">¿De quién es?</option>{jugs.map(j => <option key={j.id} value={j.id}>{j.nombre}</option>)}
+            </select>}
+            <button className="btn btn-g btn-sm" onClick={() => cobrar([], [x.id])}>Cobrar suelto</button>
+          </div>)}
+          {sinAP.map(x => lineaConsumo(x, false))}
+          {picker(0)}
+        </div>}
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12, alignItems: "center" }}>
+          {jugs.length > 0 && jugs.length < 22 && <button className="btn btn-g btn-sm" onClick={() => opCta(() => API.post("/canchas/reservas/" + ver.id + "/jugadores"))}>+ Jugador</button>}
+          {!(eligiendo && eligiendo.jugador_id === 0) && <button className="btn btn-g btn-sm" onClick={() => abrirPicker(0)}>🥤 Consumo sin asignar</button>}
+          <span style={{ flex: 1 }} />
+          {c.pendiente > 0 && (deben.length > 1 || sinA.length > 0) && <button className="btn btn-p" onClick={() => cobrar(deben.map(j => j.id), sinA.map(x => x.id))}>💵 Cobrar todo junto · {fmt(c.pendiente)}</button>}
+        </div>
+      </>}
+
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 14, paddingTop: 10, borderTop: "1px solid " + temaPal.border }}>
+        {viva && <button className="btn btn-g btn-sm" style={{ color: temaPal.red }} onClick={() => { if (confirm("¿Cancelar esta reserva? La cancha queda libre (también online).")) cambiar(ver, { estado: "cancelado" }); }}>Cancelar reserva</button>}
+        {viva && ver.grupo && <button className="btn btn-g btn-sm" style={{ color: temaPal.red }} onClick={() => { if (confirm("¿Cancelar este turno fijo y todas las semanas que siguen?")) cambiar(ver, { estado: "cancelado", todas: true }); }}>Cancelar turno fijo</button>}
+        {!viva && <button className="btn btn-g btn-sm" onClick={() => cambiar(ver, { estado: "reservado" }).then(() => cargarCta(ver.id))}>Volver a reservar</button>}
       </div>
     </div>); })();
 
-  const estilos = { "--bd": temaPal.border, "--bd2": temaPal.border + "99", "--card": temaPal.card, "--hov": temaPal.accent + "14" };
   return (
     <div className="fade" style={{ textAlign: "left", ...estilos }}>
       <style>{CSS_CANCHAS}</style>
       <div className="dash-head">
-        <div><div className="pt">Agenda de canchas</div><div className="ps">{diaLargo(dia)} · {vivas.length} {vivas.length === 1 ? "reserva" : "reservas"} · {ocupacion}% ocupado{plataDia ? " · " + fmt(plataDia) : ""}</div></div>
+        <div><div className="pt">Agenda de canchas</div><div className="ps">{diaLargo(dia)} · {vivas.length} {vivas.length === 1 ? "reserva" : "reservas"} · {ocupacion}% ocupado{plataDia ? " · " + fmt(plataDia) : ""}{faltaCobrar > 0 ? <> · <b style={{ color: "#b9770e" }}>falta cobrar {fmt(faltaCobrar)}</b></> : null}</div></div>
         <div className="dash-actions" style={{ flexWrap: "wrap" }}>
           <button className="btn btn-g" aria-label="Día anterior" onClick={() => setDia(x => sumarDias(x, -1))}>◀</button>
           <button className="btn btn-g" onClick={() => setDia(diaISO(new Date()))}>Hoy</button>
@@ -16451,7 +16629,7 @@ function AgendaCanchas({ paletaActual }) {
       {link && <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10, fontSize: 12.5, color: temaPal.textMuted, flexWrap: "wrap" }}>🌐 Página de reservas: <a href={link} target="_blank" rel="noopener" style={{ color: temaPal.accentText, fontWeight: 700 }}>{link.replace(/^https?:\/\//, "")}</a><button className="btn btn-g btn-sm" onClick={() => { try { navigator.clipboard.writeText(link); avisar(true, "Link copiado: pegalo en Instagram o WhatsApp"); } catch (e) {} }}>Copiar link</button></div>}
 
       {esCel ? <HojaCelular abierta={!!form} onCerrar={() => setForm(null)}>{formulario}</HojaCelular> : formulario}
-      {esCel ? <HojaCelular abierta={!!ver} onCerrar={() => setVer(null)}>{detalle}</HojaCelular> : detalle}
+      {esCel ? <HojaCelular abierta={!!ver} onCerrar={cerrarFicha}>{detalle}</HojaCelular> : ver && <Ventana className="pos-overlay" style={{ zIndex: 300 }} onClick={cerrarFicha} role="dialog" aria-label="Ficha del turno">{detalle}</Ventana>}
 
       {d.canchas.length > 0 && <div className="ca-grid" ref={grillaRef} style={{ gridTemplateColumns: "56px repeat(" + d.canchas.length + ", minmax(" + (esCel ? 128 : 150) + "px, 1fr))" }}>
         <div className="ca-h" style={{ left: 0, zIndex: 4, position: "sticky" }} />
@@ -16471,7 +16649,7 @@ function AgendaCanchas({ paletaActual }) {
                   style={{ top: (i0 - d.desde) / paso * ROW + 2, height: (i1 - i0) / paso * ROW - 4, background: r.sena_estado === "pendiente" ? "repeating-linear-gradient(135deg," + est.c + " 0 10px," + est.c + "cc 10px 20px)" : est.c, opacity: r.estado === "ausente" ? .55 : 1 }}>
                   <b>{r.nombre}</b>
                   <span>{r.inicio.slice(11, 16)}–{r.fin.slice(11, 16)}</span>
-                  <div>{r.grupo && <span className="ca-et">🔁 Fijo</span>}{r.sena_estado === "pendiente" && <span className="ca-et">⏳ Seña</span>}{r.sena_estado === "pagada" && <span className="ca-et">✅ Señado</span>}{r.venta_id && <span className="ca-et">💵</span>}</div>
+                  <div>{r.grupo && <span className="ca-et">🔁 Fijo</span>}{r.sena_estado === "pendiente" && <span className="ca-et">⏳ Seña</span>}{r.sena_estado === "pagada" && !r.cuenta && <span className="ca-et">✅ Señado</span>}{r.cuenta ? (r.cuenta.pendiente <= 0 && r.cuenta.pagaron === r.cuenta.total ? <span className="ca-et" style={{ background: "#fff", color: "#16a34a" }}>✅ Pagado</span> : <span className="ca-et">💵 {r.cuenta.pagaron}/{r.cuenta.total}</span>) : r.venta_id && <span className="ca-et">💵</span>}{r.cuenta && r.cuenta.consumos > 0 && <span className="ca-et">🥤 {r.cuenta.consumos}</span>}</div>
                 </button>);
             })}
           </div>))}
@@ -16570,7 +16748,8 @@ function ConfigCanchas({ paletaActual }) {
               : <div style={{ display: "flex", gap: 6, alignItems: "center" }}><span style={{ fontSize: 13, color: temaPal.textMuted }}>{window.location.origin}/?reservas=</span><input className="inp" style={{ flex: 1 }} value={c.slug_pedido} onChange={e => set("slug_pedido", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} /></div>}
           </div>
           <div><div className="fl">Título</div><input className="inp" placeholder={c.nombre_negocio || "Ej: Pádel del Sur"} value={c.titulo || ""} onChange={e => set("titulo", e.target.value)} /></div>
-          <div><div className="fl">WhatsApp del complejo</div><input className="inp" inputMode="tel" placeholder="Ej: 5492964123456" value={c.whatsapp || ""} onChange={e => set("whatsapp", e.target.value)} /></div>
+          <div><div className="fl">WhatsApp del complejo</div><input className="inp" inputMode="tel" placeholder="Ej: 2964 15 555111" value={c.whatsapp || ""} onChange={e => set("whatsapp", e.target.value)} />
+            {c.whatsapp && <div style={{ fontSize: 11.5, marginTop: 4, color: temaPal.textMuted }}>Los clientes te escriben a <b>+{numeroWhatsapp(c.whatsapp)}</b> · <a href={"https://wa.me/" + numeroWhatsapp(c.whatsapp)} target="_blank" rel="noopener" style={{ color: temaPal.accentText, fontWeight: 700 }}>Probar</a></div>}</div>
           <div style={{ gridColumn: "1 / -1" }}><div className="fl">Mensaje de bienvenida</div><input className="inp" placeholder="Ej: 4 canchas techadas con blindex. ¡Te esperamos!" value={c.mensaje || ""} onChange={e => set("mensaje", e.target.value)} /></div>
           <div><div className="fl">Color</div><input type="color" value={c.color || "#16a34a"} onChange={e => set("color", e.target.value)} style={{ width: 60, height: 38, border: "none", background: "none", cursor: "pointer" }} /></div>
           <div><div className="fl">Se puede reservar hasta</div><select className="sel" value={c.dias_adelante} onChange={e => set("dias_adelante", parseInt(e.target.value))}>{[3, 7, 14, 21, 30].map(n => <option key={n} value={n}>{n} días antes</option>)}</select></div>
@@ -46855,10 +47034,14 @@ function AppWrapper() {
   // En el celular se arranca en el Inicio de botones grandes; en la computadora, en el Dashboard
   // Al actualizar la pagina vuelve a la seccion donde estaba (se guarda en la pestaña del navegador)
   // y la direccion (app.sistemalumiere.com/ingresos) manda: se puede compartir o guardar en favoritos
+  // Los complejos de canchas arrancan directo en la Agenda de canchas (lo que más usan)
+  const arranqueLibre = useRef(false);
   const [page, setPage] = useState(() => {
     const u = paginaDeUrl();
     if (u) { if (u.pestana) { try { sessionStorage.setItem("lumiere_tab_" + u.id, u.pestana); } catch (e) {} } return u.id; }
     try { const g = sessionStorage.getItem("lumiere_pagina"); if (g) return g; } catch (e) {}
+    arranqueLibre.current = true;
+    if (CANCHAS_ACTIVO) return "agenda-canchas";
     return typeof window !== "undefined" && window.innerWidth < 760 ? "panel" : CONSTRUCTORA_ACTIVO ? "resumen-obras" : "dashboard";
   });
   // Cuantas veces abre cada grupo del menu este usuario (para ordenar el menu de los vendedores).
@@ -46952,7 +47135,12 @@ function AppWrapper() {
       try { localStorage.setItem("lumiere_un_local", UN_SOLO_LOCAL ? "1" : "0"); } catch (e) {}
       setNombresLocalesVersion(v => v + 1);
     }).catch(() => {});
-    API.get("/modulos").then(r => aplicarModulos(r.data)).catch(() => {});
+    API.get("/modulos").then(r => {
+      aplicarModulos(r.data);
+      // Primera vez en este navegador (todavía no sabía que era un complejo de canchas): va a la agenda
+      if (arranqueLibre.current && CANCHAS_ACTIVO) setPage(pg => (pg === "dashboard" || pg === "panel") ? "agenda-canchas" : pg);
+      arranqueLibre.current = false;
+    }).catch(() => {});
   }, [usuario?.id]);
   useEffect(() => {
     const f = () => setNombresLocalesVersion(v => v + 1);
