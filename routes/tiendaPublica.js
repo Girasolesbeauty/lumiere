@@ -1468,6 +1468,15 @@ router.get('/:slug/resena-foto/:id', async (req, res) => {
   } catch (e) { res.status(404).end(); }
 });
 // Lo que compro y todavia no reseño, y sus reseñas (con el estado)
+// Tu año (Wrapped) de la clienta: en diciembre el año que termina; en enero, el que pasó
+router.get('/:slug/cuenta/wrapped', conCuenta, async (req, res) => {
+  try {
+    const hoy = new Date(Date.now() - 3 * 3600000), anio = hoy.getUTCMonth() === 0 ? hoy.getUTCFullYear() - 1 : hoy.getUTCFullYear();
+    const d = await require('./wrapped').datosClienta(req.clienteId, anio);
+    if (!d) return res.status(401).json({ error: 'Volvé a ingresar a tu cuenta', sesion: true });
+    res.json({ ...d, negocio: (req.tienda && req.tienda.titulo) || d.negocio });
+  } catch (e) { console.error('[wrapped tienda]', e.message); res.status(500).json({ error: 'No pudimos armar tu resumen del año' }); }
+});
 router.get('/:slug/cuenta/resenas', conCuenta, async (req, res) => {
   try {
     const [compras, mias] = await Promise.all([compradosPor(req.clienteId),
