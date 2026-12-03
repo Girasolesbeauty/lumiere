@@ -11190,6 +11190,7 @@ const isoLocal = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStar
 // En el tema claro algunos colores de grupo no se leen sobre el fondo: se usa una version mas oscura para el texto
 const COLOR_TEXTO_CLARO = { "#e67e22": "#A0500C", "#b7950b": "#7A6206", "#2471a3": "#1D5F8A" };
 const colorTexto = (p, c) => (p.bg !== PALETA_OSCURA.bg ? COLOR_TEXTO_CLARO[c] || c : c);
+const TIPOS_COSTO_FIN = [["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"]];
 const GRUPOS_EGRESO = [
   { k: "variables", l: "Costos variables", c: "#e67e22", ayuda: "mercadería, envíos, gastos del día a día" },
   { k: "fijos", l: "Costos fijos", c: "#2471a3", ayuda: "alquiler, servicios, seguros" },
@@ -12456,6 +12457,11 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
   const [detalleDesde, setDetalleDesde] = useState(rangoMes(hoy.getMonth() + 1, hoy.getFullYear())[0]);
   const [detalleHasta, setDetalleHasta] = useState(rangoMes(hoy.getMonth() + 1, hoy.getFullYear())[1]);
   const [soloSinCategoria, setSoloSinCategoria] = useState(false);
+  const [detalleCosto, setDetalleCosto] = useState(""); // "t:administrativo" (tipo de costo) o "c:6" (una categoría)
+  const [repetidos, setRepetidos] = useState([]); // grupos de posibles costos repetidos
+  const [verRepetidos, setVerRepetidos] = useState(false);
+  const [soloRepetidos, setSoloRepetidos] = useState(false);
+  const [descartandoRep, setDescartandoRep] = useState(null);
   const [editandoMov, setEditandoMov] = useState(null);
   const [borrandoMov, setBorrandoMov] = useState(null);
   const [selMovs, setSelMovs] = useState([]);
@@ -12519,12 +12525,31 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
     if (t) q.set("tipo", t);
     if (tabLocal !== "consolidado") q.set("local_id", tabLocal);
     if (extra.sinCategoria !== undefined ? extra.sinCategoria : soloSinCategoria) q.set("sin_categoria", "1");
+    const co = extra.costo !== undefined ? extra.costo : detalleCosto;
+    if (co.startsWith("t:")) q.set("categoria_tipo", co.slice(2));
+    if (co.startsWith("c:")) q.set("categoria_id", co.slice(2));
     API.get("/finanzas/movimientos-detalle?" + q.toString())
       .then(res => { setDetalleMovs(res.data || []); setSelMovs([]); })
       .catch(() => setDetalleMovs([]))
       .finally(() => setDetalleLoading(false));
   };
-  useEffect(() => { if (tab === "movimientos") cargarDetalle(); }, [tab, tabLocal, detalleDesde, detalleHasta, detalleTipo, soloSinCategoria]);
+  useEffect(() => { if (tab === "movimientos") cargarDetalle(); }, [tab, tabLocal, detalleDesde, detalleHasta, detalleTipo, soloSinCategoria, detalleCosto]);
+  // Posibles costos repetidos: en Movimientos se revisa el rango elegido; en el resto, el mes
+  const cargarRepetidos = () => {
+    const [dM, hM] = rangoMes(mesFiltro, anioFiltro);
+    const [d, h] = tab === "movimientos" ? [detalleDesde, detalleHasta] : [dM, hM];
+    const q = new URLSearchParams({ desde: d || dM, hasta: h || hM });
+    if (tabLocal !== "consolidado") q.set("local_id", tabLocal);
+    API.get("/finanzas/posibles-repetidos?" + q.toString()).then(r => setRepetidos(r.data?.grupos || [])).catch(() => setRepetidos([]));
+  };
+  useEffect(() => { cargarRepetidos(); }, [tab === "movimientos", tabLocal, mesFiltro, anioFiltro, detalleDesde, detalleHasta]);
+  const noEsRepetido = (g) => {
+    setDescartandoRep(g.pares.join(","));
+    API.post("/finanzas/repetidos-ok", { pares: g.pares })
+      .then(() => setRepetidos(rs => rs.filter(x => x !== g)))
+      .catch(() => {})
+      .finally(() => setDescartandoRep(null));
+  };
 
   const cargarComparativa = () => {
     setComparativaLoading(true);
@@ -12582,7 +12607,7 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
         pct_local1: m.local_id === null || m.local_id === undefined ? (m.pct_local1 ?? repartoDefault) : undefined,
       });
       setEditandoMov(null);
-      cargarDetalle(); cargarDatos();
+      cargarDetalle(); cargarDatos(); cargarRepetidos();
       avisar("✓ Movimiento actualizado");
     } catch (e) { avisar("Error al editar: " + (e.response?.data?.error || e.message)); }
   };
@@ -12595,7 +12620,7 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
       const nombre = catMasiva === "ninguna" ? "Sin categoría" : (categoriasCosto.find(c => String(c.id) === String(catMasiva)) || {}).nombre;
       avisar("✓ " + r.data.actualizados + " movimiento" + (r.data.actualizados !== 1 ? "s" : "") + " pasado" + (r.data.actualizados !== 1 ? "s" : "") + " a " + nombre);
       setSelMovs([]); setCatMasiva("");
-      cargarDetalle(); cargarDatos();
+      cargarDetalle(); cargarDatos(); cargarRepetidos();
     } catch (e) { avisar("Error: " + (e.response?.data?.error || e.message)); }
     setAplicandoCat(false);
   };
@@ -12603,7 +12628,7 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
     try {
       await API.delete("/finanzas/movimientos/" + m.id);
       setBorrandoMov(null);
-      cargarDetalle(); cargarDatos();
+      cargarDetalle(); cargarDatos(); cargarRepetidos();
       avisar("✓ Movimiento borrado");
     } catch (e) { setBorrandoMov(null); avisar("Error: " + (e.response?.data?.error || e.message)); }
   };
@@ -12655,7 +12680,7 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
   const maxGrupo = Math.max(1, ...grupos.map(g => g.total));
 
   const tabs = [
-    ["resumen", "Resumen"], ["movimientos", "Movimientos"], ["resultados", "Estado de resultados"],
+    ["resumen", "Resumen"], ["movimientos", repetidos.length ? "Movimientos ⚠️ " + repetidos.length : "Movimientos"], ["resultados", "Estado de resultados"],
     ["comparar", "Comparar"], ["porlocal", "Costos por local"], ["equilibrio", "Punto de equilibrio"], ["informe", "📊 Informe del mes"], ["anual", "📅 Balance anual"], ["reparto", "💰 Reparto mensual"], ["gastos", "🧾 Gastos cargados"],
   ].filter(([k]) => !(UN_SOLO_LOCAL && k === "porlocal") && ((k !== "informe" && k !== "reparto" && k !== "anual") || esJefe));
 
@@ -12739,6 +12764,12 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
                 <div className="dash-alert" style={{ marginBottom: 12 }}>
                   <span>⚠️ Hay <b>{flujoEst.sin_categoria} egreso{flujoEst.sin_categoria !== 1 ? "s" : ""} sin categoría</b>. Categorizalos para que el análisis sea exacto.</span>
                   <button className="chip-btn" onClick={() => { setSoloSinCategoria(true); setDetalleTipo("E"); setTab("movimientos"); }}>Categorizar →</button>
+                </div>
+              )}
+              {repetidos.length > 0 && (
+                <div className="dash-alert" style={{ marginBottom: 12 }}>
+                  <span>🔁 Hay <b>{repetidos.length} posible{repetidos.length !== 1 ? "s" : ""} costo{repetidos.length !== 1 ? "s" : ""} repetido{repetidos.length !== 1 ? "s" : ""}</b> este mes ({fmt(repetidos.reduce((t, g) => t + g.importe * (g.items.length - 1), 0))} que podrían estar de más).</span>
+                  <button className="chip-btn" onClick={() => { setVerRepetidos(true); setTab("movimientos"); }}>Revisar →</button>
                 </div>
               )}
               {grupos.length === 0 ? <div className="empty">Todavía no hay egresos cargados este mes.</div> : (
@@ -12913,15 +12944,19 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
       {tab === "movimientos" && (() => {
         // Viendo un local, lo compartido suma solo la parte de ese local (igual que la tarjeta de Egresos)
         const parte = (m) => { const v = parseFloat(m.importe || 0); if (tabLocal === "consolidado" || m.local_id !== null) return v; const pct = m.pct_local1 ?? repartoDefault; return String(tabLocal) === "1" ? v * pct / 100 : v * (100 - pct) / 100; };
-        const totI = detalleMovs.filter(m => m.tipo === "I").reduce((s, m) => s + parte(m), 0);
-        const totE = detalleMovs.filter(m => m.tipo !== "I").reduce((s, m) => s + parte(m), 0);
+        const visibles = soloRepetidos ? detalleMovs.filter(m => repetidos.some(g => g.items.some(x => String(x.id) === String(m.id)))) : detalleMovs;
+        const totI = visibles.filter(m => m.tipo === "I").reduce((s, m) => s + parte(m), 0);
+        const totE = visibles.filter(m => m.tipo !== "I").reduce((s, m) => s + parte(m), 0);
         const editable = (m) => !m.automatico && !m.origen;
+        const idsRepetidos = new Map();
+        repetidos.forEach(g => g.items.forEach(m => idsRepetidos.set(String(m.id), g)));
+        const filas = soloRepetidos ? detalleMovs.filter(m => idsRepetidos.has(String(m.id))) : detalleMovs;
         const marcables = detalleMovs.filter(m => m.tipo === "E" && editable(m));
         const todosMarcados = marcables.length > 0 && marcables.every(m => selMovs.includes(m.id));
         const totSel = detalleMovs.filter(m => selMovs.includes(m.id)).reduce((s, m) => s + parseFloat(m.importe || 0), 0);
         // Mes completo: las comisiones de tarjetas y apps no son movimientos cargados, pero suman en Egresos
         const [dMes, hMes] = rangoMes(mesFiltro, anioFiltro);
-        const comMedios = detalleDesde === dMes && detalleHasta === hMes && detalleTipo !== "I" && !soloSinCategoria && !detalleBusqueda.trim() ? (flujoEst?.comisiones_medios_pago?.total || 0) : 0;
+        const comMedios = detalleDesde === dMes && detalleHasta === hMes && detalleTipo !== "I" && !soloSinCategoria && !detalleCosto && !soloRepetidos && !detalleBusqueda.trim() ? (flujoEst?.comisiones_medios_pago?.total || 0) : 0;
         return (
           <div className="fade">
             <div className="chart-card" style={{ marginBottom: 12 }}>
@@ -12931,17 +12966,26 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
                   <input className="inp" style={{ paddingLeft: 34 }} placeholder="Buscar concepto o categoría" value={detalleBusqueda} onChange={e => setDetalleBusqueda(e.target.value)} onKeyDown={e => e.key === "Enter" && cargarDetalle()} aria-label="Buscar movimiento" />
                 </div>
                 <div className="seg" role="group" aria-label="Tipo">
-                  {[["", "Todos"], ["E", "Egresos"], ["I", "Ingresos"]].map(([k, l]) => <button key={k} className={detalleTipo === k ? "on" : ""} onClick={() => setDetalleTipo(k)}>{l}</button>)}
+                  {[["", "Todos"], ["E", "Egresos"], ["I", "Ingresos"]].map(([k, l]) => <button key={k} className={detalleTipo === k ? "on" : ""} onClick={() => { setDetalleTipo(k); if (k === "I") setDetalleCosto(""); }}>{l}</button>)}
                 </div>
+                <select className="sel" value={detalleCosto} onChange={e => { setDetalleCosto(e.target.value); if (e.target.value && detalleTipo === "I") setDetalleTipo(""); }} aria-label="Tipo de costo" style={{ flex: "1 1 190px", minWidth: 0, maxWidth: 260 }}>
+                  <option value="">Todos los tipos de costo</option>
+                  {TIPOS_COSTO_FIN.map(([t, l]) => <option key={t} value={"t:" + t}>{l}</option>)}
+                  {TIPOS_COSTO_FIN.map(([t, l]) => {
+                    const cats = categoriasCosto.filter(c => c.tipo === t);
+                    return cats.length > 0 && <optgroup key={t} label={l + " · categoría"}>{cats.map(c => <option key={c.id} value={"c:" + c.id}>{c.nombre}</option>)}</optgroup>;
+                  })}
+                </select>
                 <input className="inp" type="date" style={{ width: 150 }} value={detalleDesde} onChange={e => setDetalleDesde(e.target.value)} aria-label="Desde" />
                 <input className="inp" type="date" style={{ width: 150 }} value={detalleHasta} onChange={e => setDetalleHasta(e.target.value)} aria-label="Hasta" />
                 <button className="btn btn-p btn-sm" onClick={() => cargarDetalle()}>Buscar</button>
               </div>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
                 <button className={"chip-btn" + (soloSinCategoria ? " on" : "")} style={soloSinCategoria ? { borderColor: p.warn, color: p.warn } : null} onClick={() => setSoloSinCategoria(v => !v)}>⚠ Solo sin categoría</button>
-                {(detalleBusqueda || detalleTipo || soloSinCategoria) && <button className="chip-btn" onClick={() => { setDetalleBusqueda(""); setDetalleTipo(""); setSoloSinCategoria(false); const [d, h] = rangoMes(mesFiltro, anioFiltro); setDetalleDesde(d); setDetalleHasta(h); cargarDetalle({ busqueda: "", tipo: "", sinCategoria: false, desde: d, hasta: h }); }}>Limpiar filtros</button>}
+                {repetidos.length > 0 && <button className={"chip-btn" + (soloRepetidos ? " on" : "")} style={soloRepetidos ? { borderColor: p.warn, color: p.warn } : null} onClick={() => setSoloRepetidos(v => !v)}>🔁 Solo posibles repetidos</button>}
+                {(detalleBusqueda || detalleTipo || soloSinCategoria || detalleCosto || soloRepetidos) && <button className="chip-btn" onClick={() => { setDetalleBusqueda(""); setDetalleTipo(""); setSoloSinCategoria(false); setDetalleCosto(""); setSoloRepetidos(false); const [d, h] = rangoMes(mesFiltro, anioFiltro); setDetalleDesde(d); setDetalleHasta(h); cargarDetalle({ busqueda: "", tipo: "", sinCategoria: false, costo: "", desde: d, hasta: h }); }}>Limpiar filtros</button>}
                 <span style={{ marginLeft: "auto", fontSize: 12, color: p.textMuted }}>
-                  {detalleMovs.length} movimiento{detalleMovs.length !== 1 ? "s" : ""}
+                  {filas.length} movimiento{filas.length !== 1 ? "s" : ""}
                   {totE > 0 && <> · <b style={{ color: p.red }}>−{fmt(totE)}</b></>}
                   {totI > 0 && <> · <b style={{ color: p.green }}>+{fmt(totI)}</b></>}
                 </span>
@@ -12952,6 +12996,45 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
                 </div>
               )}
             </div>
+            {repetidos.length > 0 && (
+              <div className="chart-card fin-rep" style={{ marginBottom: 12, borderColor: p.warn }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 20 }} aria-hidden="true">🔁</span>
+                  <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                    <b style={{ fontSize: 13.5 }}>{repetidos.length} posible{repetidos.length !== 1 ? "s" : ""} costo{repetidos.length !== 1 ? "s" : ""} repetido{repetidos.length !== 1 ? "s" : ""}</b>
+                    <div style={{ fontSize: 12, color: p.textMuted }}>Mismo importe, pocos días de diferencia y concepto o categoría parecidos. Revisalos: si alguno se cargó dos veces, borrá el que sobra.</div>
+                  </div>
+                  <button className="btn btn-g btn-sm" onClick={() => setVerRepetidos(v => !v)}>{verRepetidos ? "Ocultar" : "Ver cuáles"}</button>
+                </div>
+                {verRepetidos && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
+                    {repetidos.map(g => {
+                      const k = g.pares.join(",");
+                      return (
+                        <div key={k} className="fin-rep-g" style={{ border: "1px solid " + p.border, borderRadius: 10, padding: "10px 12px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                            <span className={"tag " + (g.nivel === "repetido" ? "tag-bad" : "tag-warn")}>{g.nivel === "repetido" ? "Repetido" : "Posible repetido"}</span>
+                            <b style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{fmt(g.importe)}</b>
+                            <span style={{ fontSize: 11.5, color: p.textMuted }}>{g.motivo}</span>
+                          </div>
+                          {g.items.map(m => (
+                            <div key={m.id} style={{ display: "flex", gap: 8, fontSize: 12, padding: "3px 0", flexWrap: "wrap" }}>
+                              <span style={{ color: p.textMuted, flex: "none", minWidth: 74, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fmtDiaCorto(m.fecha)}</span>
+                              <span style={{ flex: "1 1 160px", minWidth: 0 }}>{m.concepto}{m.origen === "efectivo" && <span className="tag tag-neutral" style={{ marginLeft: 6 }}>caja de efectivo</span>}</span>
+                              <span style={{ color: p.textMuted }}>{m.categoria_nombre || "sin categoría"} · {m.cuenta_nombre || m.forma_pago || "—"}</span>
+                            </div>
+                          ))}
+                          <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                            <button className="chip-btn" onClick={() => { setSoloRepetidos(true); const f = g.items.map(m => m.fecha).sort(); if (f[0] < detalleDesde) setDetalleDesde(f[0]); }}>Ver en la lista</button>
+                            <button className="chip-btn" disabled={descartandoRep === k} onClick={() => noEsRepetido(g)}>{descartandoRep === k ? "Guardando…" : "✓ No es repetido"}</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             {selMovs.length > 0 && (
               <div className="chart-card fin-masiva" style={{ marginBottom: 12, borderColor: p.accent }}>
                 <b style={{ fontSize: 13 }}>{selMovs.length} seleccionado{selMovs.length !== 1 ? "s" : ""} · {fmt(totSel)}</b>
@@ -12968,18 +13051,18 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
             )}
             <div className="chart-card" style={{ padding: 0, overflow: "hidden" }}>
               {detalleLoading ? <div style={{ padding: 16 }}><div className="skel" style={{ height: 180 }} /></div>
-              : detalleMovs.length === 0 ? <div className="empty">Sin movimientos para este filtro.</div> : (
+              : filas.length === 0 ? <div className="empty">Sin movimientos para este filtro.</div> : (
                 <div style={{ overflowX: "auto" }}>
                   <table>
                     <thead><tr>
                       <th style={{ width: 30, paddingRight: 0 }}>{marcables.length > 0 && <input type="checkbox" className="fin-chk" checked={todosMarcados} onChange={() => setSelMovs(todosMarcados ? [] : marcables.map(m => m.id))} aria-label="Elegir todos los egresos" title="Elegir todos para cambiarles la categoría" />}</th>
                       <th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Local</th><th>Pago</th><th style={{ textAlign: "right" }}>Importe</th><th></th></tr></thead>
                     <tbody>
-                      {detalleMovs.map(m => (
+                      {filas.map(m => (
                         <tr key={m.id} style={selMovs.includes(m.id) ? { background: p.accentDim } : null}>
                           <td style={{ paddingRight: 0 }}>{m.tipo === "E" && editable(m) && <input type="checkbox" className="fin-chk" checked={selMovs.includes(m.id)} onChange={() => setSelMovs(s => s.includes(m.id) ? s.filter(x => x !== m.id) : [...s, m.id])} aria-label={"Elegir " + m.concepto} />}</td>
                           <td style={{ fontSize: 11, color: p.textMuted, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fmtDiaCorto(m.fecha)}</td>
-                          <td style={{ fontSize: 12 }}>{m.concepto}{m.automatico && <span className="tag tag-neutral" style={{ marginLeft: 6 }}>automático</span>}{m.origen === "efectivo" && <span className="tag tag-neutral" style={{ marginLeft: 6 }} title="Se cargó en la Caja de efectivo: para corregirlo o anularlo, hacelo desde la Caja">caja de efectivo</span>}</td>
+                          <td style={{ fontSize: 12 }}>{m.concepto}{m.automatico && <span className="tag tag-neutral" style={{ marginLeft: 6 }}>automático</span>}{m.origen === "efectivo" && <span className="tag tag-neutral" style={{ marginLeft: 6 }} title="Se cargó en la Caja de efectivo: para corregirlo o anularlo, hacelo desde la Caja">caja de efectivo</span>}{idsRepetidos.has(String(m.id)) && <span className={"tag " + (idsRepetidos.get(String(m.id)).nivel === "repetido" ? "tag-bad" : "tag-warn")} style={{ marginLeft: 6 }} title={idsRepetidos.get(String(m.id)).motivo}>🔁 {idsRepetidos.get(String(m.id)).nivel === "repetido" ? "repetido" : "¿repetido?"}</span>}</td>
                           <td style={{ fontSize: 11 }}>{m.categoria_nombre ? <span style={{ color: p.textMuted }}>{m.categoria_nombre}</span> : m.tipo === "E" ? <span className="tag tag-warn">sin categoría</span> : <span style={{ color: p.textMuted }}>—</span>}</td>
                           <td style={{ fontSize: 11, color: p.textMuted, whiteSpace: "nowrap" }}><span title={m.local_id === null ? nombreLocal(1) + " " + Math.round(m.pct_local1 ?? repartoDefault) + "% · " + nombreLocal(2) + " " + (100 - Math.round(m.pct_local1 ?? repartoDefault)) + "%" : ""}>{nombreLocalMov(m.local_id, m.pct_local1)}</span></td>
                           <td style={{ fontSize: 11, color: p.textMuted }}>{m.cuenta_nombre || m.forma_pago || "—"}</td>
