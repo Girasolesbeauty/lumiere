@@ -29,6 +29,7 @@ app.use(cors({
 }));
 app.use('/api/productos/importar', express.json({ limit: '9mb' }));
 app.use('/api/finanzas/balance-anual/leer-planilla', express.json({ limit: '12mb' })); // la planilla de Excel viaja en el pedido // el Excel de productos viaja en el pedido
+app.use('/api/canchas/config', express.json({ limit: '3mb' })); // logo y foto de portada de la pagina de reservas
 app.use(express.json({ limit: '1mb' })); // 1mb: el logo del negocio viaja como imagen chica en el pedido
 
 // Que version del codigo esta corriendo (Railway pone el commit): Lumiere la compara con la de las pantallas
@@ -111,6 +112,8 @@ app.use('/api/modulos', require('./routes/modulos'));
 app.use('/api/llaves', require('./routes/llaves'));
 app.use('/api/tienda', require('./routes/tienda'));
 app.use('/api/tienda-publica', require('./routes/tiendaPublica'));
+app.use('/api/canchas', require('./routes/canchas'));
+app.use('/api/reservas-publica', require('./routes/reservasPublica'));
 // Que tienda corresponde a un dominio propio (la pagina lo pregunta al abrir)
 app.get('/api/tienda-dominio', async (req, res) => {
   try {

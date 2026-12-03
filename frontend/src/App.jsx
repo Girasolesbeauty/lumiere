@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { getProductos, createVenta, getClientes, getFlujo, getPuntoEquilibrio, agregarEgreso, getResumenFinanzas, getVentas, getAlertasStock, getCupones, createCupon, updateCupon, getRanking, getReglas, createRegla as createReglaWA, updateRegla as updateReglaWA, login, register } from "./api";
 import API from "./api";
 import { ADV_ILUS } from "./advIlus";
+import ReservasPublica from "./ReservasPublica";
 import { sAbrirVentana, sRegalo, sSelloDia, sEstrella, sCascabeles, sNevada, sHover, sClic, sPop, sBurbuja, sPapel, sCinta, sSuave, sBrillo, sNota } from "./advSonidos";
 import JsBarcode from "jsbarcode";
 import { BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart, ReferenceLine } from "recharts";
@@ -206,6 +207,9 @@ let UN_SOLO_LOCAL = (() => { try { return localStorage.getItem("lumiere_un_local
 let GASTRO_ACTIVO = (() => { try { return localStorage.getItem("lumiere_gastro") === "1"; } catch (e) { return false; } })();
 // Modulo Consultorio (Agenda, Pacientes, Recordatorios): suma su seccion y oculta lo que es de tienda
 let CONSULTORIO_ACTIVO = (() => { try { return localStorage.getItem("lumiere_consultorio") === "1"; } catch (e) { return false; } })();
+// Modulo Canchas (complejo de padel, futbol...): Agenda de canchas y reservas online; oculta lo que es de tienda
+let CANCHAS_ACTIVO = (() => { try { return localStorage.getItem("lumiere_canchas") === "1"; } catch (e) { return false; } })();
+const OCULTAS_EN_CANCHAS = new Set(["etiquetas", "kits", "listas-precios", "traspasos", "ventas-online", "cambio-devolucion", "fidelizacion", "cupones", "giftcards", "portal", "tienda-online", "testers", "del-mes", "cyber", "black-friday", "bf-ofertas", "club-wa", "presupuestos", "comisiones"]);
 // Modulo Constructora (Obras, Stock de obra, Compras): sin Punto de Venta ni lo que es de tienda
 let CONSTRUCTORA_ACTIVO = (() => { try { return localStorage.getItem("lumiere_constructora") === "1"; } catch (e) { return false; } })();
 const OCULTAS_EN_CONSTRUCTORA = new Set(["dashboard", "pos", "buscar-precio", "cambio-devolucion", "ventas-online", "tienda-online", "etiquetas", "kits", "listas-precios", "insumos", "inventory", "stock-alertas", "vencimientos", "ordenes", "traspasos", "control-inv", "testers", "salud-stock", "valorizacion", "rotacion", "inconsistencias", "historial-ajustes", "cierre", "giftcards", "fidelizacion", "portal", "postventa", "club-wa", "cupones", "promociones", "del-mes", "comisiones", "productividad", "pedidos", "presupuestos", "cyber", "black-friday", "bf-ofertas", "reclamos-proveedores"]);
@@ -214,6 +218,8 @@ const aplicarModulos = (m) => {
   GASTRO_ACTIVO = !!(m && m.gastronomia);
   CONSULTORIO_ACTIVO = !!(m && m.consultorio);
   CONSTRUCTORA_ACTIVO = !!(m && m.constructora);
+  CANCHAS_ACTIVO = !!(m && m.canchas);
+  try { localStorage.setItem("lumiere_canchas", CANCHAS_ACTIVO ? "1" : "0"); } catch (e) {}
   try { localStorage.setItem("lumiere_gastro", GASTRO_ACTIVO ? "1" : "0"); localStorage.setItem("lumiere_consultorio", CONSULTORIO_ACTIVO ? "1" : "0"); localStorage.setItem("lumiere_constructora", CONSTRUCTORA_ACTIVO ? "1" : "0"); } catch (e) {}
   window.dispatchEvent(new CustomEvent("lumiere-gastro"));
 };
@@ -3730,7 +3736,7 @@ function POS({ localId, usuario, paletaActual }) {
       let cambio = false;
       const out = prev.map(i => {
         // (el precio cambiado a mano o redondeado en efectivo se respeta)
-        if (i.es_kit || i.es_ajuste || i.presupuesto_id || i.gastro_ids || i.turno_id || i.tienda_pedido || i.redondeado || i.precio_manual || !(parseInt(i.id) > 0) || String(i.id).startsWith("insumo")) return i;
+        if (i.es_kit || i.es_ajuste || i.presupuesto_id || i.gastro_ids || i.turno_id || i.cancha_reserva_id || i.tienda_pedido || i.redondeado || i.precio_manual || !(parseInt(i.id) > 0) || String(i.id).startsWith("insumo")) return i;
         const base = i.precio_base !== undefined ? i.precio_base : (i.precio ?? i.price);
         const objetivo = precioDeLista(listaSel, parseInt(i.id), base);
         if (i.precio_base === base && i.precio === objetivo) return i;
@@ -4569,6 +4575,7 @@ function POS({ localId, usuario, paletaActual }) {
       setPedidoWeb(null);
       // Si la venta salio de un turno de la agenda, el turno queda cobrado (y atendido)
       cart.filter(i => i.turno_id).forEach(i => API.put("/consultorio/turnos/" + i.turno_id + "/cobrado", { venta_id: ventaRes.data.id }).catch(() => {}));
+      cart.filter(i => i.cancha_reserva_id).forEach(i => API.put("/canchas/reservas/" + i.cancha_reserva_id + "/cobrado", { venta_id: ventaRes.data.id }).catch(() => {}));
       // Si la venta salio de una mesa, esos items quedan cobrados (y si no queda nada, se libera la mesa)
       const gastroIds = cart.flatMap(i => i.gastro_ids || []);
       if (gastroIds.length) API.put("/gastro/items-pagados", { item_ids: gastroIds, venta_id: ventaRes.data.id }).catch(() => {});
@@ -4861,6 +4868,19 @@ function POS({ localId, usuario, paletaActual }) {
       setMensaje("🩺 Turno de " + t.paciente_nombre + ": " + (t.servicio_nombre || "Consulta") + ". Podés sumar productos y cobrar.");
       setTimeout(() => setMensaje(""), 6000);
     }).catch(() => setMensaje("No se pudo cargar el turno"));
+  }, []);
+  // Si vienen de la Agenda de canchas con "Cobrar", entra el turno de la cancha (menos la seña si ya la pagaron)
+  useEffect(() => {
+    let rid = null;
+    try { rid = sessionStorage.getItem("lumiere_pos_cancha"); sessionStorage.removeItem("lumiere_pos_cancha"); } catch (e) {}
+    if (!rid) return;
+    API.get("/canchas/reservas/" + rid).then(r => {
+      const t = r.data, sena = t.sena_estado === "pagada" ? (t.sena || 0) : 0;
+      setCart([{ id: "ajuste-cancha-" + t.id, es_ajuste: true, cancha_reserva_id: t.id, nombre: "🎾 " + t.cancha_nombre + " · " + t.inicio.slice(8, 10) + "/" + t.inicio.slice(5, 7) + " " + t.inicio.slice(11, 16) + (sena ? " (menos seña " + fmt(sena) + ")" : ""), precio: Math.max(0, (parseFloat(t.precio) || 0) - sena), qty: 1, disponible: 9999 }]);
+      if (t.cliente_id) API.get("/clientes").then(rc => { const c = (rc.data || []).find(x => x.id === t.cliente_id); if (c) { setClienteSeleccionado(c); setDniInput(c.cuit_dni || ""); cargarFicha(c.id, false); } }).catch(() => {});
+      setMensaje("🎾 Turno de " + t.nombre + ". Podés sumar lo del buffet y cobrar.");
+      setTimeout(() => setMensaje(""), 6000);
+    }).catch(() => setMensaje("No se pudo cargar la reserva"));
   }, []);
   // Si vienen de Mesas con "Cobrar", entran los items elegidos de la cuenta (y el pago dividido en partes)
   useEffect(() => {
@@ -16262,6 +16282,370 @@ const carriles = (lista) => {
   return out;
 };
 
+// ===================== CANCHAS (complejo de pádel, fútbol, tenis…) =====================
+// Agenda por cancha y configuración de la página pública de reservas (?reservas=<nombre>).
+// Lo que se reserva online aparece acá al instante (misma tabla) y viceversa. Ver lib/canchas.js.
+const ESTADOS_CANCHA = {
+  reservado: { t: "Reservado", c: "#2471a3" }, confirmado: { t: "Confirmado", c: "#16a34a" }, presente: { t: "Llegaron", c: "#7d3c98" },
+  ausente: { t: "No vinieron", c: "#9aa0a6" }, cancelado: { t: "Cancelado", c: "#c0392b" },
+};
+const linkReservas = (slug) => slug ? window.location.origin + "/?reservas=" + encodeURIComponent(slug) : "";
+const CSS_CANCHAS = `
+.ca-grid{position:relative;display:grid;border:1px solid var(--bd);border-radius:14px;overflow:auto;background:var(--card);max-height:calc(100vh - 230px)}
+.ca-h{position:sticky;top:0;z-index:3;background:var(--card);border-bottom:1px solid var(--bd);padding:10px 8px;font-weight:900;font-size:13.5px;text-align:center}
+.ca-h small{display:block;font-weight:600;font-size:11px;opacity:.65}
+.ca-hora{position:sticky;left:0;z-index:2;background:var(--card);font-size:11.5px;font-weight:800;opacity:.75;padding:2px 6px 0 8px;border-right:1px solid var(--bd);text-align:right}
+.ca-celda{border-top:1px dashed var(--bd2);cursor:pointer;transition:background .15s}
+.ca-celda:hover{background:var(--hov)}
+.ca-celda.pasada{background:repeating-linear-gradient(135deg,transparent 0 6px,var(--hov) 6px 7px);cursor:default}
+.ca-res{position:absolute;left:4px;right:4px;border-radius:10px;padding:6px 8px;color:#fff;font-size:12px;line-height:1.25;overflow:hidden;cursor:pointer;box-shadow:0 6px 14px -8px rgba(0,0,0,.5);transition:transform .15s,box-shadow .15s;animation:caEntra .35s cubic-bezier(.3,1.4,.5,1) both;text-align:left;border:none;font-family:inherit}
+.ca-res:hover{transform:translateY(-1px) scale(1.01);box-shadow:0 10px 20px -10px rgba(0,0,0,.6)}
+.ca-res b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ca-res .ca-et{display:inline-block;background:rgba(255,255,255,.25);border-radius:6px;padding:0 5px;margin:2px 3px 0 0;font-size:10.5px;font-weight:800}
+.ca-res.online::after{content:"🌐";position:absolute;top:4px;right:6px;font-size:11px}
+.ca-res.nueva{box-shadow:0 0 0 3px #f5c518,0 6px 14px -8px rgba(0,0,0,.5);animation:caEntra .35s both,caLate 1.4s ease-in-out infinite}
+.ca-ahora{position:absolute;left:0;right:0;height:2px;background:#e74c3c;z-index:2;pointer-events:none}
+.ca-ahora::before{content:"";position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:#e74c3c}
+@keyframes caEntra{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+@keyframes caLate{0%,100%{box-shadow:0 0 0 3px #f5c518}50%{box-shadow:0 0 0 6px rgba(245,197,24,.35)}}
+`;
+
+function AgendaCanchas({ paletaActual }) {
+  const temaPal = paletaActual || PALETA_CLARA;
+  const [dia, setDia] = useState(() => diaISO(new Date()));
+  const [d, setD] = useState(null);
+  const [cfg, setCfg] = useState(null);
+  const [clientes, setClientes] = useState([]);
+  const [form, setForm] = useState(null);
+  const [ver, setVer] = useState(null);
+  const [nuevas, setNuevas] = useState([]);
+  const [busca, setBusca] = useState("");
+  const [aviso, avisar] = usarAviso();
+  const esCel = useAncho() < 760;
+  const ROW = 30;
+
+  const grillaRef = useRef(null), scrolleado = useRef("");
+  // Al abrir un día, la grilla va a la hora de ahora (hoy) o a la primera reserva
+  useEffect(() => {
+    if (!d || d.fecha !== dia || !grillaRef.current || scrolleado.current === dia) return;
+    scrolleado.current = dia;
+    const ah = new Date(), hoy = dia === diaISO(ah), p0 = d.intervalo || 30;
+    const prim = d.reservas.filter(r => r.estado !== "cancelado").map(r => aMin(r.inicio.slice(11, 16)))[0];
+    const m = hoy ? ah.getHours() * 60 + ah.getMinutes() - 60 : prim !== undefined ? prim - 30 : d.desde;
+    grillaRef.current.scrollTop = Math.max(0, (m - d.desde) / p0 * 30);
+  }, [d, dia]);
+  const cargar = () => API.get("/canchas/agenda?fecha=" + dia).then(r => setD(r.data)).catch(() => setD(x => x || { canchas: [], reservas: [], desde: 480, hasta: 1440, intervalo: 30, duracion: 90 }));
+  const cargarNuevas = () => API.get("/canchas/nuevas").then(r => setNuevas(r.data || [])).catch(() => {});
+  useEffect(() => { API.get("/canchas/config").then(r => setCfg(r.data)).catch(() => {}); API.get("/clientes").then(r => setClientes(r.data || [])).catch(() => {}); }, []);
+  // Cada 20 segundos: así las reservas online aparecen solas
+  useEffect(() => { cargar(); cargarNuevas(); const t = setInterval(() => { if (!document.hidden) { cargar(); cargarNuevas(); } }, 20000); return () => clearInterval(t); }, [dia]);
+
+  if (!d) return <div className="fade"><div className="pt">Agenda de canchas</div><div className="card"><div className="empty">Cargando…</div></div></div>;
+  const paso = d.intervalo || 30, filas = Math.ceil((d.hasta - d.desde) / paso);
+  const ahora = new Date(), esHoy = dia === diaISO(ahora), ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
+  const minDe = (iso) => { const m = aMin(iso.slice(11, 16)); return iso.slice(0, 10) > dia ? m + 1440 : iso.slice(0, 10) < dia ? m - 1440 : m; };
+  const vivas = d.reservas.filter(r => r.estado !== "cancelado");
+  const plataDia = vivas.filter(r => r.estado !== "ausente").reduce((s, r) => s + (r.precio || 0), 0);
+  const ocupacion = d.canchas.length ? Math.round(100 * vivas.filter(r => r.estado !== "ausente").reduce((s, r) => s + (minDe(r.fin) - minDe(r.inicio)), 0) / (d.canchas.length * (d.hasta - d.desde))) : 0;
+  const nuevaIds = new Set(nuevas.map(x => x.id));
+
+  const nuevo = (cancha_id, min) => {
+    setVer(null); setBusca("");
+    const c = d.canchas.find(x => x.id === cancha_id) || d.canchas[0];
+    setForm({ cancha_id: c ? c.id : "", fecha: dia, hora: deMin(((min ?? d.desde) % 1440 + 1440) % 1440), duracion: d.duracion, precio: c ? c.precio : "", cliente_id: null, nombre: "", telefono: "", semanas: 1, nota: "" });
+  };
+  const guardar = async () => {
+    try {
+      const r = await API.post("/canchas/reservas", { ...form, inicio: form.fecha + "T" + form.hora });
+      setForm(null); cargar();
+      avisar(true, r.data.ocupadas && r.data.ocupadas.length ? "Turno fijo guardado (" + r.data.ids.length + " semanas). Ocupadas: " + r.data.ocupadas.map(x => x.slice(8, 10) + "/" + x.slice(5, 7)).join(", ") : form.semanas > 1 ? "Turno fijo guardado: " + r.data.ids.length + " semanas" : "Reserva guardada");
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+  };
+  const cambiar = async (r, cambios) => {
+    try { const x = await API.put("/canchas/reservas/" + r.id, cambios); setVer(x.data); cargar(); cargarNuevas(); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo cambiar"); }
+  };
+  const abrir = (r) => { setForm(null); setVer(r); if (!r.visto) API.put("/canchas/reservas/" + r.id, { visto: true }).then(() => { cargarNuevas(); }).catch(() => {}); };
+  const cobrar = (r) => { try { sessionStorage.setItem("lumiere_pos_cancha", String(r.id)); } catch (e) {} irASeccion("pos"); };
+  const wa = (r) => { const tel = String(r.telefono || "").replace(/\D/g, ""); return tel ? "https://wa.me/" + (tel.length <= 10 ? "54" + tel : tel) + "?text=" + encodeURIComponent("¡Hola " + String(r.nombre).split(" ")[0] + "! Te escribimos por tu reserva de la " + r.cancha_nombre + " el " + diaLargo(r.inicio.slice(0, 10)) + " a las " + r.inicio.slice(11, 16) + " h 🎾") : null; };
+  const pacEnc = busca.trim().length >= 2 ? clientes.filter(c => (c.nombre + " " + (c.telefono || "") + " " + (c.cuit_dni || "")).toLowerCase().includes(busca.trim().toLowerCase())).slice(0, 6) : [];
+  const horasForm = Array.from({ length: filas }, (_, i) => deMin((d.desde + i * paso) % 1440));
+  const link = cfg && cfg.online && cfg.slug ? linkReservas(cfg.slug) : "";
+
+  const formulario = form && (
+    <div className="card pop-in" style={{ borderTop: "3px solid " + temaPal.accent, marginBottom: esCel ? 0 : 12 }}>
+      <div className="ct">Nueva reserva</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+        <div style={{ gridColumn: "1 / -1", position: "relative" }}>
+          <div className="fl">¿A nombre de quién?</div>
+          {form.cliente_id ? <div style={{ display: "flex", gap: 8, alignItems: "center" }}><b>{form.nombre}</b><span style={{ fontSize: 12, color: temaPal.textMuted }}>{form.telefono}</span><button className="btn btn-g btn-sm" onClick={() => setForm(f => ({ ...f, cliente_id: null, nombre: "", telefono: "" }))}>Cambiar</button></div>
+            : <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <input className="inp" style={{ flex: "2 1 180px" }} autoFocus placeholder="Nombre (o buscá un cliente)" value={form.nombre} onChange={e => { setBusca(e.target.value); setForm(f => ({ ...f, nombre: e.target.value })); }} />
+              <input className="inp" style={{ flex: "1 1 140px" }} placeholder="Celular" inputMode="tel" value={form.telefono} onChange={e => setForm(f => ({ ...f, telefono: e.target.value }))} />
+            </div>}
+          {!form.cliente_id && pacEnc.length > 0 && <div className="card" style={{ position: "absolute", zIndex: 5, left: 0, right: 0, padding: 4 }}>
+            {pacEnc.map(c => <button key={c.id} className="chip-btn" style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderRadius: 6, padding: "8px 10px" }} onClick={() => { setForm(f => ({ ...f, cliente_id: c.id, nombre: c.nombre, telefono: c.telefono || "" })); setBusca(""); }}><b>{c.nombre}</b> <span style={{ color: temaPal.textMuted, fontSize: 12 }}>{c.telefono || ""}</span></button>)}
+          </div>}
+        </div>
+        <div><div className="fl">Cancha</div><select className="sel" value={form.cancha_id} onChange={e => { const c = d.canchas.find(x => String(x.id) === e.target.value); setForm(f => ({ ...f, cancha_id: e.target.value, precio: c ? c.precio : f.precio })); }}>{d.canchas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></div>
+        <div><div className="fl">Día</div><input className="inp" type="date" value={form.fecha} onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))} /></div>
+        <div><div className="fl">Hora</div><select className="sel" value={form.hora} onChange={e => setForm(f => ({ ...f, hora: e.target.value }))}>{horasForm.map(h => <option key={h} value={h}>{h}</option>)}</select></div>
+        <div><div className="fl">Duración</div><select className="sel" value={form.duracion} onChange={e => setForm(f => ({ ...f, duracion: parseInt(e.target.value) }))}>{[60, 90, 120].concat([60, 90, 120].includes(d.duracion) ? [] : [d.duracion]).map(m => <option key={m} value={m}>{m} min</option>)}</select></div>
+        <div><div className="fl">Precio</div><input className="inp" type="number" min="0" value={form.precio} onChange={e => setForm(f => ({ ...f, precio: e.target.value }))} /></div>
+        <div><div className="fl">Turno fijo</div><select className="sel" value={form.semanas} onChange={e => setForm(f => ({ ...f, semanas: parseInt(e.target.value) }))}>
+          <option value={1}>No, solo este día</option>{[4, 8, 12, 26].map(n => <option key={n} value={n}>Todas las semanas · {n} semanas</option>)}</select></div>
+        <div style={{ gridColumn: "1 / -1" }}><div className="fl">Nota (opcional)</div><input className="inp" placeholder="Ej: traen paletas, clase con profe" value={form.nota} onChange={e => setForm(f => ({ ...f, nota: e.target.value }))} /></div>
+      </div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
+        <button className="btn btn-g" style={{ flex: esCel ? 1 : undefined }} onClick={() => setForm(null)}>Cancelar</button>
+        <button className="btn btn-p" style={{ flex: esCel ? 2 : undefined }} onClick={guardar}>Guardar reserva</button>
+      </div>
+    </div>);
+
+  const detalle = ver && (() => { const est = ESTADOS_CANCHA[ver.estado] || ESTADOS_CANCHA.reservado; return (
+    <div className="card pop-in" style={{ borderLeft: "5px solid " + est.c, marginBottom: esCel ? 0 : 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 17, fontWeight: 900 }}>{ver.nombre} {ver.origen === "online" && <span className="badge" style={{ background: temaPal.accentDim || "#eef", color: temaPal.accentText, fontSize: 11, verticalAlign: 2 }}>🌐 Reservó online</span>} {ver.grupo && <span className="badge" style={{ fontSize: 11, verticalAlign: 2 }}>🔁 Turno fijo</span>}</div>
+          <div style={{ fontSize: 12.5, color: temaPal.textMuted }}>{ver.cancha_nombre} · {diaLargo(ver.inicio.slice(0, 10))} · {ver.inicio.slice(11, 16)}–{ver.fin.slice(11, 16)}{ver.precio ? " · " + fmt(ver.precio) : ""}{ver.telefono ? " · 📱 " + ver.telefono : ""}{ver.codigo ? " · Código " + ver.codigo : ""}</div>
+          {ver.sena > 0 && <div style={{ fontSize: 12.5, marginTop: 5, fontWeight: 700, color: ver.sena_estado === "pagada" ? temaPal.green : temaPal.warn }}>{ver.sena_estado === "pagada" ? "✅ Seña pagada: " + fmt(ver.sena) + (ver.sena_medio === "mp" ? " (Mercado Pago)" : "") + " · resta " + fmt(Math.max(0, (ver.precio || 0) - ver.sena)) : ver.sena_estado === "pendiente" ? "⏳ Seña pendiente: " + fmt(ver.sena) + (ver.sena_medio === "mp" ? " por Mercado Pago" : " por transferencia") : "Seña " + (ver.sena_estado || "") + ": " + fmt(ver.sena)}</div>}
+          {ver.nota && <div style={{ fontSize: 12.5, marginTop: 4 }}>📝 {ver.nota}</div>}
+          {ver.venta_id && <div style={{ fontSize: 12, marginTop: 4, color: temaPal.green, fontWeight: 700 }}>💵 Cobrado</div>}
+        </div>
+        <button className="btn btn-g btn-sm" onClick={() => setVer(null)} aria-label="Cerrar">✕</button>
+      </div>
+      {ver.estado !== "cancelado" && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 10 }}>
+        {["confirmado", "presente", "ausente"].map(e => <button key={e} className={"chip-btn" + (ver.estado === e ? " on" : "")} onClick={() => cambiar(ver, { estado: e })}>{ESTADOS_CANCHA[e].t}</button>)}
+      </div>}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+        {ver.sena_estado === "pendiente" && <button className="btn btn-p btn-sm" onClick={() => cambiar(ver, { sena_pagada: true })}>✅ Llegó la seña</button>}
+        {!ver.venta_id && ver.estado !== "cancelado" && <button className="btn btn-p btn-sm" onClick={() => cobrar(ver)}>💵 Cobrar{ver.sena_estado === "pagada" ? " el resto" : ""}</button>}
+        {wa(ver) && <a className="btn btn-g btn-sm" href={wa(ver)} target="_blank" rel="noopener" style={{ textDecoration: "none" }}>💬 WhatsApp</a>}
+        {ver.estado !== "cancelado" && <button className="btn btn-g btn-sm" style={{ color: temaPal.red }} onClick={() => { if (confirm("¿Cancelar esta reserva? La cancha queda libre (también online).")) cambiar(ver, { estado: "cancelado" }); }}>Cancelar</button>}
+        {ver.estado !== "cancelado" && ver.grupo && <button className="btn btn-g btn-sm" style={{ color: temaPal.red }} onClick={() => { if (confirm("¿Cancelar este turno fijo y todas las semanas que siguen?")) cambiar(ver, { estado: "cancelado", todas: true }); }}>Cancelar turno fijo</button>}
+        {ver.estado === "cancelado" && <button className="btn btn-g btn-sm" onClick={() => cambiar(ver, { estado: "reservado" })}>Volver a reservar</button>}
+      </div>
+    </div>); })();
+
+  const estilos = { "--bd": temaPal.border, "--bd2": temaPal.border + "99", "--card": temaPal.card, "--hov": temaPal.accent + "14" };
+  return (
+    <div className="fade" style={{ textAlign: "left", ...estilos }}>
+      <style>{CSS_CANCHAS}</style>
+      <div className="dash-head">
+        <div><div className="pt">Agenda de canchas</div><div className="ps">{diaLargo(dia)} · {vivas.length} {vivas.length === 1 ? "reserva" : "reservas"} · {ocupacion}% ocupado{plataDia ? " · " + fmt(plataDia) : ""}</div></div>
+        <div className="dash-actions" style={{ flexWrap: "wrap" }}>
+          <button className="btn btn-g" aria-label="Día anterior" onClick={() => setDia(x => sumarDias(x, -1))}>◀</button>
+          <button className="btn btn-g" onClick={() => setDia(diaISO(new Date()))}>Hoy</button>
+          <input className="inp" type="date" value={dia} onChange={e => e.target.value && setDia(e.target.value)} style={{ width: 150 }} aria-label="Elegir día" />
+          <button className="btn btn-g" aria-label="Día siguiente" onClick={() => setDia(x => sumarDias(x, 1))}>▶</button>
+          <button className="btn btn-p" onClick={() => nuevo(null, esHoy ? Math.ceil(Math.max(d.desde, ahoraMin) / paso) * paso : d.desde)}>+ Reserva</button>
+        </div>
+      </div>
+      {avisoCaja(temaPal, aviso)}
+      {nuevas.length > 0 && <div className="cli-tip pop-in" style={{ marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <span style={{ flex: 1, minWidth: 200 }}>🌐 <b>{nuevas.length === 1 ? "1 novedad online" : nuevas.length + " novedades online"}:</b> {nuevas.slice(0, 3).map(r => (r.estado === "cancelado" ? "❌ " : "") + r.nombre + " · " + r.cancha_nombre + " " + r.inicio.slice(8, 10) + "/" + r.inicio.slice(5, 7) + " " + r.inicio.slice(11, 16)).join(" · ")}</span>
+        <button className="btn btn-g btn-sm" onClick={() => API.put("/canchas/nuevas/vistas").then(cargarNuevas)}>Listo, ya las vi</button>
+      </div>}
+      {!d.canchas.length && <div className="card"><div className="empty">Todavía no cargaste las canchas. <button className="btn btn-p btn-sm" onClick={() => irASeccion("config-canchas")}>Cargar canchas</button></div></div>}
+      {cfg && !cfg.online && d.canchas.length > 0 && <div className="cli-tip" style={{ marginBottom: 10 }}>💡 Prendé las <b>reservas online</b> y tus clientes reservan solos desde el celular: se anotan acá en la agenda. <button className="btn btn-g btn-sm" onClick={() => irASeccion("config-canchas")}>Activar</button></div>}
+      {link && <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10, fontSize: 12.5, color: temaPal.textMuted, flexWrap: "wrap" }}>🌐 Página de reservas: <a href={link} target="_blank" rel="noopener" style={{ color: temaPal.accentText, fontWeight: 700 }}>{link.replace(/^https?:\/\//, "")}</a><button className="btn btn-g btn-sm" onClick={() => { try { navigator.clipboard.writeText(link); avisar(true, "Link copiado: pegalo en Instagram o WhatsApp"); } catch (e) {} }}>Copiar link</button></div>}
+
+      {esCel ? <HojaCelular abierta={!!form} onCerrar={() => setForm(null)}>{formulario}</HojaCelular> : formulario}
+      {esCel ? <HojaCelular abierta={!!ver} onCerrar={() => setVer(null)}>{detalle}</HojaCelular> : detalle}
+
+      {d.canchas.length > 0 && <div className="ca-grid" ref={grillaRef} style={{ gridTemplateColumns: "56px repeat(" + d.canchas.length + ", minmax(" + (esCel ? 128 : 150) + "px, 1fr))" }}>
+        <div className="ca-h" style={{ left: 0, zIndex: 4, position: "sticky" }} />
+        {d.canchas.map(c => <div key={c.id} className="ca-h">{c.nombre}<small>{c.detalle || (c.precio ? fmt(c.precio) : "")}</small></div>)}
+        <div style={{ position: "sticky", left: 0, zIndex: 2, gridColumn: 1, display: "grid", gridTemplateRows: "repeat(" + filas + ", " + ROW + "px)" }}>
+          {Array.from({ length: filas }, (_, i) => <div key={i} className="ca-hora">{(d.desde + i * paso) % 60 === 0 || paso >= 60 ? deMin((d.desde + i * paso) % 1440) : ""}</div>)}
+        </div>
+        {d.canchas.map(c => (
+          <div key={c.id} style={{ position: "relative", display: "grid", gridTemplateRows: "repeat(" + filas + ", " + ROW + "px)", borderLeft: "1px solid " + temaPal.border }}>
+            {Array.from({ length: filas }, (_, i) => { const m = d.desde + i * paso, pasada = (dia < diaISO(ahora)) || (esHoy && m + paso <= ahoraMin); return <div key={i} className={"ca-celda" + (pasada ? " pasada" : "")} title={pasada ? "" : "Reservar " + c.nombre + " a las " + deMin(m % 1440)} onClick={() => !pasada && nuevo(c.id, m)} />; })}
+            {esHoy && ahoraMin > d.desde && ahoraMin < d.hasta && <div className="ca-ahora" style={{ top: (ahoraMin - d.desde) / paso * ROW }} />}
+            {d.reservas.filter(r => r.cancha_id === c.id && r.estado !== "cancelado").map(r => {
+              const est = ESTADOS_CANCHA[r.estado] || ESTADOS_CANCHA.reservado, i0 = Math.max(d.desde, minDe(r.inicio)), i1 = Math.min(d.hasta, minDe(r.fin));
+              if (i1 <= i0) return null;
+              return (
+                <button key={r.id} className={"ca-res" + (r.origen === "online" ? " online" : "") + (nuevaIds.has(r.id) ? " nueva" : "")} onClick={() => abrir(r)}
+                  style={{ top: (i0 - d.desde) / paso * ROW + 2, height: (i1 - i0) / paso * ROW - 4, background: r.sena_estado === "pendiente" ? "repeating-linear-gradient(135deg," + est.c + " 0 10px," + est.c + "cc 10px 20px)" : est.c, opacity: r.estado === "ausente" ? .55 : 1 }}>
+                  <b>{r.nombre}</b>
+                  <span>{r.inicio.slice(11, 16)}–{r.fin.slice(11, 16)}</span>
+                  <div>{r.grupo && <span className="ca-et">🔁 Fijo</span>}{r.sena_estado === "pendiente" && <span className="ca-et">⏳ Seña</span>}{r.sena_estado === "pagada" && <span className="ca-et">✅ Señado</span>}{r.venta_id && <span className="ca-et">💵</span>}</div>
+                </button>);
+            })}
+          </div>))}
+      </div>}
+      {d.reservas.some(r => r.estado === "cancelado") && <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 8 }}>Canceladas: {d.reservas.filter(r => r.estado === "cancelado").map(r => <button key={r.id} onClick={() => abrir(r)} style={{ background: "none", border: "none", padding: 0, color: "inherit", textDecoration: "underline", cursor: "pointer", fontSize: "inherit", marginRight: 8 }}>{r.inicio.slice(11, 16) + " " + r.nombre + " (" + r.cancha_nombre + ")"}</button>)}</div>}
+    </div>
+  );
+}
+
+function ConfigCanchas({ paletaActual }) {
+  const temaPal = paletaActual || PALETA_CLARA;
+  const [c, setC] = useState(null);
+  const [nueva, setNueva] = useState({ nombre: "", detalle: "", precio: "" });
+  const [edit, setEdit] = useState(null);
+  const [aviso, avisar] = usarAviso();
+  const cargar = () => API.get("/canchas/config").then(r => setC({ ...r.data, slug_pedido: r.data.slug || r.data.slug_sugerido })).catch(() => avisar(false, "No se pudo cargar"));
+  useEffect(() => { cargar(); }, []);
+  if (!c) return <div className="fade"><div className="pt">Canchas y reservas online</div></div>;
+  const set = (k, v) => setC(x => ({ ...x, [k]: v }));
+  const guardar = async () => {
+    try { const r = await API.put("/canchas/config", { ...c, slug: c.slug_pedido }); avisar(true, "Guardado"); setC(x => ({ ...x, slug: r.data.slug || x.slug })); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+  };
+  const guardarCancha = async (x) => {
+    try { const r = await API.post("/canchas/canchas", x); setC(v => ({ ...v, canchas: r.data })); setNueva({ nombre: "", detalle: "", precio: "" }); setEdit(null); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+  };
+  const sacar = async (x) => { if (!confirm("¿Sacar " + x.nombre + "? Las reservas que ya tiene no se borran.")) return; const r = await API.delete("/canchas/canchas/" + x.id); setC(v => ({ ...v, canchas: r.data })); };
+  const link = linkReservas(c.slug);
+  // Logo o portada: se achica en el navegador antes de guardarla
+  const subirImg = (e, lado, tipo, campo) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    const u = URL.createObjectURL(f), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, lado / Math.max(im.width, im.height)), cv = document.createElement("canvas");
+      cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+      const g = cv.getContext("2d"); if (tipo === "image/jpeg") { g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); }
+      g.drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u);
+      let url = cv.toDataURL(tipo, .82);
+      if (url.length > 450000) url = cv.toDataURL("image/webp", .8); // un PNG muy pesado: en webp pesa mucho menos
+      set(campo, url);
+    };
+    im.onerror = () => avisar(false, "No se pudo leer esa imagen");
+    im.src = u;
+  };
+  const ejemploSena = c.sena_tipo === "monto" ? (parseFloat(c.sena_valor) || 0) : Math.round(((c.canchas[0] || {}).precio || 0) * (parseFloat(c.sena_valor) || 0) / 100);
+  const lbl = { display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", fontSize: 13.5 };
+  return (
+    <div className="fade" style={{ textAlign: "left", maxWidth: 820 }}>
+      <div className="dash-head"><div><div className="pt">Canchas y reservas online</div><div className="ps">Tus canchas, el horario y la página donde tus clientes reservan solos</div></div>
+        <div className="dash-actions"><button className="btn btn-p" onClick={guardar}>Guardar</button></div></div>
+      {avisoCaja(temaPal, aviso)}
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="ct">🎾 Canchas</div>
+        {c.canchas.map(x => edit && edit.id === x.id ? (
+          <div key={x.id} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            <input className="inp" style={{ flex: "2 1 140px" }} value={edit.nombre} onChange={e => setEdit(v => ({ ...v, nombre: e.target.value }))} />
+            <input className="inp" style={{ flex: "2 1 140px" }} placeholder="Detalle (ej: techada, blindex)" value={edit.detalle || ""} onChange={e => setEdit(v => ({ ...v, detalle: e.target.value }))} />
+            <input className="inp" style={{ flex: "1 1 100px" }} type="number" placeholder="Precio del turno" value={edit.precio} onChange={e => setEdit(v => ({ ...v, precio: e.target.value }))} />
+            <label style={{ ...lbl, alignItems: "center", fontSize: 12.5 }}><input type="checkbox" checked={edit.online !== false} onChange={e => setEdit(v => ({ ...v, online: e.target.checked }))} /> Se reserva online</label>
+            <button className="btn btn-p btn-sm" onClick={() => guardarCancha(edit)}>Guardar</button><button className="btn btn-g btn-sm" onClick={() => setEdit(null)}>✕</button>
+          </div>) : (
+          <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid " + temaPal.border }}>
+            <span style={{ fontSize: 20 }}>🎾</span>
+            <div style={{ flex: 1, minWidth: 0 }}><b>{x.nombre}</b> <span style={{ fontSize: 12, color: temaPal.textMuted }}>{x.detalle || ""}{!x.online ? " · solo en el complejo" : ""}</span></div>
+            <b>{x.precio ? fmt(x.precio) : "—"}</b>
+            <button className="btn btn-g btn-sm" onClick={() => setEdit({ ...x })}>✏️</button><button className="btn btn-g btn-sm" onClick={() => sacar(x)} aria-label={"Sacar " + x.nombre}>🗑️</button>
+          </div>))}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+          <input className="inp" style={{ flex: "2 1 140px" }} placeholder={"Nombre (ej: Cancha " + (c.canchas.length + 1) + ")"} value={nueva.nombre} onChange={e => setNueva(v => ({ ...v, nombre: e.target.value }))} />
+          <input className="inp" style={{ flex: "2 1 140px" }} placeholder="Detalle (opcional)" value={nueva.detalle} onChange={e => setNueva(v => ({ ...v, detalle: e.target.value }))} />
+          <input className="inp" style={{ flex: "1 1 110px" }} type="number" placeholder="Precio del turno" value={nueva.precio} onChange={e => setNueva(v => ({ ...v, precio: e.target.value }))} />
+          <button className="btn btn-p" onClick={() => guardarCancha(nueva)}>+ Agregar</button>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="ct">🕒 Horario y turnos</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+          <div><div className="fl">Abre</div><input className="inp" type="time" value={c.hora_desde} onChange={e => set("hora_desde", e.target.value)} /></div>
+          <div><div className="fl">Cierra</div><input className="inp" type="time" value={c.hora_hasta === "24:00" ? "00:00" : c.hora_hasta} onChange={e => set("hora_hasta", e.target.value === "00:00" ? "24:00" : e.target.value)} /></div>
+          <div><div className="fl">Cada turno dura</div><select className="sel" value={c.duracion} onChange={e => set("duracion", parseInt(e.target.value))}>{[60, 90, 120].map(m => <option key={m} value={m}>{m} minutos</option>)}</select></div>
+          <div><div className="fl">Los turnos empiezan cada</div><select className="sel" value={c.intervalo} onChange={e => set("intervalo", parseInt(e.target.value))}>{[30, 60, 90].map(m => <option key={m} value={m}>{m} minutos</option>)}</select></div>
+        </div>
+        <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 6 }}>Si cierra después de medianoche (ej: hasta la 1), poné 01:00: se entiende que es del día siguiente.</div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14, borderLeft: "4px solid " + (c.online ? temaPal.green : temaPal.border) }}>
+        <div className="ct">🌐 Reservas online</div>
+        <label style={lbl}><input type="checkbox" checked={!!c.online} onChange={e => set("online", e.target.checked)} style={{ marginTop: 3 }} /><span><b>Prender la página de reservas</b><div style={{ fontSize: 12, color: temaPal.textMuted }}>Tus clientes eligen día, hora y cancha desde el celular. Cada reserva aparece sola en la Agenda, y lo que cargás en la Agenda deja de estar libre online.</div></span></label>
+        {c.online && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginTop: 12 }}>
+          <div style={{ gridColumn: "1 / -1" }}><div className="fl">Dirección de la página</div>
+            {c.slug ? <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><a href={link} target="_blank" rel="noopener" style={{ fontWeight: 800, color: temaPal.accentText }}>{link.replace(/^https?:\/\//, "")}</a><button className="btn btn-g btn-sm" onClick={() => { try { navigator.clipboard.writeText(link); avisar(true, "Link copiado"); } catch (e) {} }}>Copiar</button><a className="btn btn-g btn-sm" href={link} target="_blank" rel="noopener" style={{ textDecoration: "none" }}>Ver página</a></div>
+              : <div style={{ display: "flex", gap: 6, alignItems: "center" }}><span style={{ fontSize: 13, color: temaPal.textMuted }}>{window.location.origin}/?reservas=</span><input className="inp" style={{ flex: 1 }} value={c.slug_pedido} onChange={e => set("slug_pedido", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} /></div>}
+          </div>
+          <div><div className="fl">Título</div><input className="inp" placeholder={c.nombre_negocio || "Ej: Pádel del Sur"} value={c.titulo || ""} onChange={e => set("titulo", e.target.value)} /></div>
+          <div><div className="fl">WhatsApp del complejo</div><input className="inp" inputMode="tel" placeholder="Ej: 5492964123456" value={c.whatsapp || ""} onChange={e => set("whatsapp", e.target.value)} /></div>
+          <div style={{ gridColumn: "1 / -1" }}><div className="fl">Mensaje de bienvenida</div><input className="inp" placeholder="Ej: 4 canchas techadas con blindex. ¡Te esperamos!" value={c.mensaje || ""} onChange={e => set("mensaje", e.target.value)} /></div>
+          <div><div className="fl">Color</div><input type="color" value={c.color || "#16a34a"} onChange={e => set("color", e.target.value)} style={{ width: 60, height: 38, border: "none", background: "none", cursor: "pointer" }} /></div>
+          <div><div className="fl">Se puede reservar hasta</div><select className="sel" value={c.dias_adelante} onChange={e => set("dias_adelante", parseInt(e.target.value))}>{[3, 7, 14, 21, 30].map(n => <option key={n} value={n}>{n} días antes</option>)}</select></div>
+          <div><div className="fl">Cancelar online hasta</div><select className="sel" value={c.cancelar_horas} onChange={e => set("cancelar_horas", parseInt(e.target.value))}>{[0, 2, 3, 6, 12, 24].map(n => <option key={n} value={n}>{n ? n + " h antes" : "No se puede cancelar online"}</option>)}</select></div>
+        </div>}
+      </div>
+
+      {c.online && <div className="card" style={{ marginBottom: 14 }}>
+        <div className="ct">🎨 Apariencia de la página</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, alignItems: "start" }}>
+          <div>
+            <div className="fl">Logo</div>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12 }}>
+              {c.logo ? <img src={c.logo} alt="" style={{ width: 56, height: 56, borderRadius: 14, objectFit: "contain", background: "#fff", border: "1px solid " + temaPal.border }} /> : <span style={{ width: 56, height: 56, borderRadius: 14, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 26, background: temaPal.bg }}>🎾</span>}
+              <label className="btn btn-g btn-sm" style={{ cursor: "pointer" }}>📷 {c.logo ? "Cambiar" : "Subir logo"}<input type="file" accept="image/*" style={{ display: "none" }} onChange={e => subirImg(e, 400, "image/png", "logo")} /></label>
+              {c.logo && <button className="chip-btn" onClick={() => set("logo", null)}>Sacar</button>}
+            </div>
+            <div className="fl">Foto de portada <span style={{ fontWeight: 400, color: temaPal.textMuted }}>(opcional: tus canchas, el complejo)</span></div>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12 }}>
+              {c.portada && <img src={c.portada} alt="" style={{ width: 90, height: 56, borderRadius: 10, objectFit: "cover" }} />}
+              <label className="btn btn-g btn-sm" style={{ cursor: "pointer" }}>🖼️ {c.portada ? "Cambiar" : "Subir foto"}<input type="file" accept="image/*" style={{ display: "none" }} onChange={e => subirImg(e, 1400, "image/jpeg", "portada")} /></label>
+              {c.portada && <button className="chip-btn" onClick={() => set("portada", null)}>Sacar</button>}
+            </div>
+            <div className="fl">Color principal</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+              {["#16a34a", "#0f766e", "#2563eb", "#1e3a8a", "#7c3aed", "#db2777", "#dc2626", "#ea580c", "#111827"].map(col => <button key={col} aria-label={"Color " + col} onClick={() => set("color", col)} style={{ width: 30, height: 30, borderRadius: "50%", background: col, border: (c.color || "#16a34a") === col ? "3px solid " + temaPal.text : "2px solid #fff", boxShadow: "0 0 0 1px " + temaPal.border, cursor: "pointer" }} />)}
+              <input type="color" value={c.color || "#16a34a"} onChange={e => set("color", e.target.value)} title="Otro color" style={{ width: 36, height: 32, border: "none", background: "none", cursor: "pointer" }} />
+            </div>
+            <div className="fl">Color de acento <span style={{ fontWeight: 400, color: temaPal.textMuted }}>(carteles como "¡Último!")</span></div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+              {["#ff6b35", "#f59e0b", "#d4f000", "#ef4444", "#ec4899", "#06b6d4"].map(col => <button key={col} aria-label={"Acento " + col} onClick={() => set("acento", col)} style={{ width: 30, height: 30, borderRadius: "50%", background: col, border: (c.acento || "#ff6b35") === col ? "3px solid " + temaPal.text : "2px solid #fff", boxShadow: "0 0 0 1px " + temaPal.border, cursor: "pointer" }} />)}
+              <input type="color" value={c.acento || "#ff6b35"} onChange={e => set("acento", e.target.value)} title="Otro color" style={{ width: 36, height: 32, border: "none", background: "none", cursor: "pointer" }} />
+            </div>
+            <div className="fl">Deporte</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[["padel", "🎾 Pádel"], ["tenis", "🎾 Tenis"], ["futbol", "⚽ Fútbol"], ["otro", "🏟️ Otro"]].map(([k, t]) => <button key={k} className={"chip-btn" + ((c.deporte || "padel") === k ? " on" : "")} onClick={() => set("deporte", k)}>{t}</button>)}</div>
+          </div>
+          <div>
+            <div className="fl">Así se ve en el celular</div>
+            <div style={{ width: 230, borderRadius: 26, overflow: "hidden", border: "6px solid #111", margin: "0 auto", background: "#f4f6f5", boxShadow: "0 18px 40px -22px rgba(0,0,0,.6)" }}>
+              <div style={{ position: "relative", padding: "18px 12px 34px", textAlign: "center", color: "#fff", background: c.portada ? "linear-gradient(180deg, " + (c.color || "#16a34a") + "99, " + (c.color || "#16a34a") + "ee), url(" + c.portada + ") center/cover" : "radial-gradient(120% 90% at 100% 0%, " + (c.color || "#16a34a") + "aa 0%, " + (c.color || "#16a34a") + " 50%, #0006 160%)" }}>
+                {c.logo ? <img src={c.logo} alt="" style={{ width: 40, height: 40, borderRadius: 12, background: "#fff", objectFit: "contain", padding: 3 }} /> : <span style={{ fontSize: 26 }}>{c.deporte === "futbol" ? "⚽" : "🎾"}</span>}
+                <div style={{ fontWeight: 900, fontSize: 16, marginTop: 6, lineHeight: 1.1 }}>{c.titulo || c.nombre_negocio || "Tu complejo"}</div>
+                <div style={{ fontSize: 9.5, opacity: .9, marginTop: 3 }}>{c.mensaje || "Elegí día, horario y cancha."}</div>
+              </div>
+              <div style={{ background: "#fff", margin: "-22px 8px 8px", borderRadius: 14, padding: 9, position: "relative" }}>
+                <div style={{ fontSize: 10.5, fontWeight: 900, color: "#0f1a14", marginBottom: 6 }}>¿A qué hora?</div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+                  {["18:00", "19:30", "21:00"].map((h, i) => <div key={h} style={{ position: "relative", borderRadius: 8, padding: "6px 0", fontSize: 11, fontWeight: 900, textAlign: "center", background: i === 1 ? (c.color || "#16a34a") : "#fff", color: i === 1 ? "#fff" : "#0f1a14", border: "1px solid " + (i === 1 ? (c.color || "#16a34a") : "#e3e9e5") }}>{h}{i === 2 && <span style={{ position: "absolute", top: -6, right: -2, background: c.acento || "#ff6b35", color: "#fff", fontSize: 7, padding: "1px 4px", borderRadius: 9 }}>¡Último!</span>}</div>)}
+                </div>
+                <div style={{ marginTop: 8, borderRadius: 9, padding: "7px 0", textAlign: "center", color: "#fff", fontWeight: 900, fontSize: 11.5, background: c.color || "#16a34a" }}>Reservar</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>}
+
+      {c.online && <div className="card" style={{ marginBottom: 14 }}>
+        <div className="ct">💳 Seña para reservar</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          {[["no", "Sin seña"], ["mp", "Con Mercado Pago"], ["transferencia", "Por transferencia"]].map(([k, t]) => <button key={k} className={"chip-btn" + (c.sena_modo === k ? " on" : "")} onClick={() => set("sena_modo", k)}>{t}</button>)}
+        </div>
+        <div style={{ fontSize: 12.5, color: temaPal.textMuted, marginBottom: c.sena_modo === "no" ? 0 : 10 }}>{c.sena_modo === "no" ? "Reservan sin pagar nada: pagan todo en el complejo." : c.sena_modo === "mp" ? "Pagan la seña con Mercado Pago al reservar y la reserva se confirma sola. Si no pagan a tiempo, la cancha se libera. Usa la cuenta de Mercado Pago conectada en Configuración del Negocio → Medios de pago." : "Ven tu alias, transfieren y te mandan el comprobante por WhatsApp. Vos tocás \"Llegó la seña\" en la Agenda. Si no llega a tiempo, la cancha se libera."}</div>
+        {c.sena_modo !== "no" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+          <div><div className="fl">La seña es</div><select className="sel" value={c.sena_tipo} onChange={e => set("sena_tipo", e.target.value)}><option value="pct">Un % del turno</option><option value="monto">Un monto fijo</option></select></div>
+          <div><div className="fl">{c.sena_tipo === "pct" ? "Porcentaje" : "Monto"}</div><input className="inp" type="number" min="0" value={c.sena_valor} onChange={e => set("sena_valor", e.target.value)} /></div>
+          <div><div className="fl">Tiempo para pagarla</div><select className="sel" value={c.sena_minutos} onChange={e => set("sena_minutos", parseInt(e.target.value))}>{[10, 15, 20, 30, 60, 120, 240].map(n => <option key={n} value={n}>{n < 60 ? n + " minutos" : n / 60 + (n === 60 ? " hora" : " horas")}</option>)}</select></div>
+          {c.sena_modo === "transferencia" && <div style={{ gridColumn: "1 / -1" }}><div className="fl">Alias o CBU y titular</div><textarea className="inp" rows={2} placeholder={"Alias: padel.sur.mp\nTitular: Juan Pérez"} value={c.transferencia_datos || ""} onChange={e => set("transferencia_datos", e.target.value)} /></div>}
+          {ejemploSena > 0 && <div style={{ gridColumn: "1 / -1", fontSize: 12.5, color: temaPal.textMuted }}>Ejemplo: un turno de {fmt((c.canchas[0] || {}).precio || 0)} → seña de <b>{fmt(Math.min(ejemploSena, (c.canchas[0] || {}).precio || ejemploSena))}</b>.</div>}
+        </div>}
+      </div>}
+      <button className="btn btn-p" style={{ width: "100%" }} onClick={guardar}>Guardar</button>
+    </div>
+  );
+}
+
 // ---------- Agenda ----------
 function AgendaConsultorio({ localId, paletaActual }) {
   const temaPal = paletaActual || PALETA_CLARA;
@@ -17506,6 +17890,13 @@ function ConfigGastro({ paletaActual }) {
         <span>
           <b>🩺 Consultorio</b> (estética, odontología, kinesiología…)
           <div style={{ fontSize: 12, color: temaPal.textMuted }}>Suma <b>Agenda</b> de turnos, <b>Pacientes</b> (historia y fotos antes/después), <b>Recordatorios</b> por WhatsApp e <b>Indicadores</b>; y oculta del menú lo que es de tienda (etiquetas, kits, ventas online, cupones…).</div>
+        </span>
+      </label>
+      <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer", marginTop: 12 }}>
+        <input type="checkbox" checked={!!g.canchas} onChange={e => guardar({ canchas: e.target.checked })} style={{ marginTop: 3 }} />
+        <span>
+          <b>🎾 Canchas</b> (pádel, fútbol, tenis…)
+          <div style={{ fontSize: 12, color: temaPal.textMuted }}>Suma la <b>Agenda de canchas</b> (turnos fijos, señas, cobro) y una <b>página de reservas online</b> para tus clientes, sincronizada con la agenda; y oculta lo que es de tienda.</div>
         </span>
       </label>
       <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer", marginTop: 12 }}>
@@ -30278,6 +30669,9 @@ const NAV_SECTIONS = [
     { id: "licitaciones", icon: "📋", label: "Licitaciones", k: "licitacion licitaciones pliego oferta adjudicada garantia presentar cumplimiento obra publica", soloConstructora: true },
     { id: "stock-obras", icon: "📲", label: "Stock y salida rápida", k: "galpon galpones materiales salida rapida traspaso mercaderia obra stock movimientos", soloConstructora: true },
     { id: "compras-obras", icon: "🧾", label: "Compras", k: "factura proveedor compra materiales cuentas a pagar ingreso", soloConstructora: true }] },
+  { section: "CANCHAS", color: "#16a34a", items: [
+    { id: "agenda-canchas", icon: "🎾", label: "Agenda de canchas", k: "canchas cancha padel paddle futbol tenis reservas turnos agenda turno fijo", soloCanchas: true },
+    { id: "config-canchas", icon: "⚙️", label: "Canchas y reservas online", k: "canchas precios horario reservas online pagina link seña sena mercado pago", soloCanchas: true, soloJefe: true }] },
   { section: "CONSULTORIO", color: "#16a085", items: [
     { id: "agenda", icon: "📅", label: "Agenda", k: "turnos turno citas agenda pacientes consultorio", soloConsultorio: true },
     { id: "pacientes", icon: "🩺", label: "Pacientes", k: "historia clinica ficha fotos antes despues evolucion paciente", soloConsultorio: true },
@@ -44122,7 +44516,7 @@ const sinTildes = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036
 // Menu lateral: grupos que se abren y cierran, buscador (Ctrl+K) y globitos con lo que hay que atender
 // Cada grupo del menu es un boton con su icono y color; abajo se leen sus secciones para encontrarlas sin abrirlo.
 // Se abre un grupo a la vez, asi todos los grupos quedan siempre a la vista.
-const ICONO_SECCION = { "TU GERENTE": "✨", "CONSULTORIO": "🩺", "VENTAS": "🛒", "PRODUCTOS": "📦", "STOCK": "🚚", "ANÁLISIS DE INVENTARIO": "📈", "CAJA": "💵", "CLIENTES": "👥", "EQUIPO": "🤝", "FINANZAS": "💰", "NEGOCIO": "⚙️", "LUMIERE": "🛠️" };
+const ICONO_SECCION = { "TU GERENTE": "✨", "CANCHAS": "🎾", "CONSULTORIO": "🩺", "VENTAS": "🛒", "PRODUCTOS": "📦", "STOCK": "🚚", "ANÁLISIS DE INVENTARIO": "📈", "CAJA": "💵", "CLIENTES": "👥", "EQUIPO": "🤝", "FINANZAS": "💰", "NEGOCIO": "⚙️", "LUMIERE": "🛠️" };
 const nombreSeccion = (t) => { const x = String(t || "").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 function MenuLateral({ secciones, page, setPage, comprimido, p, avisos, onElegir }) {
   const seccionDe = (id) => (secciones.find(s => s.items.some(i => i.id === id)) || {}).section;
@@ -44827,6 +45221,7 @@ const ACTIVIDADES_NEGOCIO = [
   ["gastronomia", "🍽️", "Bar, café o restaurante"],
   ["consultorio", "🩺", "Consultorio (estética, odontología…)"],
   ["constructora", "🏗️", "Constructora (obras y proyectos)"],
+  ["canchas", "🎾", "Complejo deportivo (pádel, fútbol…)"],
   ["servicios", "✂️", "Servicios (peluquería, talleres…)"],
   ["otro", "✨", "Otro"],
 ];
@@ -45078,7 +45473,7 @@ function PanelPlataforma({ paletaActual }) {
                   {n.modulos?.gastronomia && <span className="tag tag-ok">🍽️ Mesas y Cocina</span>}
                   {n.modulos?.consultorio && <span className="tag tag-ok">🩺 Consultorio</span>}
                   {n.modulos?.constructora && <span className="tag tag-ok">🏗️ Constructora</span>}
-                  <button className="btn btn-g btn-sm" onClick={() => setMods({ negocio: n, actividad: n.modulos?.actividad || "", gastronomia: !!n.modulos?.gastronomia, consultorio: !!n.modulos?.consultorio, constructora: !!n.modulos?.constructora })}>🧩 Módulos</button>
+                  <button className="btn btn-g btn-sm" onClick={() => setMods({ negocio: n, actividad: n.modulos?.actividad || "", gastronomia: !!n.modulos?.gastronomia, consultorio: !!n.modulos?.consultorio, constructora: !!n.modulos?.constructora, canchas: !!n.modulos?.canchas })}>🧩 Módulos</button>
                 </div>
                 {n.notas && <div className="cli-tip" style={{ margin: 0 }}>📝 {n.notas}</div>}
                 {!n.original && (
@@ -45174,7 +45569,7 @@ function PanelPlataforma({ paletaActual }) {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 12 }}>
               {ACTIVIDADES_NEGOCIO.map(([id, ic, txt]) => (
                 <button key={id} className={"chip-btn" + (mods.actividad === id ? " on" : "")} style={{ borderRadius: 8, padding: "9px 10px", textAlign: "left", whiteSpace: "normal" }}
-                  onClick={() => setMods(m => ({ ...m, actividad: id, gastronomia: id === "gastronomia" ? true : id === "otro" ? m.gastronomia : false, consultorio: id === "consultorio" ? true : id === "otro" || id === "servicios" ? m.consultorio : false, constructora: id === "constructora" ? true : id === "otro" ? m.constructora : false }))}>{ic} {txt}</button>
+                  onClick={() => setMods(m => ({ ...m, actividad: id, gastronomia: id === "gastronomia" ? true : id === "otro" ? m.gastronomia : false, consultorio: id === "consultorio" ? true : id === "otro" || id === "servicios" ? m.consultorio : false, constructora: id === "constructora" ? true : id === "otro" ? m.constructora : false, canchas: id === "canchas" ? true : id === "otro" ? m.canchas : false }))}>{ic} {txt}</button>
               ))}
             </div>
             <div className="fl">Módulos</div>
@@ -45187,6 +45582,10 @@ function PanelPlataforma({ paletaActual }) {
               <span><b>🩺 Consultorio</b>: Agenda de turnos, Pacientes (historia y fotos antes/después), Recordatorios; oculta herramientas de tienda</span>
             </label>
             <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, cursor: "pointer", marginTop: 8 }}>
+              <input type="checkbox" checked={!!mods.canchas} onChange={e => setMods(m => ({ ...m, canchas: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span><b>🎾 Canchas</b>: Agenda de canchas, turnos fijos, señas y página de reservas online; oculta herramientas de tienda</span>
+            </label>
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, cursor: "pointer", marginTop: 8 }}>
               <input type="checkbox" checked={!!mods.constructora} onChange={e => setMods(m => ({ ...m, constructora: e.target.checked }))} style={{ marginTop: 3 }} />
               <span><b>🏗️ Constructora</b>: Obras (etapas, avance, presupuesto), stock en galpones y obras, compras con factura; sin Punto de Venta</span>
             </label>
@@ -45195,7 +45594,7 @@ function PanelPlataforma({ paletaActual }) {
               <button className="btn btn-g" style={{ flex: 1 }} onClick={() => setMods(null)}>Cancelar</button>
               <button className="btn btn-p" style={{ flex: 2 }} onClick={async () => {
                 try {
-                  await API.put("/plataforma/negocios/" + mods.negocio.id + "/modulos", { actividad: mods.actividad || undefined, gastronomia: mods.gastronomia, consultorio: mods.consultorio, constructora: mods.constructora });
+                  await API.put("/plataforma/negocios/" + mods.negocio.id + "/modulos", { actividad: mods.actividad || undefined, gastronomia: mods.gastronomia, consultorio: mods.consultorio, constructora: mods.constructora, canchas: !!mods.canchas });
                   avisar("Módulos de " + mods.negocio.nombre + " guardados"); setMods(null); cargar();
                 } catch (e) { avisar("Error: " + (e.response?.data?.error || "no se pudo guardar")); }
               }}>Guardar</button>
@@ -46416,13 +46815,16 @@ function TiendaLinks({ slug }) {
 const HOSTS_LUMIERE = /^(localhost|127\.0\.0\.1|(app|clientes|www)\.sistemalumiere\.com|sistemalumiere\.com|.*\.vercel\.app|.*\.railway\.app)$/i;
 export default function Raiz() {
   const slugTienda = (() => { try { return new URLSearchParams(window.location.search).get("tienda"); } catch (e) { return null; } })();
+  // Pagina publica de reservas de canchas (?reservas=nombre)
+  const slugReservas = (() => { try { return new URLSearchParams(window.location.search).get("reservas"); } catch (e) { return null; } })();
   const host = typeof window !== "undefined" ? window.location.hostname : "";
-  const propio = !slugTienda && host && !HOSTS_LUMIERE.test(host);
+  const propio = !slugTienda && !slugReservas && host && !HOSTS_LUMIERE.test(host);
   const [slugDominio, setSlugDominio] = useState(propio ? undefined : null);
   useEffect(() => {
     if (!propio) return;
     fetch((API.defaults.baseURL || "") + "/tienda-dominio?host=" + encodeURIComponent(host)).then(r => r.json()).then(d => setSlugDominio(d.slug || null)).catch(() => setSlugDominio(null));
   }, []);
+  if (slugReservas) return <ReservasPublica slug={slugReservas} />;
   if (slugTienda) return twEsLinks() ? <TiendaLinks slug={slugTienda} /> : <TiendaPublica slug={slugTienda} />;
   if (slugDominio === undefined) return <div style={{ minHeight: "100vh", background: "#fff" }} />;
   if (slugDominio) return twEsLinks() ? <TiendaLinks slug={slugDominio} /> : <TiendaPublica slug={slugDominio} />;
@@ -46834,6 +47236,8 @@ function AppWrapper() {
     if (id === "pacientes") return <PacientesConsultorio usuario={usuario} paletaActual={paletaActual} />;
     if (id === "recordatorios") return <RecordatoriosConsultorio localId={local.id} paletaActual={paletaActual} />;
     if (id === "indicadores-cons") return <IndicadoresConsultorio localId={local.id} paletaActual={paletaActual} />;
+    if (id === "agenda-canchas") return <AgendaCanchas paletaActual={paletaActual} />;
+    if (id === "config-canchas") return <ConfigCanchas paletaActual={paletaActual} />;
     if (id === "config-consultorio") return <ConfigConsultorio usuario={usuario} paletaActual={paletaActual} />;
     if (id === "cocina") return <Cocina localId={local.id} paletaActual={paletaActual} />;
     if (id === "presupuestos") return <Presupuestos paletaActual={paletaActual} localId={local.id} />;
@@ -46860,7 +47264,7 @@ function AppWrapper() {
   };
   const NAV_CON_PERMISOS = ordenarMenu(NAV_SECTIONS.map(sec => ({
     ...sec,
-    items: sec.items.filter(it => (!it.soloJefe || esJefeMenu) && puedeVer(it.id) && !(it.multiLocal && UN_SOLO_LOCAL) && !(it.soloGastro && !GASTRO_ACTIVO) && !(it.soloOriginal && !ES_NEGOCIO_ORIGINAL) && !(it.soloConsultorio && !CONSULTORIO_ACTIVO) && !(it.soloConstructora && !CONSTRUCTORA_ACTIVO) && !(CONSULTORIO_ACTIVO && OCULTAS_EN_CONSULTORIO.has(it.id)) && !(CONSTRUCTORA_ACTIVO && OCULTAS_EN_CONSTRUCTORA.has(it.id)))
+    items: sec.items.filter(it => (!it.soloJefe || esJefeMenu) && puedeVer(it.id) && !(it.multiLocal && UN_SOLO_LOCAL) && !(it.soloGastro && !GASTRO_ACTIVO) && !(it.soloOriginal && !ES_NEGOCIO_ORIGINAL) && !(it.soloConsultorio && !CONSULTORIO_ACTIVO) && !(it.soloConstructora && !CONSTRUCTORA_ACTIVO) && !(it.soloCanchas && !CANCHAS_ACTIVO) && !(CANCHAS_ACTIVO && OCULTAS_EN_CANCHAS.has(it.id)) && !(CONSULTORIO_ACTIVO && OCULTAS_EN_CONSULTORIO.has(it.id)) && !(CONSTRUCTORA_ACTIVO && OCULTAS_EN_CONSTRUCTORA.has(it.id)))
   })).filter(sec => sec.items.length > 0))
     // Solo para quien administra Lumiere
     .concat(adminPlataforma ? [{ section: "LUMIERE", color: "#f5b400", items: [{ id: "plataforma", icon: "🛠️", label: "Panel de Lumiere", k: "negocios clientes desarrollador plataforma activar prueba" }] }] : []);
