@@ -622,7 +622,7 @@ router.post('/:slug/pedidos', async (req, res) => {
     if (opMu && tienda.localesMuestra(mu, opMu).includes(Number(localId)) && await tienda.moverEnvase(client, localId, -1)) await client.query('UPDATE tienda_pedidos SET muestra = $1 WHERE id = $2', [opMu.nombre, pedido.id]);
     // Calendario de Adviento: si la sorpresa de hoy es un regalo con la compra (y llega al mínimo), queda anotado para el vendedor
     const advR = tienda.advientoDe(c), advD = tienda.advientoHoy(advR), regHoy = advR.activo && advD >= 1 && advD <= 25 ? advR.dias[advD - 1] : null;
-    if (regHoy && regHoy.tipo === 'regalo' && regHoy.regalo && subtotal >= regHoy.minimo) await client.query('UPDATE tienda_pedidos SET adviento_regalo = $1 WHERE id = $2', ['Día ' + advD + ': ' + regHoy.regalo, pedido.id]);
+    if (tienda.advientoTieneRegalo(regHoy) && subtotal >= (regHoy.tipo === 'regalo' ? regHoy.minimo : 0)) await client.query('UPDATE tienda_pedidos SET adviento_regalo = $1 WHERE id = $2', ['Día ' + advD + ': ' + regHoy.regalo, pedido.id]);
     // Halloween: si ganó "regalo con tu compra" en la calabaza (y todavía no lo usó), va en este pedido (hasta que termina Halloween)
     const hwR = tienda.halloweenDe(c);
     if (clienteId && tienda.halloweenVigente(hwR)) {

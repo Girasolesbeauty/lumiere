@@ -32971,6 +32971,8 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-adv-premio em{font-style:normal;font-size:12px;font-weight:600;color:rgba(255,255,255,.82)}
 .tw-adv-premio.paso{background:#efe7d8;border-color:#d8ccb4;color:#7a6c55;box-shadow:none}.tw-adv-premio.paso small{color:#9a8c72}.tw-adv-premio.paso b{color:#7a6c55;font-size:18px}
 .tw-adv-regalos{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 12px;margin:2px 0 16px}
+.tw-adv-regalos.tw-adv-regextra{margin-top:22px}
+.tw-adv-regalos.con-reg{flex-wrap:nowrap;align-items:flex-start;gap:4px}.tw-adv-mas{align-self:center;margin-top:-34px;font-size:46px;font-weight:900;line-height:1;color:#f2cf7a;text-shadow:0 2px 12px rgba(0,0,0,.45)}
 .tw-adv-regalos.compacto{flex-wrap:nowrap;gap:6px;max-width:430px;margin:4px auto 12px;padding:16px 8px 10px;border:1px solid rgba(217,189,126,.45);border-radius:18px;background:rgba(255,255,255,.06)}
 .tw .tw-adv-regalos.compacto .tw-adv-pg{width:calc(33.333% - 4px);font-size:12px}.tw-adv-regalos.compacto .tw-adv-pg .img{width:100%;height:auto;aspect-ratio:1/1}
 .tw-adv-vermas{display:block;margin:0 auto 14px;font-family:"TwJO",sans-serif;font-weight:500}
@@ -35641,13 +35643,17 @@ const advPlata = (n) => "$" + Math.round(n).toLocaleString("es-AR");
 const advMediosTxt = (ms) => { const t = { efectivo: "efectivo", transferencia: "transferencia", debito: "débito", credito1: "crédito en 1 cuota", cuotas: "crédito en cuotas" }, l = (ms || []).map(k => t[k]).filter(Boolean); return l.length > 1 ? l.slice(0, -1).join(", ") + " o " + l[l.length - 1] : l[0] || ""; };
 // Con qué se paga el descuento del día, corto: "Pagando en 1 pago" (todo menos cuotas) o "Con transferencia" (sin medios = nada)
 const advMediosCorto = (m) => !(m || []).length ? "" : ["efectivo", "transferencia", "debito", "credito1"].every(k => m.includes(k)) && !m.includes("cuotas") ? "Pagando en 1 pago" : "Con " + advMediosTxt(m);
+// El día suma un regalo con la compra: día de regalo, o descuento + regalo (ej. 20% en un producto + una mini muestra)
+const advConRegalo = (d) => !!(d && d.regalo && (d.tipo === "regalo" || (d.tipo === "descuento" && d.con_regalo)));
+// Monto mínimo del regalo: en los días de descuento + regalo, el regalo va con cualquier compra
+const advMinRegalo = (d) => (d && d.tipo === "regalo" ? Number(d.minimo) || 0 : 0);
 function advInfo(d, hoy, vista) {
   const pasado = !vista && d.dia < hoy, nota = (l) => l.filter(Boolean).join(" · ");
   if (d.tipo === "codigo" && d.codigo && d.pct) {
     if (pasado && d.vale !== "navidad") return { et: "Código del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true };
     return { et: "🎟️ Tu código de regalo", dest: d.pct + "% OFF", nota: nota([d.vale === "navidad" && d.dia < 25 ? "Vale hasta Navidad" : "Vale solo hoy", d.minimo ? "En compras desde " + advPlata(d.minimo) : "", d.uno ? "Una vez por cliente" : "", "Online y en los locales"]) };
   }
-  if (d.tipo === "descuento" && d.pct) return pasado ? { et: "Descuento del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🏷️ Solo hoy", dest: d.pct + "% OFF", nota: advMediosCorto(d.medios) };
+  if (d.tipo === "descuento" && d.pct) return pasado ? { et: "Descuento del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🏷️ Solo hoy", dest: d.pct + "% OFF", nota: nota([advMediosCorto(d.medios), advConRegalo(d) ? "🎁 + " + d.regalo + " de regalo" : ""]) };
   if (d.tipo === "regalo" && d.regalo) return pasado ? { et: "Regalo del día " + d.dia, dest: "Esta sorpresa ya pasó", paso: true } : { et: "🎁 Hoy, con tu compra te regalamos", dest: d.regalo, nota: d.minimo ? "En compras desde " + advPlata(d.minimo) : "Online y en los locales" };
   return null;
 }
@@ -36131,7 +36137,7 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
             <div className="tw-adv-confeti" aria-hidden="true">{confeti.map((k, i) => <i key={i} className={"f" + k.f} style={{ "--x": k.x, "--y": k.y, "--k": k.k, "--r": k.r }} />)}</div>
             {abriendo.fase !== "listo" && <div className="tw-adv-zv" ref={zv}><TwAdvVentanaGrande d={sel} /></div>}
             {abriendo.fase === "abre" && <button className="tw-adv-saltar" onClick={saltar}>Saltar ›</button>}
-            {(() => { const info = advInfo(sel, hoy, false), pctDia = sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso, regFoto = sel.tipo === "regalo" && sel.regalo && sel.regalo_foto && !(info || {}).paso; return (
+            {(() => { const info = advInfo(sel, hoy, false), pctDia = sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso, regFoto = advConRegalo(sel) && sel.regalo_foto && !(info || {}).paso, regExtra = sel.tipo === "descuento" && advConRegalo(sel) && pctDia, junto = regExtra && regFoto && prods.length === 1 && !compacto; return (
             <div className="tw-adv-tarjeta" style={abriendo.fase === "listo" ? { opacity: 1, transform: "none", marginTop: 46 } : undefined}>
               <div className="tw-adv-tnieve" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => <i key={i} />)}</div>
               <svg className="tw-adv-mono" viewBox="0 0 120 60" aria-hidden="true"><path d="M60 30 C40 6 12 6 14 22 C16 36 40 34 60 30Z" fill="#d9bd7e" /><path d="M60 30 C80 6 108 6 106 22 C104 36 80 34 60 30Z" fill="#d9bd7e" /><path d="M60 30 C44 14 24 14 24 22 C26 30 44 31 60 30Z M60 30 C76 14 96 14 96 22 C94 30 76 31 60 30Z" fill="#8a6d2c" opacity=".55" /><path d="M58 32 L40 58 L50 56 L56 60 L60 34 L64 60 L70 56 L80 58 L62 32Z" fill="#b39350" /><circle cx="60" cy="30" r="7" fill="#f5ecd8" /><circle cx="58" cy="28" r="2.4" fill="#fffaf0" /></svg>
@@ -36142,20 +36148,24 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
               <h3>{sel.titulo || "¡Sorpresa!"}</h3>
               {sel.detalle ? <p>{sel.detalle}</p> : !sel.titulo && <p>Muy pronto vas a ver acá la sorpresa de este día.</p>}
               {pctDia && <div className="tw-adv-pctchip">{sel.pct}% OFF<sup>*</sup></div>}
-              {regFoto && <div className="tw-adv-pctchip verde">🎁 De regalo con tu compra<sup>*</sup></div>}
+              {regFoto && !regExtra && <div className="tw-adv-pctchip verde">🎁 De regalo con tu compra<sup>*</sup></div>}
               {info && !pctDia && !regFoto && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
               {sel.tipo === "descuento" && sel.alcance && sel.alcance.length > 0 && <p className="tw-adv-alcance">Vale en todo: <b>{sel.alcance.join(" · ")}</b></p>}
               {sel.codigo && sel.tipo === "codigo" && !(info || {}).paso && <div className="tw-adv-cod"><code>{sel.codigo}</code><button className="tw-adv-btn sec" onClick={() => { try { navigator.clipboard.writeText(sel.codigo); setCopiado(true); } catch (e) {} }}>{copiado ? "✓ Copiado" : "Copiar"}</button></div>}
-              {sel.tipo === "regalo" && sel.regalo_foto && !(info || {}).paso && <div className="tw-adv-regalos grande pct"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>GRATIS</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
-              {prods.length > 0 && <div className={"tw-adv-regalos" + (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "") + (sel.tipo === "descuento" ? " pct" : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
+              {regExtra && <div className="tw-adv-pctchip verde">🎁 + {sel.regalo} de regalo<sup>*</sup></div>}
+              {regFoto && !regExtra && <div className="tw-adv-regalos grande pct"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>GRATIS</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
+              {prods.length > 0 && <div className={"tw-adv-regalos" + (junto ? " grande dos con-reg" : (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "")) + (sel.tipo === "descuento" ? " pct" : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
                 <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em><b>{sel.pct}%</b> OFF</em>}<i className="moñito" aria-hidden="true" />
                   {/* Primero es un regalo que se abre (con sonido) y de adentro sale el producto */}
                   <TwAdvRegalo listo={/listo/.test(abriendo.fase)} indice={i} /></span>
-                {p.marca && <small>{p.marca}</small>}<b>{p.nombre}</b></button>)}</div>}
+                {p.marca && <small>{p.marca}</small>}<b>{p.nombre}</b></button>)}
+                {junto && <><span className="tw-adv-mas" aria-hidden="true">+</span><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>GRATIS</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></>}</div>}
+              {regFoto && regExtra && !junto && <div className="tw-adv-regalos pct tw-adv-regextra"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>GRATIS</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
               {(compacto || (sel.tipo === "descuento" && sel.pct > 0 && sel.dia === hoy && vigente && !(info || {}).paso && (prodsTodos.length > 0 || (sel.categorias || []).length > 0 || (sel.proveedores || []).length > 0))) && <button className="tw-adv-btn sec tw-adv-vermas" onClick={() => { cerrarDia(); onVerTodos && onVerTodos(sel); }}>🛍️ {sel.dia === hoy && vigente ? "Ver los productos en oferta" : "Ver los " + prodsTodos.length + " productos con descuento"} →</button>}
               {premioSello && sel.dia === hoy && <div className="tw-adv-sellado"><span className="st"><TwAdvIcono icono={sel.icono} /></span><div><b>¡Sumaste el sello del día {sel.dia}!</b>{premioSello.premios && premioSello.premios.length ? <span>🎉 Ganaste {premioSello.premios.reduce((t, h) => t + h.puntos, 0).toLocaleString("es-AR")} puntos por juntar {premioSello.premios[premioSello.premios.length - 1].dias} {premioSello.premios[premioSello.premios.length - 1].dias === 1 ? "sello" : "sellos"}</span> : <span>Llevás {(premioSello.sellos || []).length} de 25 en tu álbum</span>}</div></div>}
               {!cuenta.logueada && sel.dia === hoy && vigente && adv.constancia && adv.constancia.activo && <div className="tw-adv-ingresa">🎖️ <button className="tw-adv-link" onClick={() => { cerrarDia(); cuenta.ingresar && cuenta.ingresar(); }}>Ingresá a tu cuenta</button> para guardar el sello de hoy en tu álbum</div>}
-              {regFoto && <p className="tw-adv-letra">* {sel.minimo ? "Con compras desde " + advPlata(sel.minimo) : "Con cualquier compra"} {sel.dia === hoy ? "de hoy" : "del " + sel.dia + "/12"}. Se suma solo a tu pedido, online y en los locales.</p>}
+              {regExtra && <p className="tw-adv-letra">* El regalo va con cualquier compra {sel.dia === hoy ? "de hoy" : "del " + sel.dia + "/12"}, online y en los locales.</p>}
+              {regFoto && !regExtra && <p className="tw-adv-letra">* {sel.minimo ? "Con compras desde " + advPlata(sel.minimo) : "Con cualquier compra"} {sel.dia === hoy ? "de hoy" : "del " + sel.dia + "/12"}. Se suma solo a tu pedido, online y en los locales.</p>}
               {pctDia && <p className="tw-adv-letra">* Válido {sel.vale === "navidad" && sel.dia < 25 ? "hasta Navidad" : "solo hoy"}{(sel.medios || []).length ? " pagando con " + advMediosTxt(sel.medios) : ""}. Ya aplicado en los productos, online y en los locales.</p>}
               <button className="tw-adv-btn rojo" onClick={cerrarDia}>{sel.dia === hoy ? "¡Gracias! ✨" : "Cerrar"}</button>
               <TwAdvPersonaje dia={sel.dia} esHoy={sel.dia === hoy} icono={sel.icono} />
@@ -39647,7 +39657,7 @@ function TiendaPublica({ slug }) {
                     ? <div className="tw-muestras"><b>🎃 Tu premio de Halloween:</b> {hwMio.regalo || hwMio.texto} de regalo con esta compra</div>
                     : <div className="tw-muestras falta">🎃 Sumá <b>{fmtTienda(hwMio.valor - subtotal)}</b> más y te llevás tu premio de Halloween: <b>{hwMio.regalo || hwMio.texto}</b></div>)}
                   {/* Calendario de Adviento: si la sorpresa de hoy es un regalo con la compra (si ya llega, está arriba en el carrito) */}
-                  {carrito.length > 0 && (() => { const a = tienda.adviento, dh = a && !a.vista_previa && a.hoy >= 1 && a.hoy <= 25 ? a.dias[a.hoy - 1] : null; if (!dh || dh.tipo !== "regalo" || !dh.regalo) return null; return subtotal >= (dh.minimo || 0)
+                  {carrito.length > 0 && (() => { const a = tienda.adviento, dh = a && !a.vista_previa && a.hoy >= 1 && a.hoy <= 25 ? a.dias[a.hoy - 1] : null; if (!advConRegalo(dh)) return null; return subtotal >= advMinRegalo(dh)
                     ? null
                     : <div className="tw-muestras falta">🎄 Sumá <b>{fmtTienda(dh.minimo - subtotal)}</b> más y te llevás de regalo <b>{dh.regalo}</b> (calendario de hoy)</div>; })()}
                   {muAca.length > 0 && carrito.length > 0 && (ganaMuestra ? (
@@ -39675,7 +39685,7 @@ function TiendaPublica({ slug }) {
                       <div style={{ fontWeight: 800, fontSize: 15 }}>{fmtTienda(i.precio * i.cantidad)}</div>
                     </div>
                   ))}
-                  {(() => { const a = tienda.adviento, dh = a && !a.vista_previa && a.hoy >= 1 && a.hoy <= 25 ? a.dias[a.hoy - 1] : null; if (!dh || dh.tipo !== "regalo" || !dh.regalo || subtotal < (dh.minimo || 0)) return null;
+                  {(() => { const a = tienda.adviento, dh = a && !a.vista_previa && a.hoy >= 1 && a.hoy <= 25 ? a.dias[a.hoy - 1] : null; if (!advConRegalo(dh) || subtotal < advMinRegalo(dh)) return null;
                     const pr = !dh.regalo_foto && (dh.productos || []).length ? lista0.find(x => x.id === dh.productos[0]) : null;
                     return <div className="tw-item tw-item-regalo" style={{ "--i": Math.min(carrito.length, 6) }}>
                       {dh.regalo_foto ? <img src={base + "/adviento/regalo-foto/" + dh.dia} alt="" /> : pr && pr.foto ? <img src={foto(pr)} alt="" /> : <div className="tw-mini tw-regalo-ico">🎁</div>}
@@ -42530,24 +42540,26 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
   } });
   // productos
   // regalo con foto propia (ej. una muestra que no es un producto cargado): se muestra esa foto en vez de los productos
-  const cantP = d.regaloFoto ? 1 : (di.productos || []).length, nF = Math.min(3, cantP);
+  const cantP = d.regaloFoto ? 1 : (di.productos || []).length, ext = d.regaloExtra ? 1 : 0, nP = Math.min(3 - ext, cantP), nF = nP + ext;
   if (nF) {
-    const gap = 28 * u, fs = d.regaloFoto ? Math.min(680 * u, cw - 70 * u) : Math.min(250 * u, (cw - 120 * u - (nF - 1) * gap) / nF), mas = cantP - nF;
-    ctx.font = advMS(600, 26 * u); const nombres = (d.prodsInfo || []).slice(0, nF).map(p => flyLineas(ctx, p.nombre || "", fs + 24 * u, 2)); while (nombres.length < nF) nombres.push([]);
+    const gap = (ext ? 78 : 28) * u, fs = d.regaloFoto ? Math.min(680 * u, cw - 70 * u) : Math.min((ext ? 300 : 250) * u, (cw - 120 * u - (nF - 1) * gap) / nF), mas = cantP - nP;
+    ctx.font = advMS(600, 26 * u); const nombres = (d.prodsInfo || []).slice(0, nP).map(p => flyLineas(ctx, p.nombre || "", fs + 24 * u, 2)); while (nombres.length < nP) nombres.push([]);
+    if (ext) nombres.push(flyLineas(ctx, "+ " + (di.regalo || "Regalo"), fs + 24 * u, 2));
     const hn = Math.max(0, ...nombres.map(l => l.length)) * 33 * u;
     B.push({ propio: true, h: fs + 20 * u + hn + (mas > 0 ? 50 * u : 0) + 24 * u, f: (yy) => {
       for (let i = 0; i < nF; i++) {
-        const fx = mx - (nF * fs + (nF - 1) * gap) / 2 + i * (fs + gap), im = (d.fotos || [])[i], p = Math.max(0, Math.min(1, (t - 6.0 - i * .5) / 2.2)), q = flyEase((p - .62) / .3);
+        const fx = mx - (nF * fs + (nF - 1) * gap) / 2 + i * (fs + gap), esReg = d.regaloFoto || (ext && i === nF - 1), im = ext && i === nF - 1 ? d.regaloExtra : (d.fotos || [])[i], p = Math.max(0, Math.min(1, (t - 6.0 - i * .5) / 2.2)), q = flyEase((p - .62) / .3);
+        if (ext && i === nF - 1 && i > 0) { ctx.save(); ctx.globalAlpha *= Math.max(0, Math.min(1, (t - 6.0) / .6)); ctx.font = advMS(900, 84 * u); ctx.fillStyle = "#d9bd7e"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; sombra(foto); ctx.fillText("+", fx - gap / 2, yy + fs / 2); ctx.restore(); }
         if (p > 0 && q < 1) advRegaloCanvas(ctx, fx + fs / 2, yy + fs / 2, fs, p, u);
         if (q <= 0) continue;
         ctx.save(); ctx.translate(fx + fs / 2, yy + fs / 2 + (1 - q) * 46 * u); const sc = .7 + .3 * q; ctx.scale(sc, sc); ctx.globalAlpha *= q; ctx.translate(-(fx + fs / 2), -(yy + fs / 2));
         const fy = yy;
         ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; ctx.fillStyle = "#fff"; flyRect(ctx, fx, fy, fs, fs, 26 * u); ctx.fill(); sombra(false);
         ctx.strokeStyle = "rgba(224,181,79,.9)"; ctx.lineWidth = 3 * u; ctx.stroke(); ctx.clip();
-        if (im) { const k = d.regaloFoto ? Math.max(fs / im.width, fs / im.height) : Math.min(fs / im.width, fs / im.height) * .88; ctx.drawImage(im, fx + fs / 2 - im.width * k / 2, fy + fs / 2 - im.height * k / 2, im.width * k, im.height * k); }
+        if (im) { const k = esReg ? Math.max(fs / im.width, fs / im.height) : Math.min(fs / im.width, fs / im.height) * .88; ctx.drawImage(im, fx + fs / 2 - im.width * k / 2, fy + fs / 2 - im.height * k / 2, im.width * k, im.height * k); }
         else { ctx.fillStyle = "#d9bf7f"; ctx.font = advDM(fs * .4); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("✿", fx + fs / 2, fy + fs / 2); }
         ctx.restore();
-        if ((di.tipo === "descuento" && di.pct > 0) || d.regaloFoto) { ctx.font = advMS(800, 26 * u); const tx = d.regaloFoto ? "GRATIS" : "-" + di.pct + "%", bw = ctx.measureText(tx).width + 28 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, fx + fs - bw + 10 * u, fy - 12 * u, bw, 44 * u, 22 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(tx, fx + fs - bw / 2 + 10 * u, fy + 10 * u); ctx.textBaseline = "alphabetic"; }
+        if ((di.tipo === "descuento" && di.pct > 0) || esReg) { ctx.font = advMS(800, 26 * u); const tx = esReg ? "GRATIS" : "-" + di.pct + "%", bw = ctx.measureText(tx).width + 28 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, fx + fs - bw + 10 * u, fy - 12 * u, bw, 44 * u, 22 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(tx, fx + fs - bw / 2 + 10 * u, fy + 10 * u); ctx.textBaseline = "alphabetic"; }
         ctx.font = advMS(600, 26 * u); ctx.fillStyle = txt; ctx.textAlign = "center"; sombra(foto); nombres[i].forEach((l, j) => ctx.fillText(l, fx + fs / 2, fy + fs + 38 * u + j * 33 * u));
         ctx.restore();
       }
@@ -42867,6 +42879,21 @@ function advDibujarProducto(ctx, W, H, t, d) {
     ctx.fillStyle = "#c3122f"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(75, 55); ctx.bezierCurveTo(40, 10, 5, 20, 15, 50); ctx.bezierCurveTo(22, 72, 55, 66, 75, 55); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(75, 55); ctx.bezierCurveTo(110, 10, 145, 20, 135, 50); ctx.bezierCurveTo(128, 72, 95, 66, 75, 55); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#ffd56b"; ctx.beginPath(); ctx.arc(75, 56, 13, 0, 7); ctx.fill(); ctx.restore(); }
+  // descuento + regalo: la foto del regalo en un círculo en la esquina de la ventana, con "+ REGALO"
+  const pr = d.regaloTxt ? pop(5.0, .6) : null;
+  if (pr) { const cx = ex + es - 40 * u, cy = ey + es - 70 * u, r = 118 * u;
+    ctx.save(); ctx.globalAlpha = pr.a; ctx.translate(cx, cy); ctx.rotate(pr.r * Math.PI / 180); ctx.scale(pr.e, pr.e);
+    ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 30 * u; ctx.shadowOffsetY = 10 * u; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+    ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r - 7 * u, 0, 7); ctx.clip();
+    const im = d.regaloImg;
+    if (im && im.width) { const k = Math.max((2 * r) / im.width, (2 * r) / im.height); ctx.drawImage(im, -im.width * k / 2, -im.height * k / 2, im.width * k, im.height * k); }
+    else { ctx.fillStyle = "#1e7a46"; ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.font = advDM(r); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("🎁", 0, 6 * u); ctx.textBaseline = "alphabetic"; }
+    ctx.restore();
+    ctx.strokeStyle = "#ffd56b"; ctx.lineWidth = 7 * u; ctx.beginPath(); ctx.arc(0, 0, r - 3 * u, 0, 7); ctx.stroke();
+    ctx.font = advMS(900, 30 * u); ctx.textAlign = "center"; const tx = "+ REGALO", pw = ctx.measureText(tx).width + 40 * u;
+    ctx.fillStyle = "#1e7a46"; flyRect(ctx, -pw / 2, r - 30 * u, pw, 54 * u, 27 * u); ctx.fill(); ctx.strokeStyle = "#ffd56b"; ctx.lineWidth = 3 * u; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.fillText(tx, 0, r + 8 * u); ctx.restore(); }
   // marca y nombre
   pinta(sube(4.9), () => {
     if (d.marcaProd) { ctx.font = advMS(700, 30 * u); ctx.fillStyle = "#ffe9b8"; advTextoEsp(ctx, d.marcaProd.toUpperCase(), W / 2, 1300 * u, 9.6 * u); }
@@ -43012,7 +43039,10 @@ function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   // los datos del video del producto: el nombre y el precio salen de la tienda (o de los productos de Lumiere)
   const precMap = { ...precios }; (di.productos || []).forEach(id => { if (!precMap[id]) { const x = (productos || []).find(q => q.id === id); if (x) precMap[id] = { nombre: x.nombre, marca: x.marca || "", precio: Number(x.precio) || 0 }; } });
   if (di.tipo === "regalo" && di.regalo_foto && regaloImg) { datos.regaloFoto = true; datos.fotos = [regaloImg]; datos.prodsInfo = [{ nombre: di.regalo || "" }]; }
+  // descuento + regalo: el regalo va como un cuadro más, al lado de los productos con el %
+  if (di.tipo === "descuento" && advConRegalo(di) && regaloImg) datos.regaloExtra = regaloImg;
   datos.prod = advDatosProducto(di, dia, precMap, di.tipo === "regalo" && regaloImg ? [regaloImg] : datos.fotos, datos.web);
+  if (di.tipo === "descuento" && advConRegalo(di)) { datos.prod.regaloImg = regaloImg; datos.prod.regaloTxt = di.regalo; }
   const dRef = useRef(datos); dRef.current = datos;
   const durDe = () => modoRef.current === "producto" ? ADV_PROD_VID : ADV_VID;
   const dibujaDe = (ctx, W, H, t) => modoRef.current === "producto" ? advDibujarProducto(ctx, W, H, t, dRef.current.prod) : advDibujarVideo(ctx, W, H, t, dRef.current);
@@ -43235,9 +43265,13 @@ function AdvientoTienda({ temaPal, productos }) {
                 </div>
                 <div style={{ fontSize: 11.5, color: p.textMuted, marginTop: 6 }}>Podés elegir categorías, proveedores y también productos sueltos (abajo): el descuento vale para todo lo que sumes. Los productos de un proveedor son los que tiene hoy; si cargás nuevos, volvé a guardar el día.</div>
               </div>}
-              {x.tipo === "regalo" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-                <div style={{ gridColumn: "span 2" }}><label style={lbl}>¿Qué se llevan de regalo?</label><input className="inp" value={x.regalo} maxLength={120} placeholder="Ej: un neceser navideño" onChange={e => setDia(x.dia, "regalo", e.target.value)} /></div>
-                <div><label style={lbl}>Con compras desde (opcional)</label><input className="inp" inputMode="numeric" value={x.minimo || ""} placeholder="Cualquier compra" onChange={e => setDia(x.dia, "minimo", parseInt(e.target.value.replace(/\D/g, "")) || 0)} /></div>
+              {x.tipo === "descuento" && <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, cursor: "pointer", padding: "8px 10px", border: "1px dashed " + p.border, borderRadius: 10 }}>
+                <input type="checkbox" checked={!!x.con_regalo} onChange={e => setDia(x.dia, "con_regalo", e.target.checked)} style={{ marginTop: 2 }} />
+                <span><b>🎁 Sumar un regalo con cualquier compra</b><span style={{ display: "block", fontSize: 11.5, color: p.textMuted }}>Además del descuento, todas las compras de ese día se llevan un regalo (ej. un mini sérum). En los pedidos online queda anotado para el vendedor; en los locales se entrega igual que los regalos del calendario.</span></span>
+              </label>}
+              {(x.tipo === "regalo" || (x.tipo === "descuento" && x.con_regalo)) && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+                <div style={{ gridColumn: "span 2" }}><label style={lbl}>¿Qué se llevan de regalo?</label><input className="inp" value={x.regalo} maxLength={120} placeholder={x.tipo === "descuento" ? "Ej: un mini sérum" : "Ej: un neceser navideño"} onChange={e => setDia(x.dia, "regalo", e.target.value)} /></div>
+                {x.tipo === "regalo" && <div><label style={lbl}>Con compras desde (opcional)</label><input className="inp" inputMode="numeric" value={x.minimo || ""} placeholder="Cualquier compra" onChange={e => setDia(x.dia, "minimo", parseInt(e.target.value.replace(/\D/g, "")) || 0)} /></div>}
                 <div style={{ gridColumn: "1 / -1" }}><label style={lbl}>Foto del regalo <span style={{ fontWeight: 400, color: p.textMuted }}>(si no es un producto cargado, ej. una muestra de 1 ml)</span></label>
                   <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                     {x.regalo_foto && <img src={x.regalo_foto} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10, border: "1px solid " + p.border, background: "#fff" }} />}
