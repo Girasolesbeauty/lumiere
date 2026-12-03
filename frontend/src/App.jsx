@@ -16371,7 +16371,8 @@ const CSS_CANCHAS = `
 .ca-res .ca-et{display:inline-block;background:rgba(255,255,255,.25);border-radius:6px;padding:0 5px;margin:2px 3px 0 0;font-size:10.5px;font-weight:800}
 .ca-res.online::after{content:"🌐";position:absolute;top:4px;right:6px;font-size:11px}
 .ca-res.nueva{box-shadow:0 0 0 3px #f5c518,0 6px 14px -8px rgba(0,0,0,.5);animation:caEntra .35s both,caLate 1.4s ease-in-out infinite}
-.ca-ahora{position:absolute;left:0;right:0;height:2px;background:#e74c3c;z-index:2;pointer-events:none}
+.ca-ahora{position:absolute;left:0;right:0;height:2px;background:#e74c3c;z-index:3;pointer-events:none;box-shadow:0 0 0 1px rgba(255,255,255,.6)}
+.ca-ahora span{position:absolute;left:8px;top:-9px;background:#e74c3c;color:#fff;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px;white-space:nowrap}
 .ca-ahora::before{content:"";position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:#e74c3c}
 @keyframes caEntra{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
 @keyframes caLate{0%,100%{box-shadow:0 0 0 3px #f5c518}50%{box-shadow:0 0 0 6px rgba(245,197,24,.35)}}
@@ -16431,6 +16432,7 @@ function AgendaCanchas({ paletaActual }) {
   const [cta, setCta] = useState(null); // cuenta del turno abierto: jugadores, consumos, quién pagó
   const [prods, setProds] = useState(null);
   const [eligiendo, setEligiendo] = useState(null); // { jugador_id } con el buscador de productos abierto
+  const [dividiendo, setDividiendo] = useState(null); // { id, sel: [jugadores] } consumo que se está por compartir
   const [buscaProd, setBuscaProd] = useState("");
   const [nuevas, setNuevas] = useState([]);
   const [busca, setBusca] = useState("");
@@ -16575,14 +16577,26 @@ function AgendaCanchas({ paletaActual }) {
         </div>
       </div>);
     const lineaConsumo = (x, editable) => (
-      <div key={x.id} className={"ca-lin" + (x.pagado ? " paga" : editable ? " ed" : "")}>
-        <span title={x.nombre}>{x.cantidad > 1 ? x.cantidad + "× " : "🥤 "}{x.nombre}</span>
-        {editable && !x.pagado && <>
+      <Fragment key={x.id}>
+      <div className={"ca-lin" + (x.pagado ? " paga" : editable ? " ed" : "")}>
+        <span title={x.nombre}>{x.div_n ? "➗ " + x.nombre : (x.cantidad > 1 ? x.cantidad + "× " : "🥤 ") + x.nombre}</span>
+        {editable && !x.pagado && !x.div_n && <>
           <button className="ca-mas" aria-label={"Sacar un " + x.nombre} onClick={() => opCta(() => API.put("/canchas/consumos/" + x.id, { cantidad: x.cantidad - 1 }))}>−</button>
           <button className="ca-mas" aria-label={"Sumar un " + x.nombre} onClick={() => opCta(() => API.put("/canchas/consumos/" + x.id, { cantidad: x.cantidad + 1 }))}>+</button>
+          {jugs.length > 1 && <button className="ca-mas" title="Compartir entre varios" aria-label={"Dividir " + x.nombre + " entre varios"} onClick={() => setDividiendo(dv => dv && dv.id === x.id ? null : { id: x.id, sel: jugs.map(j => j.id) })}>÷</button>}
         </>}
+        {editable && !x.pagado && x.div_n > 0 && <button className="ca-mas" title="Juntar de nuevo" aria-label={"Juntar " + x.nombre} onClick={() => opCta(() => API.put("/canchas/consumos/" + x.id + "/juntar"))}>↩</button>}
         <b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(x.precio * x.cantidad)}</b>
-      </div>);
+      </div>
+      {dividiendo && dividiendo.id === x.id && <div className="ca-picker" style={{ padding: 7 }}>
+        <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 5 }}>¿Entre quiénes? ({fmt(x.precio * x.cantidad)})</div>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>{jugs.map(j => { const on = dividiendo.sel.includes(j.id); return <button key={j.id} className={"chip-btn" + (on ? " on" : "")} style={{ padding: "3px 8px", fontSize: 11.5 }} aria-pressed={on} onClick={() => setDividiendo(dv => ({ ...dv, sel: on ? dv.sel.filter(y => y !== j.id) : [...dv.sel, j.id] }))}>{j.nombre}</button>; })}</div>
+        <div style={{ display: "flex", gap: 5, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <button className="btn btn-p btn-sm" disabled={dividiendo.sel.length < 2} onClick={() => { const sel = dividiendo.sel; setDividiendo(null); opCta(() => API.put("/canchas/consumos/" + x.id + "/dividir", { jugadores: sel })); }}>{dividiendo.sel.length < 2 ? "Elegí 2 o más" : "Dividir entre " + dividiendo.sel.length + " · " + fmt(Math.round(x.precio * x.cantidad / dividiendo.sel.length)) + " c/u"}</button>
+          <button className="btn btn-g btn-sm" onClick={() => setDividiendo(null)}>Cancelar</button>
+        </div>
+      </div>}
+      </Fragment>);
     return (
     <div className={"card" + (esCel ? "" : " ca-ficha pop-in")} style={{ ...estilos, borderTop: "5px solid " + est.c, marginBottom: 0 }} onClick={e => e.stopPropagation()}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
@@ -16716,7 +16730,7 @@ function AgendaCanchas({ paletaActual }) {
                 {h > 34 && <span>{pasada ? "Libre" : "Libre · " + fmt(precioPorDuracion(precioCancha(c, dia, m0), m1 - m0, d.duracion))}</span>}
                 {!pasada && <i className="ca-mas-r" aria-hidden="true">+</i>}
               </button>); })}
-            {esHoy && ahoraMin > d.desde && ahoraMin < d.hasta && <div className="ca-ahora" style={{ top: (ahoraMin - d.desde) / paso * ROW }} />}
+            {esHoy && ahoraMin > d.desde && ahoraMin < d.hasta && <div className="ca-ahora" style={{ top: (ahoraMin - d.desde) / paso * ROW }} title="La hora de ahora">{c.id === d.canchas[0].id && <span>Ahora {deMin(ahoraMin)}</span>}</div>}
             {d.reservas.filter(r => r.cancha_id === c.id && r.estado !== "cancelado").map(r => {
               const est = ESTADOS_CANCHA[r.estado] || ESTADOS_CANCHA.reservado, i0 = Math.max(d.desde, minDe(r.inicio)), i1 = Math.min(d.hasta, minDe(r.fin));
               if (i1 <= i0) return null;

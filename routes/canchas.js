@@ -301,7 +301,7 @@ router.post('/reservas/:id/consumos', async (req, res) => {
     if (jug && !(await pool.query('SELECT 1 FROM canch_jugadores WHERE id = $1 AND reserva_id = $2', [jug, id])).rows.length) return res.status(400).json({ error: 'No se encontró el jugador' });
     const cant = Math.min(99, Math.max(1, parseInt(b.cantidad) || 1));
     // Si ya tiene ese mismo producto sin pagar, se suma a la misma línea
-    const ya = (await pool.query('SELECT id FROM canch_consumos WHERE reserva_id = $1 AND producto_id = $2 AND jugador_id IS NOT DISTINCT FROM $3 AND NOT pagado AND precio = $4 LIMIT 1', [id, prod.id, jug, prod.precio])).rows[0];
+    const ya = (await pool.query('SELECT id FROM canch_consumos WHERE reserva_id = $1 AND producto_id = $2 AND jugador_id IS NOT DISTINCT FROM $3 AND NOT pagado AND div_grupo IS NULL AND precio = $4 LIMIT 1', [id, prod.id, jug, prod.precio])).rows[0];
     if (ya) await pool.query('UPDATE canch_consumos SET cantidad = cantidad + $1 WHERE id = $2', [cant, ya.id]);
     else await pool.query('INSERT INTO canch_consumos (reserva_id, jugador_id, producto_id, nombre, cantidad, precio, creado_por) VALUES ($1,$2,$3,$4,$5,$6,$7)',
       [id, jug, prod.id, prod.nombre, cant, K.num(prod.precio), await nombreUsuario(req)]);
@@ -324,6 +324,52 @@ router.put('/consumos/:id', async (req, res) => {
     res.json(await cuentaDe(c.reserva_id));
   } catch (e) { res.status(500).json({ error: 'No se pudo cambiar' }); }
 });
+// Dividir un consumo entre varios jugadores: queda una linea por jugador con su parte.
+// La primera lleva el producto (asi el stock baja una sola vez); las otras son solo la plata.
+router.put('/consumos/:id/dividir', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await K.asegurar();
+    const c = (await client.query('SELECT * FROM canch_consumos WHERE id = $1', [parseInt(req.params.id)])).rows[0];
+    if (!c) return res.status(404).json({ error: 'No se encontró' });
+    if (c.pagado) return res.status(400).json({ error: 'Eso ya está cobrado' });
+    if (c.div_grupo) return res.status(400).json({ error: 'Ya está dividido: primero juntalo' });
+    const validos = (await client.query('SELECT id FROM canch_jugadores WHERE reserva_id = $1', [c.reserva_id])).rows.map(x => x.id);
+    const ids = [...new Set((req.body && req.body.jugadores || []).map(Number))].filter(x => validos.includes(x));
+    if (ids.length < 2) return res.status(400).json({ error: 'Elegí al menos 2 jugadores' });
+    const total = Math.round(K.num(c.precio) * c.cantidad * 100), n = ids.length, cada = Math.floor(total / n / 100) * 100;
+    const grupo = 'D' + c.id, nombre = (c.cantidad > 1 ? c.cantidad + '× ' : '') + c.nombre + ' · entre ' + n;
+    await client.query('BEGIN');
+    for (let k = 0; k < n; k++) {
+      const parte = (k === 0 ? total - cada * (n - 1) : cada) / 100;
+      if (k === 0) await client.query('UPDATE canch_consumos SET jugador_id = $1, precio = $2, cantidad = $3, nombre = $4, div_grupo = $5, div_n = $6 WHERE id = $7',
+        [ids[0], Math.round(parte / c.cantidad * 100) / 100, c.cantidad, nombre, grupo, n, c.id]);
+      else await client.query('INSERT INTO canch_consumos (reserva_id, jugador_id, producto_id, nombre, cantidad, precio, creado_por, div_grupo, div_n) VALUES ($1,$2,NULL,$3,1,$4,$5,$6,$7)',
+        [c.reserva_id, ids[k], nombre, parte, c.creado_por, grupo, n]);
+    }
+    // El nombre original sin el "entre N" (para poder juntarlo despues)
+    await client.query("UPDATE canch_consumos SET nombre = $1 WHERE id = $2", [nombre, c.id]);
+    await client.query('COMMIT');
+    res.json(await cuentaDe(c.reserva_id));
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); console.error('[canchas] dividir:', e.message); res.status(500).json({ error: 'No se pudo dividir' }); }
+  finally { client.release(); }
+});
+// Deshacer la division (si nadie pago su parte todavia)
+router.put('/consumos/:id/juntar', async (req, res) => {
+  try {
+    await K.asegurar();
+    const c = (await pool.query('SELECT * FROM canch_consumos WHERE id = $1', [parseInt(req.params.id)])).rows[0];
+    if (!c || !c.div_grupo) return res.status(404).json({ error: 'No se encontró' });
+    const todas = (await pool.query('SELECT * FROM canch_consumos WHERE div_grupo = $1 AND reserva_id = $2 ORDER BY id', [c.div_grupo, c.reserva_id])).rows;
+    if (todas.some(x => x.pagado)) return res.status(400).json({ error: 'Alguien ya pagó su parte: no se puede juntar' });
+    const prim = todas[0], total = todas.reduce((t, x) => t + K.num(x.precio) * x.cantidad, 0);
+    const nombre = String(prim.nombre).replace(/ · entre \d+$/, '').replace(/^\d+× /, '');
+    await pool.query('DELETE FROM canch_consumos WHERE div_grupo = $1 AND id <> $2', [c.div_grupo, prim.id]);
+    await pool.query('UPDATE canch_consumos SET nombre = $1, precio = $2, div_grupo = NULL, div_n = NULL WHERE id = $3', [nombre, Math.round(total / prim.cantidad * 100) / 100, prim.id]);
+    res.json(await cuentaDe(c.reserva_id));
+  } catch (e) { console.error('[canchas] juntar:', e.message); res.status(500).json({ error: 'No se pudo juntar' }); }
+});
+
 // Lo llama el Punto de Venta al cobrar: quedan pagados esos jugadores (con su parte de la cancha) y esos consumos
 router.put('/cobrado', async (req, res) => {
   try {
