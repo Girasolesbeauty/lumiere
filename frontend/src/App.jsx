@@ -286,8 +286,8 @@ ${p.textHalo ? `.main { text-shadow: ${p.textHalo}; } .main .btn, .main .tab.on,
 .nav-item:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
 .nav-item.marcado { background: ${p.navHover}; border-color: ${p.navActiveBorder}; }
 .nav-ico { position: relative; font-size: 15px; flex-shrink: 0; width: 20px; text-align: center; }
-.nav-txt { flex: 1; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; transition: color .18s; }
-.nav-globo { flex-shrink: 0; min-width: 20px; height: 19px; padding: 0 6px; border-radius: 10px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; animation: popIn .3s ease-out both; }
+.nav-txt { flex: 1; min-width: 0; line-height: 1.25; overflow-wrap: break-word; hyphens: manual; transition: color .18s; }
+.nav-globo { flex-shrink: 0; min-width: 20px; height: 19px; padding: 0 5px; letter-spacing: -.02em; border-radius: 10px; background: #e5484d; color: #fff; font-size: 10.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; animation: popIn .3s ease-out both; }
 .nav-globo.punto { min-width: 9px; width: 9px; height: 9px; padding: 0; background: #f5a524; }
 .nav-globo.chico { min-width: 16px; height: 16px; font-size: 9.5px; padding: 0 4px; }
 .nav-globo.chico:empty { min-width: 8px; width: 8px; height: 8px; padding: 0; }
@@ -306,7 +306,7 @@ ${p.textHalo ? `.main { text-shadow: ${p.textHalo}; } .main .btn, .main .tab.on,
 .nav-flecha { font-size: 16px; line-height: 1; transition: transform .2s; opacity: .7; color: ${p.navText}; }
 .nav-flecha.abierta { transform: rotate(90deg); }
 .nav-items { animation: fadeUp .2s ease-out both; margin: 2px 6px 0 20px; padding-left: 8px; border-left: 2px solid var(--sec-col, ${p.navLine}); }
-.nav-items .nav-item { padding: 7px 10px; }
+.nav-items .nav-item { padding: 7px 8px 7px 10px; gap: 8px; }
 .nav-buscar { position: relative; margin: 0 2px 10px; }
 .nav-buscar input { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 12.5px; padding: 8px 52px 8px 10px; border-radius: 8px; border: 1px solid ${p.navActiveBorder}; background: ${p.navHover}; color: ${p.logoText}; outline: none; }
 .nav-buscar input::placeholder { color: ${p.navTextDim}; }
