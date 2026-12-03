@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require('../config/database');
 const { porNegocio } = require('../lib/contexto');
 const wa = require('../lib/whatsappOficial');
+const mensajeria = require('../lib/mensajeria');
 
 // Consultorio: agenda de turnos por profesional, tratamientos (duracion, precio y cada cuanto
 // conviene volver), historia del paciente (datos clinicos, evoluciones y fotos antes/despues),
@@ -164,7 +165,8 @@ router.put('/whatsapp', async (req, res) => {
     if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o encargado puede cambiar esto' });
     await asegurar();
     const b = req.body || {};
-    const modo = b.modo_mensajes === 'automatico' ? 'automatico' : 'toque';
+    const modo = ['automatico', 'lumiere'].includes(b.modo_mensajes) ? b.modo_mensajes : 'toque';
+    if (modo === 'lumiere' && !mensajeria.servicioContratado(req.negocio)) return res.status(400).json({ error: 'Todavía no tenés contratado el servicio de WhatsApp automático de Lumiere' });
     const c = (await pool.query('SELECT wa_token FROM cons_config WHERE id = 1')).rows[0] || {};
     const token = String(b.wa_token || '').trim() || c.wa_token || null;
     const phone = String(b.wa_phone_id || '').replace(/[^0-9]/g, '') || null;
@@ -184,8 +186,10 @@ router.post('/whatsapp/probar', async (req, res) => {
     await asegurar();
     const c = (await pool.query('SELECT * FROM cons_config WHERE id = 1')).rows[0] || {};
     const neg = (await pool.query('SELECT nombre_negocio FROM configuracion_negocio LIMIT 1').catch(() => ({ rows: [] }))).rows[0] || {};
-    const r = await wa.enviarPlantilla({ token: c.wa_token, phoneId: c.wa_phone_id, telefono: req.body && req.body.telefono, plantilla: c.wa_plantilla_recordatorio,
-      idioma: c.wa_idioma, parametros: ['Prueba', 'Consulta', 'mañana', '10:00', neg.nombre_negocio || 'el consultorio'] });
+    const k = mensajeria.cuenta(c, req.negocio);
+    if (!k) return res.status(400).json({ error: 'Primero guardá el modo automático' });
+    const r = await wa.enviarPlantilla({ token: k.token, phoneId: k.phoneId, telefono: req.body && req.body.telefono, plantilla: k.plantilla,
+      idioma: k.idioma, parametros: ['Prueba', 'Consulta', 'mañana', '10:00', neg.nombre_negocio || 'el consultorio'] });
     res.json({ ok: true, id: r.id });
   } catch (e) { res.status(400).json({ error: 'WhatsApp no aceptó el mensaje: ' + e.message }); }
 });
@@ -194,10 +198,11 @@ router.post('/whatsapp/probar', async (req, res) => {
 // Recordatorios: a partir de la hora elegida, a los turnos de manana que no lo recibieron.
 // Volver a sacar turno (si esta activado): a los que ya les toca y no fueron contactados.
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-async function enviarAutomaticos() {
+async function enviarAutomaticos(negocio) {
   await asegurar();
   const c = (await pool.query('SELECT * FROM cons_config WHERE id = 1')).rows[0] || {};
-  if (c.modo_mensajes !== 'automatico' || !c.wa_token || !c.wa_phone_id || !c.wa_plantilla_recordatorio) return { omitido: true };
+  const k = mensajeria.cuenta(c, negocio);
+  if (!k) return { omitido: true };
   const ahora = hoyAR();
   const hhmm = String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
   if (hhmm < (c.hora_recordatorio || '10:00')) return { temprano: true };
@@ -213,7 +218,7 @@ async function enviarAutomaticos() {
     if (!marca.rows.length) continue;
     const d = new Date(t.inicio);
     try {
-      await wa.enviarPlantilla({ token: c.wa_token, phoneId: c.wa_phone_id, telefono: t.telefono, plantilla: c.wa_plantilla_recordatorio, idioma: c.wa_idioma,
+      await wa.enviarPlantilla({ token: k.token, phoneId: k.phoneId, telefono: t.telefono, plantilla: k.plantilla, idioma: k.idioma,
         parametros: [String(t.paciente_nombre || '').split(' ')[0], t.servicio_nombre || 'tu turno', DIAS[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1), t.hora, neg] });
       await pool.query('UPDATE cons_turnos SET recordatorio_en = NOW(), recordatorio_auto = TRUE, recordatorio_error = NULL WHERE id = $1', [t.id]);
       enviados++;
@@ -223,7 +228,7 @@ async function enviarAutomaticos() {
     }
   }
   let volver = 0;
-  if (c.volver_auto && c.wa_plantilla_volver) {
+  if (c.modo_mensajes === 'automatico' && c.volver_auto && c.wa_plantilla_volver) {
     const lista = (await pool.query(`
       WITH ult AS (
         SELECT DISTINCT ON (t.paciente_id, t.servicio_id) t.paciente_id, t.servicio_id, t.inicio, s.nombre AS servicio, s.volver_dias
