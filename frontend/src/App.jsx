@@ -32129,14 +32129,14 @@ button.tw-puntosdia-barra{cursor:pointer}
 .tw-tabs-cuenta button{flex:1;background:none;border:none;padding:12px;font-size:14px;font-weight:700;cursor:pointer;border-bottom:2px solid transparent}
 .tw-tabs-cuenta button.on{border-bottom-color:var(--n)}
 .tw-puntos-card{position:relative;overflow:hidden;background:linear-gradient(135deg,#111,#333);color:#fff;border-radius:14px;padding:18px 20px;margin-bottom:14px;animation:twSube .5s ease both;box-shadow:0 8px 22px rgba(0,0,0,.14)}
-.tw-puntos-card::after{content:"";position:absolute;inset:-40% -20% auto auto;width:70%;height:140%;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.28) 48%,transparent 62%);transform:rotate(8deg);pointer-events:none;animation:twBrillo 5s ease-in-out 1s infinite}
-@keyframes twBrillo{0%,70%{transform:translateX(-160%) rotate(8deg)}100%{transform:translateX(160%) rotate(8deg)}}
+.tw-puntos-card::after{content:"";position:absolute;inset:-40% -20% auto auto;width:70%;height:140%;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.28) 48%,transparent 62%);transform:rotate(8deg);pointer-events:none;animation:twBrilloTarjeta 5s ease-in-out 1s infinite}
+@keyframes twBrilloTarjeta{0%,70%{transform:translateX(-160%) rotate(8deg)}100%{transform:translateX(160%) rotate(8deg)}}
 .tw-puntos-card>*{position:relative;z-index:1}
 .tw-vip-escena{perspective:900px;margin-bottom:16px}
 .tw-puntos-card.tw-vip{--mx:50%;--my:50%;--rx:0deg;--ry:0deg;margin:0;border-radius:20px;padding:18px 20px 16px;min-height:200px;transform:rotateX(var(--rx)) rotateY(var(--ry));transition:transform .25s ease-out;animation:twVipEntra .8s cubic-bezier(.2,.9,.25,1.15) both;box-shadow:0 18px 40px -14px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.45)}
 @keyframes twVipEntra{from{opacity:0;transform:translateY(24px) rotateX(18deg) scale(.96)}}
 .tw-puntos-card.tw-vip::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 100% 0%,rgba(255,255,255,.35),transparent 55%),repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 2px,transparent 2px 7px);pointer-events:none;z-index:0}
-.tw-puntos-card.tw-vip::after{background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.65) 48%,rgba(255,255,255,.15) 54%,transparent 64%);width:85%;animation:twBrillo 4s ease-in-out .6s infinite;z-index:2}
+.tw-puntos-card.tw-vip::after{background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.65) 48%,rgba(255,255,255,.15) 54%,transparent 64%);width:85%;animation:twBrilloTarjeta 4s ease-in-out .6s infinite;z-index:2}
 .tw-vip-luz{position:absolute!important;z-index:0!important;inset:-30%;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.55),transparent 32%);mix-blend-mode:soft-light;animation:twVipLuz 7s ease-in-out infinite alternate}
 @keyframes twVipLuz{0%{transform:translate(-28%,-18%)}50%{transform:translate(10%,12%)}100%{transform:translate(28%,-10%)}}
 .tw-vip-chispas{position:absolute!important;inset:0;z-index:2!important;pointer-events:none}
@@ -32987,9 +32987,10 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-adv-chispas{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
 .tw-adv-chispas i{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);background:#fff3c4;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);opacity:0;filter:drop-shadow(0 0 5px #ffd56b);animation:twAdvChispa var(--d) ease-in-out var(--del) infinite}
 @keyframes twAdvChispa{0%,100%{opacity:0;transform:scale(.2) rotate(0)}45%{opacity:.95;transform:scale(1) rotate(45deg)}}
-.tw-adv-v.prendida:not(.recien):not(.hoy){animation:twAdvTitila 4.2s ease-in-out infinite}
+/* ojo: nombre propio (twAdvTitila es otra animación, de la intro, que baja la opacidad y dejaba las ventanas transparentes) */
+.tw-adv-v.prendida:not(.recien):not(.hoy){animation:twAdvVentBrilla 4.2s ease-in-out infinite}
 .tw-adv-v.prendida:nth-child(3n):not(.recien):not(.hoy){animation-delay:-1.4s}.tw-adv-v.prendida:nth-child(3n+1):not(.recien):not(.hoy){animation-delay:-2.8s}
-@keyframes twAdvTitila{0%,100%{filter:brightness(1)}50%{filter:brightness(1.14) drop-shadow(0 0 6px rgba(255,208,110,.75))}}
+@keyframes twAdvVentBrilla{0%,100%{filter:brightness(1)}50%{filter:brightness(1.14) drop-shadow(0 0 6px rgba(255,208,110,.75))}}
 @media (prefers-reduced-motion:reduce){.tw-adv-chispas i{animation:none;opacity:.5}.tw-adv-v.prendida{animation:none!important}}
 .tw-adv-alcance{margin:6px 0 10px!important;font-size:13px;opacity:.95}.tw-adv-alcance b{color:#ffe39a}
 /* Con muchos productos en la ventana: la tarjeta se ensancha en la compu y en el celular los productos van de a tres, así no queda una columna larguísima */
