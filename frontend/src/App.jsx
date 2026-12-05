@@ -3044,6 +3044,9 @@ function BuscarPrecio({ localId, paletaActual, usuario }) {
   const textoCondicion = (pr) => pr.medio_pago_tipo ? " pagando con " + pr.medio_pago_tipo : "";
   // Ofertas de hoy: todos los productos con alguna promo vigente en este local (primero las del Calendario de Adviento)
   const esAdv = (pr) => /^Calendario de Adviento/.test(pr.nombre || "");
+  const ordenMedio = (m) => { const i = ["efectivo", "transferencia", "débito", "crédito", "mercado"].findIndex(k => String(m).toLowerCase().startsWith(k)); return i < 0 ? 9 : i; };
+  // Medio de pago de una promo, como lo dice su nombre ("… · crédito en 1 pago") o su tipo
+  const medioDePromo = (pr) => { const m = String(pr.nombre || "").match(/ · (efectivo|transferencia|débito|crédito[^·]*|Mercado Pago[^·]*)$/); return m ? m[1].trim() : pr.medio_pago_tipo === "debito" ? "débito" : pr.medio_pago_tipo === "credito" ? "crédito" : pr.medio_pago_tipo; };
   const promosLocal = promociones.filter(pr => !pr.local_id || Number(pr.local_id) === Number(localId));
   const promosTodo = promosLocal.filter(pr => pr.aplica_a === "todo");
   const ofertas = productos.map(prod => {
@@ -3052,11 +3055,14 @@ function BuscarPrecio({ localId, paletaActual, usuario }) {
     const desc = ps.filter(pr => pr.tipo === "descuento" && parseFloat(pr.valor) > 0);
     // el mejor descuento sin condición de pago; si solo hay con condición, el mejor de esos
     const mejor = [...desc].sort((a, b) => (!!a.medio_pago_tipo - !!b.medio_pago_tipo) || (parseFloat(b.valor) - parseFloat(a.valor)))[0] || null;
-    return { prod, ps, mejor, adv: ps.some(esAdv) };
+    // El Calendario (y otras promos) arma una promo por medio de pago: se juntan los medios con ese mismo descuento
+    const medios = mejor && mejor.medio_pago_tipo ? [...new Set(desc.filter(pr => pr.medio_pago_tipo && parseFloat(pr.valor) === parseFloat(mejor.valor)).map(medioDePromo))].sort((a, b) => ordenMedio(a) - ordenMedio(b)) : [];
+    return { prod, ps, mejor, medios, adv: ps.some(esAdv) };
   }).filter(Boolean).sort((a, b) => (b.adv - a.adv) || String(a.prod.nombre).localeCompare(String(b.prod.nombre)));
   const hayAdv = ofertas.some(o => o.adv);
   const ofertasVer = ofertas.filter(o => (filtroOf === "todas" || (filtroOf === "adviento" ? o.adv : !o.adv)) && (!soloStockOf || stockLocal(o.prod, localId) > 0));
-  const nombrePromoCorto = (pr) => esAdv(pr) ? "🎄 Calendario" + (pr.medio_pago_tipo ? " (" + pr.medio_pago_tipo + ")" : "") : String(pr.nombre || "Promo").replace(/^⚡ /, "⚡ ");
+  const nombrePromoCorto = (pr) => esAdv(pr) ? "🎄 Calendario" : String(pr.nombre || "Promo").replace(/ · (efectivo|transferencia|débito|crédito.*|Mercado Pago.*)$/, "");
+  const listaY = (l) => l.length <= 1 ? (l[0] || "") : l.slice(0, -1).join(", ") + " o " + l[l.length - 1];
 
   const elegir = (prod) => {
     setSeleccionado(prod);
@@ -3234,13 +3240,13 @@ function BuscarPrecio({ localId, paletaActual, usuario }) {
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span style={{ display: "block", fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.nombre}</span>
                     <span style={{ display: "block", fontSize: 11, color: p.textMuted }}>{r.marca}{r.categoria ? " · " + r.categoria : ""}</span>
-                    <span style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>{[...new Map(o.ps.map(pr => [nombrePromoCorto(pr), pr])).values()].slice(0, 3).map(pr => <span key={pr.id} className="tag tag-neutral" style={{ fontSize: 10.5 }}>{nombrePromoCorto(pr)}{pr.tipo === "descuento" && parseFloat(pr.valor) > 0 && !/%/.test(nombrePromoCorto(pr)) ? " " + Math.round(parseFloat(pr.valor)) + "%" : ""}</span>)}</span>
+                    <span style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>{[...new Map(o.ps.map(pr => [nombrePromoCorto(pr) + "|" + pr.valor, pr])).values()].slice(0, 3).map(pr => <span key={pr.id} className="tag tag-neutral" style={{ fontSize: 10.5 }}>{nombrePromoCorto(pr)}{pr.tipo === "descuento" && parseFloat(pr.valor) > 0 && !/%/.test(nombrePromoCorto(pr)) ? " " + Math.round(parseFloat(pr.valor)) + "%" : ""}</span>)}</span>
                   </span>
                   <span style={{ textAlign: "right", flexShrink: 0 }}>
                     {o.mejor ? <>
                       <span style={{ display: "block", fontSize: 11.5, color: p.textMuted, textDecoration: "line-through", fontVariantNumeric: "tabular-nums" }}>{precioTxt(precio)}</span>
                       <span style={{ display: "block", fontSize: 17, fontWeight: 800, color: p.green, fontVariantNumeric: "tabular-nums" }}>{precioTxt(precio * (1 - parseFloat(o.mejor.valor) / 100))}</span>
-                      {o.mejor.medio_pago_tipo && <span style={{ display: "block", fontSize: 10.5, color: p.textMuted }}>{textoCondicion(o.mejor).trim()}</span>}
+                      {o.medios.length > 0 && <span style={{ display: "block", fontSize: 10.5, color: p.textMuted, maxWidth: 150, lineHeight: 1.3, margin: "1px 0 3px" }}>pagando con {listaY(o.medios)}</span>}
                     </> : <span style={{ display: "block", fontSize: 17, fontWeight: 800, color: p.accentText, fontVariantNumeric: "tabular-nums" }}>{precioTxt(precio)}</span>}
                     <span className={"tag " + (st > 0 ? "tag-ok" : "tag-bad")}>{st > 0 ? st + " u. acá" : "sin stock acá"}</span>
                     {!UN_SOLO_LOCAL && <span style={{ display: "block", fontSize: 10.5, color: p.textMuted, marginTop: 2 }}>{nombreLocal(otroLocal)}: {stOtro}</span>}
