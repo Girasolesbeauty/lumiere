@@ -1472,7 +1472,7 @@ router.get('/:slug/resena-foto/:id', async (req, res) => {
 router.get('/:slug/cuenta/wrapped', conCuenta, async (req, res) => {
   try {
     const hoy = new Date(Date.now() - 3 * 3600000), anio = hoy.getUTCMonth() === 0 ? hoy.getUTCFullYear() - 1 : hoy.getUTCFullYear();
-    const d = await require('./wrapped').datosClienta(req.clienteId, anio);
+    const d = await require('./wrapped').datosClienta(req.clienteId, anio, req.negTienda && req.negTienda.id);
     if (!d) return res.status(401).json({ error: 'Volvé a ingresar a tu cuenta', sesion: true });
     res.json({ ...d, negocio: (req.tienda && req.tienda.titulo) || d.negocio });
   } catch (e) { console.error('[wrapped tienda]', e.message); res.status(500).json({ error: 'No pudimos armar tu resumen del año' }); }
