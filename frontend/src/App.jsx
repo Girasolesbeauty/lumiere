@@ -35971,9 +35971,20 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
   // Vista previa: se simula un día (los siguientes quedan cerrados) y lo que se abre se guarda solo en esta pestaña, así cada prueba arranca de cero
   const prueba = !!adv.vista_previa;
   const [diaPrueba, setDiaPrueba] = useState(() => advDiaPrueba(slug));
-  const clave = "tienda_adv_" + slug + "_" + adv.anio + (prueba ? "_prueba" : "");
+  // Las ventanas que abrió en este celular. Antes (hasta el 28/11) la vista previa guardaba en el mismo lugar que la
+  // tienda: quien probó el calendario con el link de vista previa tenía días futuros marcados como abiertos y, al
+  // llegar cada día, su ventana ya aparecía abierta sin tocarla. Por eso se pasó a una lista nueva ("_v2"): de la
+  // vieja solo se conservan los días que ya pasaron (la de hoy y las que vienen arrancan cerradas).
+  const claveVieja = "tienda_adv_" + slug + "_" + adv.anio + (prueba ? "_prueba" : "");
+  const clave = claveVieja + "_v2";
   const almacen = () => (prueba ? sessionStorage : localStorage);
-  const [abiertasTodas, setAbiertas] = useState(() => { try { return JSON.parse(almacen().getItem(clave) || "[]"); } catch (e) { return []; } });
+  const [abiertasTodas, setAbiertas] = useState(() => {
+    try {
+      const g = almacen().getItem(clave); if (g) return JSON.parse(g) || [];
+      const viejas = prueba ? [] : (JSON.parse(almacen().getItem(claveVieja) || "[]") || []).filter(n => n < adv.hoy);
+      almacen().setItem(clave, JSON.stringify(viejas)); return viejas;
+    } catch (e) { return []; }
+  });
   const [abriendo, setAbriendo] = useState(null); // { d, fase }
   const [aviso, setAviso] = useState("");
   const [tiembla, setTiembla] = useState(0);
@@ -43016,232 +43027,317 @@ async function armarVideoCuadros({ lienzo, dur, fps = 30, dibujar, audio, onProg
 }
 // ── Tu año (Wrapped) ──
 // Carrusel para Instagram (1080×1350, 4:5) con lo mejor del año: del negocio (para publicar) o de una clienta
-// (lo ve en su cuenta de la tienda, o se lo manda el local). Estilo editorial de belleza: crema, amarillo
-// girasol, dorado y carbón; títulos en serif, mayúsculas espaciadas y la flor de 8 pétalos. Sin plata.
+// (lo ve en su cuenta de la tienda, o se lo manda el local). Estilo de marca de belleza: fondo claro, la flor
+// del logo (Girasoles) o el logo del negocio, fotos de producto en marcos de arco y textos que le hablan a ella.
+// Sin plata. Ojo: Lumiere puede tener datos desde hace poco, así que no se habla de "primera compra".
 const WR_W = 1080, WR_H = 1350;
-const WR_C = { crema: "#FBF5E6", crema2: "#F4E8CB", sol: "#EFB82E", oro: "#C9A84C", oroOsc: "#A88531", carbon: "#2E2A26", gris: "#6F675E" };
+const WR_C = { fondo: "#FBF8F2", fondo2: "#F5EEDF", sol: "#EFB82E", solSuave: "#FBEBC1", carbon: "#333333", gris: "#77706A", linea: "#E4D9C3" };
 const WR_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const WR_DIAS = ["", "los lunes", "los martes", "los miércoles", "los jueves", "los viernes", "los sábados", "los domingos"];
 const wrNum = (x) => Math.round(Number(x) || 0).toLocaleString("es-AR");
-const wrSerif = (px) => "900 " + Math.round(px) + "px TwPF9, 'Playfair Display', Georgia, serif";
 const wrItal = (px) => "italic 500 " + Math.round(px) + "px TwPF, 'Playfair Display', Georgia, serif";
-const wrSans = (px, peso = 600) => peso + " " + Math.round(px) + "px TwJS, 'Josefin Sans', 'Helvetica Neue', Arial, sans-serif";
+const wrSerif = (px) => "600 " + Math.round(px) + "px TwCG, 'Cormorant Garamond', Georgia, serif";
+const wrSans = (px, peso = 400) => peso + " " + Math.round(px) + "px TwJS, 'Josefin Sans', 'Helvetica Neue', Arial, sans-serif";
 const wrMay = (s) => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
-// Texto en mayúsculas con letras separadas (como "BEAUTY STORE" del logo)
+// Mayúsculas con letras separadas (como "BEAUTY STORE" del logo)
 function wrCaps(ctx, txt, x, y, px, esp, color, alin = "center", peso = 600) {
   ctx.save(); ctx.font = wrSans(px, peso); ctx.fillStyle = color; const t = String(txt || "").toUpperCase();
   const chars = [...t], ws = chars.map(c => ctx.measureText(c).width), total = ws.reduce((a, b) => a + b, 0) + esp * (chars.length - 1);
   let x0 = alin === "center" ? x - total / 2 : alin === "right" ? x - total : x; ctx.textAlign = "left";
   chars.forEach((c, i) => { ctx.fillText(c, x0, y); x0 += ws[i] + esp; }); ctx.restore(); return total;
 }
-function wrAjustar(ctx, txt, ancho, px, min, fuente) { let s = px; ctx.font = fuente(s); while (s > min && ctx.measureText(txt).width > ancho) { s -= 3; ctx.font = fuente(s); } return s; }
+function wrAjustar(ctx, txt, ancho, px, min, fuente) { let s = px; ctx.font = fuente(s); while (s > min && ctx.measureText(txt).width > ancho) { s -= 2; ctx.font = fuente(s); } return s; }
 function wrLineas(ctx, txt, ancho) { const out = []; let l = ""; String(txt || "").split(/\s+/).forEach(w => { const pr = l ? l + " " + w : w; if (ctx.measureText(pr).width > ancho && l) { out.push(l); l = w; } else l = pr; }); if (l) out.push(l); return out; }
 function wrParrafo(ctx, txt, x, y, ancho, fuente, alto, max = 3) { ctx.font = fuente; const ls = wrLineas(ctx, txt, ancho).slice(0, max); ls.forEach((l, i) => ctx.fillText(l, x, y + i * alto)); return ls.length * alto; }
-// Un pétalo en punta con su nervadura (como los del logo)
-function wrPetalo(ctx, x, y, largo, ancho, ang, color, nervio) {
-  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = color;
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(ancho, -largo * .28, ancho * .9, -largo * .78, 0, -largo); ctx.bezierCurveTo(-ancho * .9, -largo * .78, -ancho, -largo * .28, 0, 0); ctx.fill();
-  if (nervio) { ctx.strokeStyle = nervio; ctx.lineWidth = Math.max(1.5, ancho * .09); ctx.beginPath(); ctx.moveTo(0, -largo * .12); ctx.lineTo(0, -largo * .86); ctx.stroke(); }
+function wrRaya(ctx, x1, x2, y, color = WR_C.linea, g = 2) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = g; ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke(); ctx.restore(); }
+// Marco de arco (arriba redondo): el marco de las fotos
+function wrArcoPath(ctx, x, y, w, h) { ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x, y + w / 2); ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); ctx.lineTo(x + w, y + h); ctx.closePath(); }
+function wrArco(ctx, im, x, y, w, h, fondo = WR_C.solSuave, borde) {
+  ctx.save(); wrArcoPath(ctx, x, y, w, h); ctx.fillStyle = im && im.width ? "#fff" : fondo; ctx.fill(); ctx.clip();
+  if (im && im.width) { const k = Math.min(w / im.width, h / im.height) * .84; ctx.drawImage(im, x + (w - im.width * k) / 2, y + h * .54 - im.height * k / 2, im.width * k, im.height * k); }
+  ctx.restore();
+  if (!(im && im.width)) wrFlorVacia(ctx, x + w / 2, y + h * .54, w * .45);
+  ctx.save(); ctx.strokeStyle = fondo; ctx.lineWidth = Math.max(6, w * .03); wrArcoPath(ctx, x, y, w, h); ctx.stroke(); ctx.restore();
+  if (borde) { ctx.save(); ctx.strokeStyle = borde; ctx.lineWidth = 2; wrArcoPath(ctx, x - 14, y - 14, w + 28, h + 28); ctx.stroke(); ctx.restore(); }
+}
+// Sin foto: un circulito dorado en el marco
+function wrFlorVacia(ctx, x, y, r) { ctx.save(); ctx.fillStyle = "rgba(239,184,46,.35)"; ctx.beginPath(); ctx.arc(x, y, r / 2, 0, 7); ctx.fill(); ctx.restore(); }
+// La flor del logo (o, si el negocio no tiene, un monograma con su inicial)
+function wrFlor(ctx, m, x, y, tam, color, d, alfa = 1) {
+  const im = m.flor && m.flor[color];
+  ctx.save(); ctx.globalAlpha = alfa;
+  if (im && im.width) ctx.drawImage(im, x - tam / 2, y - tam / 2, tam, tam);
+  else if (m.logo && m.logo.width && alfa === 1) { const k = Math.min(tam / m.logo.width, tam / m.logo.height); ctx.drawImage(m.logo, x - m.logo.width * k / 2, y - m.logo.height * k / 2, m.logo.width * k, m.logo.height * k); }
+  else { ctx.strokeStyle = color; ctx.lineWidth = Math.max(2, tam * .012); ctx.beginPath(); ctx.arc(x, y, tam * .42, 0, 7); ctx.stroke(); ctx.fillStyle = color; ctx.font = wrSerif(tam * .48); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(d.negocio || "?").trim().charAt(0).toUpperCase(), x, y + tam * .02); }
   ctx.restore();
 }
-// La flor de 8 pétalos con una letra al centro (la inicial del negocio)
-function wrFlor(ctx, x, y, r, color, letra, fondoLetra, nervio) {
-  for (let i = 0; i < 8; i++) wrPetalo(ctx, x + Math.sin(i * Math.PI / 4) * r * .3, y - Math.cos(i * Math.PI / 4) * r * .3, r * .7, r * .2, i * Math.PI / 4, color, nervio);
-  if (letra) { ctx.save(); ctx.fillStyle = fondoLetra; ctx.beginPath(); ctx.arc(x, y, r * .22, 0, 7); ctx.fill(); ctx.fillStyle = color; ctx.font = wrSans(r * .3, 700); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(letra, x, y + r * .02); ctx.restore(); }
+function wrFondo(ctx, bg = WR_C.fondo) { ctx.fillStyle = bg; ctx.fillRect(0, 0, WR_W, WR_H); }
+// Arriba: el nombre del negocio; abajo: la florcita y el número de placa
+function wrCabeza(ctx, d, txt, color = WR_C.carbon) { wrCaps(ctx, txt.negocio || d.negocio, WR_W / 2, 104, 22, 9, color); }
+function wrPie(ctx, m, d, i, n, color = WR_C.carbon) {
+  wrFlor(ctx, m, WR_W / 2, WR_H - 112, 54, color === WR_C.carbon ? "carbon" : "blanco", d);
+  if (n > 1) { ctx.save(); ctx.font = wrSans(20, 600); ctx.fillStyle = color; ctx.globalAlpha = .55; ctx.textAlign = "right"; ctx.fillText(String(i + 1).padStart(2, "0") + " / " + String(n).padStart(2, "0"), WR_W - 90, WR_H - 104); ctx.restore(); }
 }
-function wrRayos(ctx, cx, cy, r1, r2, n, color, grosor, alfa = 1) {
-  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = grosor; ctx.globalAlpha = alfa; ctx.lineCap = "round";
-  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, l = i % 2 ? r2 : r2 - (r2 - r1) * .35; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); ctx.stroke(); }
-  ctx.restore();
+const wrNegocio = (d, txt) => txt.negocio || d.negocio || "";
+// Su "personalidad beauty", según lo que más se llevó
+function wrPersonalidad(d) {
+  const cat = String((d.categorias && d.categorias[0] && d.categorias[0].nombre) || "").toLowerCase(), t0 = d.top && d.top[0];
+  const P = [
+    [/facial|skin|piel|rostro|cara/, "Amante del skincare", "Tu piel es tu prioridad: la limpiás, la tratás y la cuidás del sol. Y se nota."],
+    [/maquill|make|labio|ojo/, "Artista del maquillaje", "Para vos el maquillaje es juego y expresión. Cada look, una versión tuya."],
+    [/pelo|cabell|capilar|hair/, "Melena consentida", "Tu pelo tiene su propio ritual, y vos sabés exactamente qué necesita."],
+    [/cuerpo|corporal|body/, "Ritual de autocuidado", "Te regalás momentos para vos. Cuidarte es tu forma de quererte."],
+    [/fragan|perfum|aroma/, "Coleccionista de aromas", "Dejás huella por donde pasás: tu perfume habla antes que vos."],
+    [/uña|nail|esmalt/, "Manos de revista", "Los detalles importan, y los tuyos siempre están impecables."],
+  ].find(([re]) => re.test(cat));
+  if (P) return { titulo: P[1], texto: P[2] };
+  if (d.productos_distintos >= 8) return { titulo: "Exploradora beauty", texto: "Te encanta probar cosas nuevas y descubrir tu próximo favorito." };
+  if (t0 && t0.veces >= 3) return { titulo: "Fiel a lo que funciona", texto: "Cuando algo te queda bien, no lo soltás. Sabés lo que querés." };
+  return { titulo: "Beauty lover", texto: "Te gusta cuidarte y darte gustos. Así de simple, así de lindo." };
 }
-// Papel con grano suave y marco fino dorado
-function wrPapel(ctx, bg, marco, semilla = 1) {
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, WR_W, WR_H);
-  let s = semilla * 9301; const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
-  ctx.save(); for (let i = 0; i < 1400; i++) { ctx.fillStyle = rnd() > .5 ? "rgba(0,0,0,.035)" : "rgba(255,255,255,.06)"; ctx.fillRect(rnd() * WR_W, rnd() * WR_H, 2, 2); } ctx.restore();
-  if (marco) { ctx.save(); ctx.strokeStyle = marco; ctx.lineWidth = 2; ctx.strokeRect(38, 38, WR_W - 76, WR_H - 76); ctx.lineWidth = 1; ctx.globalAlpha = .6; ctx.strokeRect(50, 50, WR_W - 100, WR_H - 100); ctx.restore(); }
-}
-// Encabezado (nombre del negocio) y pie (número de placa)
-function wrCabeza(ctx, d, color, txt) { wrCaps(ctx, (txt.negocio || d.negocio || "") + "  ·  " + d.anio, WR_W / 2, 112, 24, 7, color); }
-function wrPie(ctx, color, i, n) { if (n < 2) return; ctx.save(); ctx.font = wrItal(30); ctx.fillStyle = color; ctx.textAlign = "center"; ctx.fillText(String(i + 1).padStart(2, "0") + " / " + String(n).padStart(2, "0"), WR_W / 2, WR_H - 84); ctx.restore(); }
-function wrFotoCirc(ctx, im, x, y, r, nombre, anillo) {
-  ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = im && im.width ? "#fff" : WR_C.crema2; ctx.fill(); ctx.clip();
-  if (im && im.width) { const k = Math.min(2 * r / im.width, 2 * r / im.height) * .86; ctx.drawImage(im, x - im.width * k / 2, y - im.height * k / 2, im.width * k, im.height * k); }
-  else wrFlor(ctx, x, y + r * .05, r * 1.3, WR_C.oro, "", "", null);
-  ctx.restore(); ctx.save(); ctx.strokeStyle = anillo || WR_C.sol; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, r + 7, 0, 7); ctx.stroke(); ctx.restore();
-}
-const wrInicial = (d, txt) => String(txt.negocio || d.negocio || "?").trim().charAt(0).toUpperCase();
+const wrLugar = (l) => l === "online" ? "la tienda online" : l;
 
 // ---- Placas ----
-function wrPortada(ctx, d, txt, cli) {
-  wrPapel(ctx, WR_C.crema, WR_C.oro, 1);
-  ctx.save(); const g = ctx.createRadialGradient(540, 490, 40, 540, 490, 300); g.addColorStop(0, "#F7CB52"); g.addColorStop(1, WR_C.sol); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(540, 490, 260, 0, 7); ctx.fill(); ctx.restore();
-  wrRayos(ctx, 540, 490, 285, 355, 48, WR_C.oro, 4, .85);
-  wrFlor(ctx, 540, 490, 290, WR_C.carbon, wrInicial(d, txt), WR_C.sol, WR_C.sol);
-  ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center";
-  if (cli) {
-    ctx.font = wrItal(64); ctx.fillText((d.nombre || "Hola") + ",", 540, 900);
-    ctx.font = wrSerif(170); ctx.fillText("tu " + d.anio, 540, 1060);
-    ctx.fillStyle = WR_C.oroOsc; ctx.font = wrItal(52); ctx.fillText("en " + (txt.negocio || d.negocio), 540, 1140);
-  } else {
-    ctx.font = wrItal(70); ctx.fillText("Nuestro año", 540, 880);
-    ctx.font = wrSerif(250); ctx.fillText(String(d.anio), 540, 1095);
-    ctx.fillStyle = WR_C.oroOsc; wrParrafo(ctx, txt.bajada || "Un año girando hacia el sol", 540, 1170, 820, wrItal(44), 54, 2);
-  }
-  wrCaps(ctx, txt.negocio || d.negocio, 540, 112, 26, 9, WR_C.carbon);
-  wrCaps(ctx, "Deslizá  →", 540, WR_H - 84, 22, 6, WR_C.gris);
-}
-function wrTop(ctx, d, fotos, txt, cli, i, n) {
-  wrPapel(ctx, WR_C.crema, WR_C.oro, 2); wrCabeza(ctx, d, WR_C.oroOsc, txt);
-  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(84); ctx.fillText(cli ? "Tus favoritos" : "Las más elegidas", 540, 230);
-  wrCaps(ctx, cli ? "lo que más te llevaste" : "el ranking del año", 540, 285, 24, 8, WR_C.oroOsc);
-  const top = d.top.slice(0, cli ? 3 : 5), alto = cli ? 260 : 180, y0 = cli ? 360 : 340, r = cli ? 88 : 62;
-  top.forEach((p, k) => {
-    const y = y0 + k * alto, cy = y + alto / 2 - 10;
-    if (k === 0) { ctx.save(); ctx.fillStyle = "rgba(239,184,46,.22)"; flyRect(ctx, 80, y + 4, WR_W - 160, alto - 28, (alto - 28) / 2); ctx.fill(); ctx.restore(); }
-    ctx.fillStyle = k === 0 ? WR_C.oroOsc : WR_C.oro; ctx.font = wrSerif(cli ? 110 : 84); ctx.textAlign = "center"; ctx.fillText(String(k + 1), 150, cy + (cli ? 38 : 30));
-    wrFotoCirc(ctx, fotos[p.id], 290, cy, r, p.nombre, k === 0 ? WR_C.sol : WR_C.oro);
-    const tx = 290 + r + 40, der = WR_W - 110, an = der - 150 - tx;
-    ctx.textAlign = "right"; ctx.fillStyle = WR_C.carbon; ctx.font = wrSerif(cli ? 64 : 50); ctx.fillText(wrNum(p.unidades), der, cy + 8);
-    wrCaps(ctx, p.unidades === 1 ? "unidad" : "unidades", der, cy + 44, 18, 4, WR_C.gris, "right");
-    ctx.textAlign = "left"; ctx.font = wrSans(cli ? 38 : 32, 700); const ls = wrLineas(ctx, p.nombre, an).slice(0, 2);
-    const hb = (p.marca ? 34 : 0) + ls.length * (cli ? 44 : 38), yb = cy - hb / 2;
-    if (p.marca) wrCaps(ctx, p.marca, tx, yb + 20, 20, 5, WR_C.oroOsc, "left");
-    ctx.fillStyle = WR_C.carbon; ctx.font = wrSans(cli ? 38 : 32, 700); ls.forEach((l, j) => ctx.fillText(l, tx, yb + (p.marca ? 34 : 0) + (cli ? 36 : 30) + j * (cli ? 44 : 38)));
-    if (k < top.length - 1) { ctx.save(); ctx.strokeStyle = WR_C.oro; ctx.globalAlpha = .45; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(110, y + alto - 12); ctx.lineTo(WR_W - 110, y + alto - 12); ctx.stroke(); ctx.restore(); }
-  });
-  wrPie(ctx, WR_C.oroOsc, i, n);
-}
-function wrNumero(ctx, d, txt, cli, i, n) {
-  wrPapel(ctx, WR_C.sol, null, 3);
-  wrRayos(ctx, 540, 640, 330, 760, 64, "#FFF3C4", 5, .55);
-  ctx.save(); ctx.fillStyle = WR_C.crema; ctx.beginPath(); ctx.arc(540, 640, 320, 0, 7); ctx.fill(); ctx.restore();
-  [[120, 170, .5], [960, 1220, -2.4], [980, 150, 2.6], [110, 1210, -.6]].forEach(([x, y, a]) => wrPetalo(ctx, x, y, 150, 44, a, WR_C.crema, WR_C.sol));
-  wrCaps(ctx, txt.negocio || d.negocio, 540, 112, 24, 7, WR_C.carbon);
+function wrPortada(ctx, d, m, txt, cli) {
+  wrFondo(ctx);
+  wrFlor(ctx, m, 960, 210, 560, "sol", d, .16);
+  if (m.logoMarca && m.logoMarca.width) { const k = 230 / m.logoMarca.width; ctx.drawImage(m.logoMarca, 540 - 115, 80, 230, m.logoMarca.height * k); }
+  else wrCabeza(ctx, d, txt);
+  // gran arco amarillo con la flor
+  ctx.save(); wrArcoPath(ctx, 300, 330, 480, 520); ctx.fillStyle = WR_C.sol; ctx.fill(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = WR_C.sol; ctx.lineWidth = 2; wrArcoPath(ctx, 284, 314, 512, 552); ctx.stroke(); ctx.restore();
+  wrFlor(ctx, m, 540, 600, 300, "blanco", d);
   ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon;
-  ctx.font = wrItal(52); ctx.fillText(cli ? "Este año te llevaste" : "Este año se llevaron", 540, 470);
-  const num = wrNum(d.unidades), s = wrAjustar(ctx, num, 560, 210, 90, wrSerif); ctx.fillText(num, 540, 470 + s * .95);
-  wrCaps(ctx, d.unidades === 1 ? "producto" : "productos", 540, 470 + s * .95 + 70, 34, 12, WR_C.oroOsc);
-  ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(40);
-  const linea = cli ? "en " + wrNum(d.compras) + (d.compras === 1 ? " compra" : " compras") + (d.dias > 1 ? " · nos visitaste " + wrNum(d.dias) + " días" : "")
-    : "en " + wrNum(d.compras) + " compras" + (d.productos_distintos ? " · " + wrNum(d.productos_distintos) + " productos distintos" : "");
-  wrParrafo(ctx, linea, 540, 1090, 840, wrItal(40), 50, 2);
-  wrPie(ctx, WR_C.carbon, i, n);
-}
-function wrComunidad(ctx, d, txt, i, n) {
-  wrPapel(ctx, WR_C.carbon, null, 4);
-  for (let k = 0; k < 16; k++) { const x = (k * 263) % 1000 + 40, y = (k * 547) % 1240 + 60; if (y > 300 && y < 1050 && x > 120 && x < 960) continue; wrPetalo(ctx, x, y, 70 + (k % 3) * 24, 22 + (k % 2) * 6, k * 1.3, k % 3 ? WR_C.oro : WR_C.sol, null); }
-  wrCaps(ctx, (txt.negocio || d.negocio) + "  ·  " + d.anio, 540, 112, 24, 7, WR_C.oro);
-  ctx.textAlign = "center"; ctx.fillStyle = WR_C.crema; ctx.font = wrItal(60); ctx.fillText("Nuestra familia creció", 540, 400);
-  let y = 500;
-  if (d.clientes_nuevos > 0) {
-    ctx.fillStyle = WR_C.sol; const t1 = "+" + wrNum(d.clientes_nuevos), s = wrAjustar(ctx, t1, 860, 280, 120, wrSerif); ctx.fillText(t1, 540, y + s * .82);
-    y += s * .82 + 40; ctx.fillStyle = WR_C.crema; y += wrParrafo(ctx, "personas nuevas se sumaron este año", 540, y + 40, 800, wrItal(48), 58, 2) + 40;
-  }
-  ctx.save(); ctx.strokeStyle = WR_C.oro; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(420, y + 10); ctx.lineTo(660, y + 10); ctx.stroke(); ctx.restore(); y += 70;
-  if (d.clientes > 0) { wrCaps(ctx, wrNum(d.clientes) + " clientas con cuenta", 540, y, 30, 6, WR_C.crema); wrCaps(ctx, "nos eligieron", 540, y + 44, 30, 6, WR_C.crema); y += 120; }
-  if (d.online > 0) { wrCaps(ctx, wrNum(d.online) + " pedidos llegaron", 540, y, 30, 6, WR_C.oro); wrCaps(ctx, "por la tienda online", 540, y + 44, 30, 6, WR_C.oro); }
-  wrPie(ctx, WR_C.oro, i, n);
-}
-// Una etiqueta colgante (como las de los regalos) con un favorito y su top 3
-function wrEtiqueta(ctx, x, y, w, h, et, lista, fondo) {
-  ctx.save(); ctx.shadowColor = "rgba(46,42,38,.18)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 10; ctx.fillStyle = fondo; flyRect(ctx, x, y, w, h, 30); ctx.fill(); ctx.restore();
-  ctx.save(); ctx.strokeStyle = WR_C.oro; ctx.lineWidth = 2; flyRect(ctx, x + 14, y + 14, w - 28, h - 28, 22); ctx.stroke();
-  ctx.fillStyle = WR_C.crema; ctx.beginPath(); ctx.arc(x + w / 2, y + 44, 13, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
-  wrCaps(ctx, et, x + w / 2, y + 112, 24, 8, WR_C.oroOsc);
-  ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; const s = wrAjustar(ctx, lista[0].nombre, w - 120, 96, 44, wrSerif); ctx.fillText(lista[0].nombre, x + w / 2, y + 112 + 30 + s * .9);
-  ctx.font = wrItal(32); ctx.fillStyle = WR_C.gris; const resto = lista.slice(1, 3).map((z, k) => (k + 2) + ". " + z.nombre).join("    ");
-  if (resto) { const r2 = wrLineas(ctx, resto, w - 100).slice(0, 1)[0]; ctx.fillText(r2, x + w / 2, y + h - 50); }
-}
-function wrFavoritos(ctx, d, txt, cli, i, n) {
-  wrPapel(ctx, WR_C.crema2, WR_C.oro, 5); wrCabeza(ctx, d, WR_C.oroOsc, txt);
-  wrPetalo(ctx, 150, 1260, 260, 70, .5, "rgba(239,184,46,.55)", null); wrPetalo(ctx, 960, 210, 220, 60, -2.6, "rgba(239,184,46,.55)", null);
-  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(80); ctx.fillText(cli ? "Lo tuyo es…" : "Los favoritos", 540, 240);
-  const hay = [(d.marcas || []).length ? [cli ? "tu marca favorita" : "la marca del año", d.marcas] : null, (d.categorias || []).length ? [cli ? "lo que más te llevaste" : "la categoría estrella", d.categorias] : null].filter(Boolean);
-  const h = hay.length === 2 ? 400 : 480; let y = hay.length === 2 ? 320 : 450;
-  hay.forEach(([et, l]) => { wrEtiqueta(ctx, 130, y, WR_W - 260, h, et, l, WR_C.crema); y += h + 50; });
-  wrPie(ctx, WR_C.oroOsc, i, n);
-}
-// Reloj de sol con la hora pico marcada
-function wrReloj(ctx, cx, cy, r, hora) {
-  ctx.save(); ctx.fillStyle = WR_C.crema; ctx.strokeStyle = WR_C.oro; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill(); ctx.stroke();
-  for (let h = 0; h < 12; h++) { const a = h / 12 * Math.PI * 2 - Math.PI / 2, l = h % 3 ? 16 : 32; ctx.lineWidth = h % 3 ? 3 : 5; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * (r - 18), cy + Math.sin(a) * (r - 18)); ctx.lineTo(cx + Math.cos(a) * (r - 18 - l), cy + Math.sin(a) * (r - 18 - l)); ctx.stroke(); }
-  if (hora != null) { const a = ((hora % 12) / 12) * Math.PI * 2 - Math.PI / 2; ctx.strokeStyle = WR_C.carbon; ctx.lineWidth = 8; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * r * .62, cy + Math.sin(a) * r * .62); ctx.stroke();
-    ctx.fillStyle = WR_C.sol; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (r + 2), cy + Math.sin(a) * (r + 2), 30, 0, 7); ctx.fill(); wrRayos(ctx, cx + Math.cos(a) * (r + 2), cy + Math.sin(a) * (r + 2), 38, 56, 12, WR_C.sol, 4); }
-  ctx.fillStyle = WR_C.carbon; ctx.beginPath(); ctx.arc(cx, cy, 12, 0, 7); ctx.fill(); ctx.restore();
-}
-function wrMomentos(ctx, d, txt, cli, i, n) {
-  wrPapel(ctx, WR_C.crema, WR_C.oro, 6); wrCabeza(ctx, d, WR_C.oroOsc, txt);
-  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(80); ctx.fillText(cli ? "Tus momentos" : "Nuestros momentos", 540, 240);
-  const filas = [];
   if (cli) {
-    if (d.mes_top) filas.push(["tu mes favorito", wrMay(WR_MESES[d.mes_top.mes - 1])]);
-    if (d.primera) { const [, m, dd] = d.primera.split("-").map(Number); filas.push(["tu primera compra del año", dd + " de " + WR_MESES[m - 1]]); }
-    if (d.dias > 1) filas.push(["días que nos visitaste", wrNum(d.dias)]);
+    ctx.font = wrItal(72); ctx.fillText((d.nombre || "Hola") + ",", 540, 990);
+    ctx.font = wrSerif(110); ctx.fillText("este fue tu " + d.anio, 540, 1100);
+    wrCaps(ctx, "un resumen hecho para vos", 540, 1170, 22, 8, WR_C.gris);
   } else {
-    if (d.mes_top) filas.push(["el mes récord", wrMay(WR_MESES[d.mes_top.mes - 1])]);
-    if (d.dia_top) filas.push(["el día favorito para comprar", wrMay(WR_DIAS[d.dia_top.dia])]);
-    if (d.fecha_top) { const [, m, dd] = d.fecha_top.fecha.split("-").map(Number); filas.push(["el día con más compras", dd + " de " + WR_MESES[m - 1]]); }
+    ctx.font = wrItal(72); ctx.fillText("Nuestro", 540, 990);
+    ctx.font = wrSerif(200); ctx.fillText(String(d.anio), 540, 1150);
+    ctx.fillStyle = WR_C.gris; wrParrafo(ctx, txt.bajada || "Todo lo que vivimos juntas este año", 540, 1215, 820, wrItal(36), 46, 2);
   }
-  let y = 330;
-  if (!cli && d.hora_top) { wrReloj(ctx, 540, y + 140, 130, d.hora_top.hora); wrCaps(ctx, "la hora pico", 540, y + 340, 24, 8, WR_C.oroOsc); ctx.fillStyle = WR_C.carbon; ctx.font = wrSerif(72); ctx.textAlign = "center"; ctx.fillText(d.hora_top.hora + " hs", 540, y + 412); y += 490; }
-  else if (cli && d.top_pct) { // sello: "estás en el top X%"
-    const cx = 540, cy = y + 180; ctx.save(); ctx.fillStyle = WR_C.sol; ctx.beginPath(); for (let k = 0; k < 48; k++) { const a = k / 48 * Math.PI * 2, rr = k % 2 ? 170 : 186; ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = WR_C.carbon; ctx.lineWidth = 2; ctx.setLineDash([6, 8]); ctx.beginPath(); ctx.arc(cx, cy, 148, 0, 7); ctx.stroke(); ctx.restore();
-    wrCaps(ctx, "estás en el", cx, cy - 58, 22, 6, WR_C.carbon); ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; const sp = wrAjustar(ctx, "top " + d.top_pct + "%", 230, 84, 40, wrSerif); ctx.fillText("top " + d.top_pct + "%", cx, cy + sp * .36); wrCaps(ctx, "de clientas", cx, cy + 80, 22, 6, WR_C.carbon);
-    y += 400;
-  } else y += 60;
-  const espacio = Math.min(200, (WR_H - 170 - y) / Math.max(1, filas.length));
-  filas.slice(0, 3).forEach(([et, v]) => {
-    wrCaps(ctx, et, 540, y + 20, 24, 7, WR_C.oroOsc); ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; const s = wrAjustar(ctx, v, 860, Math.min(96, espacio * .5), 44, wrSerif); ctx.fillText(v, 540, y + 30 + s * .95);
-    y += espacio;
-  });
-  wrPie(ctx, WR_C.oroOsc, i, n);
 }
-function wrCierre(ctx, d, txt, cli) {
-  wrPapel(ctx, WR_C.crema, null, 7);
-  const g = ctx.createLinearGradient(0, 700, 0, WR_H); g.addColorStop(0, "rgba(239,184,46,0)"); g.addColorStop(1, "rgba(239,184,46,.55)"); ctx.fillStyle = g; ctx.fillRect(0, 700, WR_W, WR_H - 700);
-  wrRayos(ctx, 540, 1350, 330, 640, 40, WR_C.oro, 4, .7);
-  ctx.save(); ctx.fillStyle = WR_C.sol; ctx.beginPath(); ctx.arc(540, 1350, 310, Math.PI, 0); ctx.fill(); ctx.restore();
-  wrFlor(ctx, 540, 1330, 360, WR_C.carbon, "", "", WR_C.sol);
-  wrCaps(ctx, txt.negocio || d.negocio, 540, 112, 26, 9, WR_C.carbon);
-  ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center";
-  const msj = cli ? (txt.graciasCli || "Gracias por elegirnos, " + (d.nombre || "") + ".") : (txt.gracias || "Gracias por ser parte de nuestro " + d.anio + ".");
-  const h = wrParrafo(ctx, msj, 540, 360, 860, wrItal(84), 100, 3);
-  wrCaps(ctx, txt.cierre || "Nos vemos en " + (d.anio + 1), 540, 360 + h + 60, 32, 10, WR_C.oroOsc);
-  if (txt.usuario) { ctx.font = wrItal(40); ctx.fillStyle = WR_C.carbon; ctx.fillText(txt.usuario, 540, 360 + h + 140); }
+function wrPersonal(ctx, d, m, txt, i, n) {
+  wrFondo(ctx, WR_C.carbon);
+  wrFlor(ctx, m, 540, 560, 820, "sol", d, .1);
+  wrCabeza(ctx, d, txt, WR_C.solSuave);
+  const pz = wrPersonalidad(d);
+  wrCaps(ctx, "tu personalidad beauty", 540, 330, 24, 9, WR_C.sol);
+  ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+  const s = wrAjustar(ctx, pz.titulo, 900, 120, 70, wrItal); const ls = wrLineas(ctx, pz.titulo, 860).slice(0, 2);
+  ls.forEach((l, k) => ctx.fillText(l, 540, 480 + k * s * 1.05));
+  let y = 480 + (ls.length - 1) * s * 1.05 + 90;
+  ctx.fillStyle = "rgba(255,255,255,.82)"; y += wrParrafo(ctx, pz.texto, 540, y, 760, wrSans(36, 300), 52, 3) + 70;
+  // rasgos: su piel, su marca, su lugar
+  const rasgos = [d.piel && "Piel " + String(d.piel).toLowerCase(), d.marcas && d.marcas[0] && "Fan de " + d.marcas[0].nombre, d.lugares && d.lugares[0] && (d.lugares[0].lugar === "online" ? "Compra online" : "De " + d.lugares[0].lugar)].filter(Boolean);
+  ctx.font = wrSans(34, 600);
+  rasgos.forEach((r, k) => { const w = ctx.measureText(r).width + 80, yy = y + k * 100; ctx.save(); ctx.strokeStyle = WR_C.sol; ctx.lineWidth = 2.5; flyRect(ctx, 540 - w / 2, yy, w, 74, 37); ctx.stroke(); ctx.restore(); ctx.fillStyle = WR_C.solSuave; ctx.textAlign = "center"; ctx.fillText(r, 540, yy + 49); });
+  wrPie(ctx, m, d, i, n, "#fff");
+}
+function wrFavorito(ctx, d, fotos, m, txt, i, n) {
+  wrFondo(ctx); wrCabeza(ctx, d, txt);
+  const p = d.top[0];
+  wrCaps(ctx, "tu favorito absoluto", 540, 200, 24, 9, WR_C.gris);
+  wrArco(ctx, fotos[p.id], 290, 250, 500, 560, WR_C.solSuave, WR_C.sol);
+  ctx.textAlign = "center";
+  if (p.marca) wrCaps(ctx, p.marca, 540, 900, 22, 7, "#B8861B");
+  ctx.fillStyle = WR_C.carbon; const s = wrAjustar(ctx, p.nombre, 880, 76, 46, wrItal); ctx.fillText(p.nombre, 540, 900 + 26 + s);
+  ctx.fillStyle = WR_C.gris; ctx.font = wrSans(34, 300);
+  const veces = p.veces > 1 ? "Lo elegiste " + wrNum(p.veces) + " veces este año." : "Fue lo que más te llevaste este año.";
+  ctx.fillText(veces, 540, 1080); ctx.fillText(p.veces >= 3 ? "Ya es parte de tu rutina." : "Buen ojo: es de los más elegidos.", 540, 1130);
+  wrPie(ctx, m, d, i, n);
+}
+function wrNeceser(ctx, d, fotos, m, txt, i, n) {
+  wrFondo(ctx, WR_C.fondo2); wrCabeza(ctx, d, txt);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(84); ctx.fillText("Tu neceser " + d.anio, 540, 250);
+  wrCaps(ctx, "lo que no te faltó", 540, 305, 22, 8, WR_C.gris);
+  const lista = d.top.slice(1, 4), k = lista.length, w = k === 3 ? 280 : k === 2 ? 360 : 420, gap = 40, x0 = 540 - (k * w + (k - 1) * gap) / 2;
+  lista.forEach((p, j) => {
+    const x = x0 + j * (w + gap), h = w * 1.5, y = 390;
+    wrArco(ctx, fotos[p.id], x, y, w, h, "#fff");
+    ctx.textAlign = "center"; if (p.marca) wrCaps(ctx, p.marca, x + w / 2, y + h + 64, 20, 5, "#B8861B");
+    ctx.fillStyle = WR_C.carbon; ctx.font = wrSans(32, 600); const ls = wrLineas(ctx, p.nombre, w + 30).slice(0, 2); ls.forEach((l, q) => ctx.fillText(l, x + w / 2, y + h + 112 + q * 40));
+    ctx.fillStyle = WR_C.gris; ctx.font = wrItal(32); ctx.fillText(p.veces > 1 ? wrNum(p.veces) + " veces" : wrNum(p.unidades) + (p.unidades === 1 ? " unidad" : " unidades"), x + w / 2, y + h + 112 + ls.length * 40 + 30);
+  });
+  wrPie(ctx, m, d, i, n);
+}
+function wrNumeros(ctx, d, m, txt, i, n) {
+  wrFondo(ctx); wrCabeza(ctx, d, txt);
+  wrFlor(ctx, m, 120, 1230, 520, "sol", d, .14);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(84); ctx.fillText("Tu año, en números", 540, 250);
+  const filas = [
+    [wrNum(d.unidades), d.unidades === 1 ? "producto te llevaste" : "productos te llevaste"],
+    d.dias > 1 && [wrNum(d.dias), "días nos elegiste" + (d.lugares && d.lugares[0] ? " · más que nada en " + wrLugar(d.lugares[0].lugar) : "")],
+    d.mes_top && [wrMay(WR_MESES[d.mes_top.mes - 1]), "fue tu mes"],
+    d.resenas > 0 && [wrNum(d.resenas), d.resenas === 1 ? "reseña escribiste" : "reseñas escribiste"],
+  ].filter(Boolean).slice(0, 3);
+  let y = 300; const alto = 245;
+  filas.forEach(([v, t], k) => {
+    ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; wrAjustar(ctx, v, 800, 130, 70, wrSerif); ctx.fillText(v, 540, y + 100);
+    ctx.fillStyle = WR_C.gris; ctx.font = wrSans(32, 300); const tt = wrLineas(ctx, t, 860)[0]; ctx.fillText(tt, 540, y + 182);
+    y += alto; if (k < filas.length - 1) wrRaya(ctx, 490, 590, y - 22, WR_C.sol, 2);
+  });
+  // nivel, puntos y "top X%"
+  const extras = [d.nivel && d.nivel !== "Bronze" && "Clienta " + d.nivel, d.puntos > 0 && wrNum(d.puntos) + " puntos para canjear", d.top_pct && "Top " + d.top_pct + "% de clientas"].filter(Boolean);
+  if (extras.length) { const yy = Math.min(1060, Math.max(y + 10, 960)); ctx.save(); ctx.fillStyle = WR_C.sol; flyRect(ctx, 120, yy, 840, 110, 55); ctx.fill(); ctx.restore(); ctx.fillStyle = WR_C.carbon; ctx.textAlign = "center"; const t = extras.join("  ·  "); ctx.font = wrSans(wrAjustar(ctx, t, 760, 32, 20, (px) => wrSans(px, 600)), 600); ctx.fillText(t, 540, yy + 66); }
+  wrPie(ctx, m, d, i, n);
+}
+function wrReco(ctx, d, fotos, m, txt, i, n) {
+  wrFondo(ctx, WR_C.sol); wrCabeza(ctx, d, txt);
+  wrFlor(ctx, m, 980, 1260, 560, "blanco", d, .25);
+  const p = d.reco;
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(80); ctx.fillText("Para tu " + (d.anio + 1) + "…", 540, 240);
+  wrCaps(ctx, "algo que te va a encantar", 540, 296, 22, 8, WR_C.carbon);
+  wrArco(ctx, fotos[p.id], 315, 360, 450, 520, WR_C.fondo, "#fff");
+  if (p.marca) wrCaps(ctx, p.marca, 540, 960, 22, 7, WR_C.carbon);
+  ctx.fillStyle = WR_C.carbon; const s = wrAjustar(ctx, p.nombre, 880, 70, 44, wrItal); ctx.fillText(p.nombre, 540, 990 + s);
+  ctx.font = wrSans(30, 300); const top = d.categorias && d.categorias[0];
+  wrParrafo(ctx, top ? "Es de lo más elegido en " + String(top.nombre).toLowerCase() + ", y todavía no lo probaste." : "Es de lo más elegido del año, y todavía no lo probaste.", 540, 1110, 820, wrSans(30, 300), 42, 2);
+  wrPie(ctx, m, d, i, n);
+}
+function wrCarta(ctx, d, m, txt, cli) {
+  wrFondo(ctx);
+  ctx.save(); ctx.strokeStyle = WR_C.linea; ctx.lineWidth = 2; ctx.strokeRect(60, 60, WR_W - 120, WR_H - 120); ctx.restore();
+  wrFlor(ctx, m, 540, 250, 190, "sol", d);
+  ctx.textAlign = "left"; ctx.fillStyle = WR_C.carbon; const x = 150, ancho = 780;
+  let y = 470;
+  if (cli) {
+    ctx.font = wrItal(64); ctx.fillText("Querida " + (d.nombre || "") + ":", x, y); y += 90;
+    const t0 = d.top && d.top[0];
+    const cuerpo = txt.gracias || ("Gracias por elegirnos " + (d.dias > 1 ? wrNum(d.dias) + " veces este año" : "este año") + ". " + (t0 ? "Cada vez que te llevaste tu " + t0.nombre + " nos alegraste el día. " : "") + "Nos encanta ser parte de tu rutina y de tus ganas de cuidarte.");
+    ctx.fillStyle = WR_C.gris; y += wrParrafo(ctx, cuerpo, x, y, ancho, wrSans(36, 300), 54, 6) + 40;
+  } else {
+    ctx.font = wrItal(64); ctx.fillText("Gracias", x, y); y += 90;
+    ctx.fillStyle = WR_C.gris; y += wrParrafo(ctx, txt.gracias || ("Por cada visita, cada consulta y cada vez que nos eligieron en " + d.anio + ". Este año fue hermoso gracias a ustedes."), x, y, ancho, wrSans(36, 300), 54, 5) + 40;
+  }
+  const frase = txt.frase || m.frase;
+  if (frase) { ctx.fillStyle = WR_C.carbon; y += wrParrafo(ctx, frase, x, y + 20, ancho, wrItal(44), 58, 3) + 40; }
+  ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(36); ctx.fillText("Con cariño,", x, Math.max(y + 30, 1020));
+  wrCaps(ctx, "el equipo de " + wrNegocio(d, txt), x, Math.max(y + 30, 1020) + 56, 22, 6, WR_C.carbon, "left");
+  wrCaps(ctx, txt.cierre || "nos vemos en " + (d.anio + 1), 540, WR_H - 120, 22, 9, "#B8861B");
+  if (txt.usuario) { ctx.textAlign = "center"; ctx.fillStyle = WR_C.gris; ctx.font = wrItal(30); ctx.fillText(txt.usuario, 540, WR_H - 168); }
+}
+// Del negocio
+function wrRanking(ctx, d, fotos, m, txt, i, n) {
+  wrFondo(ctx); wrCabeza(ctx, d, txt);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(84); ctx.fillText("Las más elegidas", 540, 240);
+  wrCaps(ctx, "los favoritos de " + d.anio, 540, 296, 22, 8, WR_C.gris);
+  const top = d.top.slice(0, 5), alto = 168, y0 = 350;
+  top.forEach((p, k) => {
+    const y = y0 + k * alto, w = 112;
+    wrArco(ctx, fotos[p.id], 210, y + 8, w, alto - 34, k === 0 ? WR_C.solSuave : WR_C.fondo2);
+    ctx.fillStyle = k === 0 ? WR_C.sol : WR_C.linea; ctx.font = wrSerif(96); ctx.textAlign = "center"; ctx.fillText(String(k + 1), 140, y + 104);
+    const tx = 360, der = WR_W - 120;
+    ctx.textAlign = "right"; ctx.fillStyle = WR_C.carbon; ctx.font = wrSerif(58); ctx.fillText(wrNum(p.unidades), der, y + 84);
+    ctx.textAlign = "left"; ctx.font = wrSans(30, 600); const ls = wrLineas(ctx, p.nombre, der - 160 - tx).slice(0, 2);
+    const hb = (p.marca ? 30 : 0) + ls.length * 38, yb = y + (alto - 20) / 2 - hb / 2;
+    if (p.marca) wrCaps(ctx, p.marca, tx, yb + 18, 18, 5, "#B8861B", "left");
+    ctx.fillStyle = WR_C.carbon; ctx.font = wrSans(30, 600); ls.forEach((l, j) => ctx.fillText(l, tx, yb + (p.marca ? 30 : 0) + 30 + j * 38));
+    if (k < top.length - 1) wrRaya(ctx, 120, WR_W - 120, y + alto - 10);
+  });
+  wrCaps(ctx, "unidades", WR_W - 120, y0 - 14, 16, 4, WR_C.gris, "right");
+  wrPie(ctx, m, d, i, n);
+}
+function wrGrande(ctx, d, m, txt, i, n) {
+  wrFondo(ctx, WR_C.sol);
+  wrFlor(ctx, m, 540, 640, 980, "blanco", d, .22);
+  wrCabeza(ctx, d, txt);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(56); ctx.fillText("Este año se llevaron", 540, 450);
+  const num = wrNum(d.unidades), s = wrAjustar(ctx, num, 900, 280, 120, wrSerif); ctx.fillText(num, 540, 450 + s * .9);
+  wrCaps(ctx, d.unidades === 1 ? "producto" : "productos", 540, 450 + s * .9 + 140, 30, 14, WR_C.carbon);
+  ctx.font = wrItal(40); wrParrafo(ctx, "en " + wrNum(d.compras) + " compras" + (d.productos_distintos ? " · " + wrNum(d.productos_distintos) + " productos distintos" : ""), 540, 1060, 860, wrItal(40), 50, 2);
+  wrPie(ctx, m, d, i, n);
+}
+function wrComunidad(ctx, d, m, txt, i, n) {
+  wrFondo(ctx, WR_C.carbon);
+  wrFlor(ctx, m, 540, 640, 900, "sol", d, .08);
+  wrCabeza(ctx, d, txt, WR_C.solSuave);
+  ctx.textAlign = "center"; let y = 420;
+  if (d.clientes_nuevos > 0) {
+    ctx.fillStyle = "#fff"; ctx.font = wrItal(56); ctx.fillText("Nuestra familia creció", 540, 330);
+    ctx.fillStyle = WR_C.sol; const t1 = "+" + wrNum(d.clientes_nuevos), s = wrAjustar(ctx, t1, 860, 260, 120, wrSerif); ctx.fillText(t1, 540, y + s * .8);
+    y += s * .8 + 120; ctx.fillStyle = "rgba(255,255,255,.85)"; y += wrParrafo(ctx, "clientas nuevas se sumaron este año", 540, y, 800, wrSans(36, 300), 50, 2) + 70;
+  } else { ctx.fillStyle = "#fff"; ctx.font = wrItal(56); ctx.fillText("Gracias por elegirnos", 540, 330); }
+  if (d.clientes > 0) { wrRaya(ctx, 470, 610, y - 10, WR_C.sol); ctx.fillStyle = "#fff"; const s2 = wrAjustar(ctx, wrNum(d.clientes), 600, 130, 70, wrSerif); ctx.fillText(wrNum(d.clientes), 540, y + 40 + s2 * .8); ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.font = wrSans(32, 300); ctx.fillText("clientas nos eligieron este año", 540, y + 40 + s2 * .8 + 80); y += s2 + 140; }
+  if (d.online > 0) { ctx.fillStyle = WR_C.solSuave; ctx.font = wrSans(30, 600); ctx.fillText(wrNum(d.online) + " pedidos llegaron por la tienda online", 540, Math.min(y + 30, 1150)); }
+  wrPie(ctx, m, d, i, n, "#fff");
+}
+function wrFavoritos(ctx, d, m, txt, i, n) {
+  wrFondo(ctx, WR_C.fondo2); wrCabeza(ctx, d, txt);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(84); ctx.fillText("Los favoritos", 540, 250);
+  const hay = [(d.marcas || []).length ? ["la marca del año", d.marcas] : null, (d.categorias || []).length ? ["la categoría estrella", d.categorias] : null].filter(Boolean);
+  let y = hay.length === 2 ? 400 : 560;
+  hay.forEach(([et, l]) => {
+    wrCaps(ctx, et, 540, y, 24, 9, "#B8861B");
+    ctx.fillStyle = WR_C.carbon; const s = wrAjustar(ctx, l[0].nombre, 860, 130, 60, wrSerif); ctx.fillText(l[0].nombre, 540, y + 30 + s * .85);
+    ctx.fillStyle = WR_C.gris; ctx.font = wrItal(34); const resto = l.slice(1, 3).map(z => z.nombre).join("  ·  "); if (resto) ctx.fillText("y después: " + resto, 540, y + 30 + s * .85 + 70);
+    y += 400; if (hay.length === 2 && et.startsWith("la marca")) wrRaya(ctx, 440, 640, y - 110, WR_C.sol);
+  });
+  wrPie(ctx, m, d, i, n);
+}
+function wrMomentos(ctx, d, m, txt, i, n) {
+  wrFondo(ctx); wrCabeza(ctx, d, txt);
+  wrFlor(ctx, m, 960, 1240, 520, "sol", d, .14);
+  ctx.textAlign = "center"; ctx.fillStyle = WR_C.carbon; ctx.font = wrItal(84); ctx.fillText("Nuestros momentos", 540, 250);
+  const filas = [];
+  if (d.mes_top) filas.push(["el mes récord", wrMay(WR_MESES[d.mes_top.mes - 1])]);
+  if (d.dia_top) filas.push(["el día favorito para venir", wrMay(WR_DIAS[d.dia_top.dia])]);
+  if (d.hora_top) filas.push(["la hora pico", d.hora_top.hora + " hs"]);
+  if (d.fecha_top) { const [, mm, dd] = d.fecha_top.fecha.split("-").map(Number); filas.push(["el día con más compras", dd + " de " + WR_MESES[mm - 1]]); }
+  const alto = Math.min(220, 820 / Math.max(1, filas.length)); let y = 380;
+  filas.forEach(([et, v], k) => {
+    wrCaps(ctx, et, 540, y, 22, 8, "#B8861B"); ctx.fillStyle = WR_C.carbon; const s = wrAjustar(ctx, v, 860, 100, 50, wrSerif); ctx.fillText(v, 540, y + 20 + s * .85);
+    y += alto; if (k < filas.length - 1) wrRaya(ctx, 470, 610, y - 46, WR_C.sol);
+  });
+  wrPie(ctx, m, d, i, n);
 }
 
-// Placas de cada tipo: { id, titulo, hay(d), dibujar(ctx, d, fotos, txt, i, n) }
+// Placas de cada tipo: { id, titulo, hay(d), dibujar(ctx, d, fotos, marca, txt, i, n) }
 const WR_PLACAS_NEGOCIO = [
-  { id: "portada", titulo: "Portada", hay: () => true, dibujar: (c, d, f, t) => wrPortada(c, d, t, false) },
-  { id: "top", titulo: "Los 5 más vendidos", hay: (d) => d.top && d.top.length > 0, dibujar: (c, d, f, t, i, n) => wrTop(c, d, f, t, false, i, n) },
-  { id: "numero", titulo: "Los productos del año", hay: (d) => d.unidades > 0, dibujar: (c, d, f, t, i, n) => wrNumero(c, d, t, false, i, n) },
-  { id: "clientes", titulo: "Nuestra comunidad", hay: (d) => d.clientes > 0 || d.clientes_nuevos > 0, dibujar: (c, d, f, t, i, n) => wrComunidad(c, d, t, i, n) },
-  { id: "favoritos", titulo: "Marca y categoría favoritas", hay: (d) => (d.marcas || []).length > 0 || (d.categorias || []).length > 0, dibujar: (c, d, f, t, i, n) => wrFavoritos(c, d, t, false, i, n) },
-  { id: "momentos", titulo: "Los momentos del año", hay: (d) => !!(d.mes_top || d.dia_top), dibujar: (c, d, f, t, i, n) => wrMomentos(c, d, t, false, i, n) },
-  { id: "cierre", titulo: "Cierre", hay: () => true, dibujar: (c, d, f, t) => wrCierre(c, d, t, false) },
+  { id: "portada", titulo: "Portada", hay: () => true, dibujar: (c, d, f, m, t) => wrPortada(c, d, m, t, false) },
+  { id: "top", titulo: "Los 5 más vendidos", hay: (d) => d.top && d.top.length > 0, dibujar: (c, d, f, m, t, i, n) => wrRanking(c, d, f, m, t, i, n) },
+  { id: "numero", titulo: "Los productos del año", hay: (d) => d.unidades > 0, dibujar: (c, d, f, m, t, i, n) => wrGrande(c, d, m, t, i, n) },
+  { id: "clientes", titulo: "Nuestra comunidad", hay: (d) => d.clientes > 0 || d.clientes_nuevos > 0, dibujar: (c, d, f, m, t, i, n) => wrComunidad(c, d, m, t, i, n) },
+  { id: "favoritos", titulo: "Marca y categoría favoritas", hay: (d) => (d.marcas || []).length > 0 || (d.categorias || []).length > 0, dibujar: (c, d, f, m, t, i, n) => wrFavoritos(c, d, m, t, i, n) },
+  { id: "momentos", titulo: "Los momentos del año", hay: (d) => !!(d.mes_top || d.dia_top), dibujar: (c, d, f, m, t, i, n) => wrMomentos(c, d, m, t, i, n) },
+  { id: "cierre", titulo: "Carta de cierre", hay: () => true, dibujar: (c, d, f, m, t) => wrCarta(c, d, m, t, false) },
 ];
 const WR_PLACAS_CLIENTA = [
-  { id: "portada", titulo: "Portada", hay: () => true, dibujar: (c, d, f, t) => wrPortada(c, d, t, true) },
-  { id: "top", titulo: "Sus favoritos", hay: (d) => d.top && d.top.length > 0, dibujar: (c, d, f, t, i, n) => wrTop(c, d, f, t, true, i, n) },
-  { id: "numero", titulo: "Lo que se llevó", hay: (d) => d.unidades > 0, dibujar: (c, d, f, t, i, n) => wrNumero(c, d, t, true, i, n) },
-  { id: "favoritos", titulo: "Su marca favorita", hay: (d) => (d.marcas || []).length > 0 || (d.categorias || []).length > 0, dibujar: (c, d, f, t, i, n) => wrFavoritos(c, d, t, true, i, n) },
-  { id: "momentos", titulo: "Sus momentos", hay: (d) => !!(d.mes_top || d.primera), dibujar: (c, d, f, t, i, n) => wrMomentos(c, d, t, true, i, n) },
-  { id: "cierre", titulo: "Cierre", hay: () => true, dibujar: (c, d, f, t) => wrCierre(c, d, t, true) },
+  { id: "portada", titulo: "Portada", hay: () => true, dibujar: (c, d, f, m, t) => wrPortada(c, d, m, t, true) },
+  { id: "personalidad", titulo: "Su personalidad beauty", hay: (d) => d.unidades > 0, dibujar: (c, d, f, m, t, i, n) => wrPersonal(c, d, m, t, i, n) },
+  { id: "favorito", titulo: "Su favorito", hay: (d) => d.top && d.top.length > 0, dibujar: (c, d, f, m, t, i, n) => wrFavorito(c, d, f, m, t, i, n) },
+  { id: "neceser", titulo: "Su neceser", hay: (d) => d.top && d.top.length > 1, dibujar: (c, d, f, m, t, i, n) => wrNeceser(c, d, f, m, t, i, n) },
+  { id: "numeros", titulo: "Su año en números", hay: (d) => d.unidades > 0, dibujar: (c, d, f, m, t, i, n) => wrNumeros(c, d, m, t, i, n) },
+  { id: "reco", titulo: "Una recomendación", hay: (d) => !!d.reco, dibujar: (c, d, f, m, t, i, n) => wrReco(c, d, f, m, t, i, n) },
+  { id: "carta", titulo: "Carta de cierre", hay: () => true, dibujar: (c, d, f, m, t) => wrCarta(c, d, m, t, true) },
 ];
 // Carga las tipografías una vez (las mismas del calendario de Adviento)
 let wrFuentesListas = null;
-const wrCargarFuentes = () => wrFuentesListas || (wrFuentesListas = (!window.FontFace || !document.fonts) ? Promise.resolve() : Promise.all(ADV_FUENTES.filter(([fam]) => ["TwPF9", "TwPF", "TwJS"].includes(fam)).map(([fam, src, o]) => { if ([...document.fonts].some(x => x.family === fam)) return null; const ff = new FontFace(fam, src, o); return ff.load().then(x => document.fonts.add(x)).catch(() => {}); })));
+const wrCargarFuentes = () => wrFuentesListas || (wrFuentesListas = (!window.FontFace || !document.fonts) ? Promise.resolve() : Promise.all(ADV_FUENTES.filter(([fam]) => ["TwPF", "TwJS", "TwCG"].includes(fam)).map(([fam, src, o]) => { if ([...document.fonts].some(x => x.family === fam)) return null; const ff = new FontFace(fam, src, o); return ff.load().then(x => document.fonts.add(x)).catch(() => {}); })));
+const wrImg = (src) => new Promise(r => { if (!src) return r(null); const im = new Image(); im.onload = () => r(im); im.onerror = () => r(null); im.src = src; });
+// La flor del logo en los colores del carrusel (se recolorea el SVG)
+const wrFlorCache = {};
+const wrCargarFlor = (url) => wrFlorCache[url] || (wrFlorCache[url] = fetch(url).then(r => r.ok ? r.text() : "").then(async (svg) => {
+  if (!svg) return null; const out = {};
+  for (const [k, col] of [["carbon", WR_C.carbon], ["sol", WR_C.sol], ["blanco", "#ffffff"]]) out[k] = await wrImg("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/#333333/gi, col)));
+  return out;
+}).catch(() => null));
 // Las placas de un carrusel con los botones para bajarlas o compartirlas
 function WrCarrusel({ d, placas, txt, nombreArch, claseBtn = "btn btn-p", claseBtn2 = "btn btn-g", columnas }) {
   const [fotos, setFotos] = useState({});
+  const [marca, setMarca] = useState({});
   const [fuentes, setFuentes] = useState(0);
   const [bajando, setBajando] = useState(false);
   const lienzos = useRef({});
   useEffect(() => { wrCargarFuentes().then(() => setFuentes(x => x + 1)); }, []);
-  useEffect(() => { setFotos({}); (d.top || []).forEach(x => { if (!x.foto) return; const im = new Image(); im.onload = () => setFotos(m => ({ ...m, [x.id]: im })); im.src = x.foto; }); }, [d]);
-  useEffect(() => { placas.forEach((pl, i) => { const c = lienzos.current[pl.id]; if (!c) return; const ctx = c.getContext("2d"); ctx.clearRect(0, 0, WR_W, WR_H); try { pl.dibujar(ctx, d, fotos, txt, i, placas.length); } catch (e) { console.error("[wrapped]", e); } }); });
+  useEffect(() => {
+    setFotos({}); [...(d.top || []), ...(d.reco ? [d.reco] : [])].forEach(x => { if (x.foto) wrImg(x.foto).then(im => im && setFotos(m => ({ ...m, [x.id]: im }))); });
+    let vivo = true;
+    Promise.all([d.flor ? wrCargarFlor(d.flor) : null, wrImg(d.logo_marca), wrImg(d.logo)]).then(([flor, logoMarca, logo]) => { if (vivo) setMarca({ flor, logoMarca, logo, frase: d.frase || (d.flor ? "¡Qué linda estás desde que te querés tanto!" : "") }); });
+    return () => { vivo = false; };
+  }, [d]);
+  useEffect(() => { placas.forEach((pl, i) => { const c = lienzos.current[pl.id]; if (!c) return; const ctx = c.getContext("2d"); ctx.clearRect(0, 0, WR_W, WR_H); try { pl.dibujar(ctx, d, fotos, marca, txt, i, placas.length); } catch (e) { console.error("[wrapped]", e); } }); });
   const archivos = async () => { const out = []; for (let i = 0; i < placas.length; i++) { const b = await new Promise(r => lienzos.current[placas[i].id].toBlob(r, "image/png")); if (b) out.push(new File([b], nombreArch + "-" + (i + 1) + ".png", { type: "image/png" })); } return out; };
   const descargar = async () => { setBajando(true); try { for (const f of await archivos()) { const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); await new Promise(r => setTimeout(r, 350)); URL.revokeObjectURL(u); } } finally { setBajando(false); } };
   const [puedeCompartir, setPuedeCompartir] = useState(false);
@@ -43268,7 +43364,7 @@ function WrappedAnio({ temaPal }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
   const [fuera, setFuera] = useState([]);
-  const [txt, setTxt] = useState({ negocio: "", bajada: "", gracias: "", graciasCli: "", cierre: "", usuario: "" });
+  const [txt, setTxt] = useState({ negocio: "", bajada: "", gracias: "", graciasCli: "", frase: "", cierre: "", usuario: "" });
   const [busca, setBusca] = useState("");
   const [clientas, setClientas] = useState([]);
   const [clienta, setClienta] = useState(null);
@@ -43295,9 +43391,10 @@ function WrappedAnio({ temaPal }) {
             <div style={{ fontSize: 13, color: p.textMuted, marginBottom: 10, lineHeight: 1.5 }}>{modo === "negocio" ? <>Sale de las ventas de {d.anio} (sin anuladas ni ventas de prueba). <b style={{ color: p.text }}>No muestra plata</b>: solo cantidades y favoritos. Cada imagen es de 1080×1350, el tamaño del carrusel de Instagram.</> : <>El resumen del año de cada clienta: sus favoritos, cuánto se llevó, su marca y sus momentos. <b style={{ color: p.text }}>Sin plata.</b> Ellas también lo ven solas en <b style={{ color: p.text }}>Mi cuenta</b> de la tienda online (en diciembre y enero).</>}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
               <div><label className="fl">Nombre del negocio</label><input className="inp" value={txt.negocio} placeholder={d.negocio} maxLength={40} onChange={e => setT("negocio", e.target.value)} /></div>
-              {modo === "negocio" && <div><label className="fl">Frase de la portada</label><input className="inp" value={txt.bajada} placeholder="Un año girando hacia el sol" maxLength={60} onChange={e => setT("bajada", e.target.value)} /></div>}
-              {modo === "negocio" ? <div><label className="fl">Mensaje final</label><input className="inp" value={txt.gracias} placeholder={"Gracias por ser parte de nuestro " + d.anio + "."} maxLength={70} onChange={e => setT("gracias", e.target.value)} /></div>
-                : <div><label className="fl">Mensaje final</label><input className="inp" value={txt.graciasCli} placeholder="Gracias por elegirnos, (nombre)." maxLength={70} onChange={e => setT("graciasCli", e.target.value)} /></div>}
+              {modo === "negocio" && <div><label className="fl">Frase de la portada</label><input className="inp" value={txt.bajada} placeholder="Todo lo que vivimos juntas este año" maxLength={60} onChange={e => setT("bajada", e.target.value)} /></div>}
+              {modo === "negocio" ? <div><label className="fl">Mensaje final</label><input className="inp" value={txt.gracias} placeholder="Por cada visita, cada consulta…" maxLength={220} onChange={e => setT("gracias", e.target.value)} /></div>
+                : <div><label className="fl">Carta final (se completa sola con sus datos)</label><input className="inp" value={txt.graciasCli} placeholder="Gracias por elegirnos… (dejalo vacío para la automática)" maxLength={220} onChange={e => setT("graciasCli", e.target.value)} /></div>}
+              <div><label className="fl">Frase de la marca</label><input className="inp" value={txt.frase} placeholder={d.flor ? "¡Qué linda estás desde que te querés tanto!" : "Tu frase (opcional)"} maxLength={80} onChange={e => setT("frase", e.target.value)} /></div>
               <div><label className="fl">Despedida</label><input className="inp" value={txt.cierre} placeholder={"Nos vemos en " + (d.anio + 1)} maxLength={40} onChange={e => setT("cierre", e.target.value)} /></div>
               <div><label className="fl">Usuario de Instagram (opcional)</label><input className="inp" value={txt.usuario} placeholder="@tunegocio" maxLength={40} onChange={e => setT("usuario", e.target.value)} /></div>
             </div>
@@ -43321,7 +43418,7 @@ function WrappedAnio({ temaPal }) {
                 {!clienta ? <div className="empty">Elegí una clienta para ver su año.</div> : dc === null ? <div className="card"><div className="skel" style={{ height: 240 }} /></div> : dc === false ? <div className="card" style={{ color: p.red }}>No se pudo armar su resumen.</div> : (
                   <>
                     {waDe(clienta) && <div style={{ fontSize: 12.5, color: p.textMuted, marginBottom: 8 }}>Bajá las imágenes y mandáselas por <a href={waDe(clienta)} target="_blank" rel="noopener noreferrer">WhatsApp</a> (se abre el chat con un mensaje listo).</div>}
-                    <WrCarrusel key={clienta.id} d={dc} placas={placasC} txt={txt} nombreArch={"wrapped-" + anio + "-" + String(clienta.nombre || "clienta").toLowerCase().replace(/[^a-z0-9]+/g, "-")} columnas="repeat(auto-fill, minmax(200px, 1fr))" />
+                    <WrCarrusel key={clienta.id} d={dc} placas={placasC} txt={{ ...txt, gracias: txt.graciasCli }} nombreArch={"wrapped-" + anio + "-" + String(clienta.nombre || "clienta").toLowerCase().replace(/[^a-z0-9]+/g, "-")} columnas="repeat(auto-fill, minmax(200px, 1fr))" />
                   </>
                 )}
               </div>
