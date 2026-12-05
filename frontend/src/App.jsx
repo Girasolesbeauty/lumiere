@@ -3011,6 +3011,9 @@ function BuscarPrecio({ localId, paletaActual, usuario }) {
     if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
     const a = document.createElement("a"); a.href = tarjeta.url; a.download = tarjeta.nombre; document.body.appendChild(a); a.click(); a.remove();
   };
+  const [verOfertas, setVerOfertas] = useState(false);
+  const [filtroOf, setFiltroOf] = useState("todas"); // todas | adviento | otras
+  const [soloStockOf, setSoloStockOf] = useState(true);
   const [copiado, setCopiado] = useState("");
   const [recientes, setRecientes] = useState(() => { try { return JSON.parse(localStorage.getItem("lumiere_precios_recientes") || "[]"); } catch (e) { return []; } });
 
@@ -3039,6 +3042,21 @@ function BuscarPrecio({ localId, paletaActual, usuario }) {
     return false;
   });
   const textoCondicion = (pr) => pr.medio_pago_tipo ? " pagando con " + pr.medio_pago_tipo : "";
+  // Ofertas de hoy: todos los productos con alguna promo vigente en este local (primero las del Calendario de Adviento)
+  const esAdv = (pr) => /^Calendario de Adviento/.test(pr.nombre || "");
+  const promosLocal = promociones.filter(pr => !pr.local_id || Number(pr.local_id) === Number(localId));
+  const promosTodo = promosLocal.filter(pr => pr.aplica_a === "todo");
+  const ofertas = productos.map(prod => {
+    const ps = promosLocal.filter(pr => pr.aplica_a !== "todo" && promosDe(prod).includes(pr));
+    if (!ps.length) return null;
+    const desc = ps.filter(pr => pr.tipo === "descuento" && parseFloat(pr.valor) > 0);
+    // el mejor descuento sin condición de pago; si solo hay con condición, el mejor de esos
+    const mejor = [...desc].sort((a, b) => (!!a.medio_pago_tipo - !!b.medio_pago_tipo) || (parseFloat(b.valor) - parseFloat(a.valor)))[0] || null;
+    return { prod, ps, mejor, adv: ps.some(esAdv) };
+  }).filter(Boolean).sort((a, b) => (b.adv - a.adv) || String(a.prod.nombre).localeCompare(String(b.prod.nombre)));
+  const hayAdv = ofertas.some(o => o.adv);
+  const ofertasVer = ofertas.filter(o => (filtroOf === "todas" || (filtroOf === "adviento" ? o.adv : !o.adv)) && (!soloStockOf || stockLocal(o.prod, localId) > 0));
+  const nombrePromoCorto = (pr) => esAdv(pr) ? "🎄 Calendario" + (pr.medio_pago_tipo ? " (" + pr.medio_pago_tipo + ")" : "") : String(pr.nombre || "Promo").replace(/^⚡ /, "⚡ ");
 
   const elegir = (prod) => {
     setSeleccionado(prod);
@@ -3195,7 +3213,41 @@ function BuscarPrecio({ localId, paletaActual, usuario }) {
           <div className="pt">Buscar precio</div>
           <div className="ps">escaneá o escribí el producto · {nombreLocal(localId)}</div>
         </div>
+        {ofertas.length > 0 && <button className={"btn " + (verOfertas ? "btn-g" : "btn-p")} onClick={() => { setVerOfertas(v => !v); setBusqueda(""); setSeleccionado(null); }} aria-expanded={verOfertas}>
+          {verOfertas ? "✕ Cerrar ofertas" : (hayAdv ? "🎄 " : "🏷️ ") + "Ofertas de hoy (" + ofertas.length + ")"}</button>}
       </div>
+      {verOfertas && q.length === 0 && (
+        <div className="card pop-in" style={{ padding: 0, marginBottom: 14, overflow: "hidden" }}>
+          <div style={{ padding: "14px 14px 10px", borderBottom: "1px solid " + p.border }}>
+            <div style={{ fontWeight: 800, fontSize: 15 }}>{hayAdv ? "🎄 Ofertas de hoy" : "🏷️ Ofertas de hoy"} <span style={{ fontWeight: 500, color: p.textMuted, fontSize: 12.5 }}>· {nombreLocal(localId)}</span></div>
+            <div style={{ fontSize: 12, color: p.textMuted, margin: "4px 0 10px", lineHeight: 1.45 }}>Los productos con descuento o promo vigente hoy en este local. En el Punto de Venta el descuento se aplica solo. Tocá uno para ver su ficha.</div>
+            {promosTodo.map(pr => <div key={pr.id} style={{ fontSize: 12.5, background: p.greenDim, color: p.green, borderRadius: 8, padding: "6px 10px", marginBottom: 8, fontWeight: 700 }}>🎁 En todo el local: {pr.nombre}{pr.tipo === "descuento" && parseFloat(pr.valor) > 0 ? " · " + Math.round(parseFloat(pr.valor)) + "% OFF" : ""}{textoCondicion(pr)}</div>)}
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {hayAdv && ofertas.some(o => !o.adv) && [["todas", "Todas"], ["adviento", "🎄 Calendario de Adviento"], ["otras", "Otras promos"]].map(([k, t]) => <button key={k} className={"chip-btn" + (filtroOf === k ? " on" : "")} onClick={() => setFiltroOf(k)}>{t}</button>)}
+              <label style={{ fontSize: 12.5, display: "inline-flex", gap: 6, alignItems: "center", marginLeft: "auto", cursor: "pointer" }}><input type="checkbox" checked={soloStockOf} onChange={e => setSoloStockOf(e.target.checked)} /> Solo con stock acá</label>
+            </div>
+          </div>
+          {ofertasVer.length === 0 ? <div className="empty" style={{ margin: 14 }}>{soloStockOf ? "No hay productos en oferta con stock en este local. Destildá \"Solo con stock acá\" para ver todos." : "No hay productos en oferta."}</div>
+            : ofertasVer.map((o, k) => { const r = o.prod, st = stockLocal(r, localId), stOtro = stockLocal(r, otroLocal), precio = parseFloat(r.precio || 0);
+              return (
+                <button key={r.id} onClick={() => { setVerOfertas(false); elegir(r); }} style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "12px 14px", background: "transparent", border: "none", borderBottom: k < ofertasVer.length - 1 ? "1px solid " + p.border : "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: p.text }}>
+                  <span style={{ minWidth: 0, flex: 1 }}>
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.nombre}</span>
+                    <span style={{ display: "block", fontSize: 11, color: p.textMuted }}>{r.marca}{r.categoria ? " · " + r.categoria : ""}</span>
+                    <span style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>{[...new Map(o.ps.map(pr => [nombrePromoCorto(pr), pr])).values()].slice(0, 3).map(pr => <span key={pr.id} className="tag tag-neutral" style={{ fontSize: 10.5 }}>{nombrePromoCorto(pr)}{pr.tipo === "descuento" && parseFloat(pr.valor) > 0 && !/%/.test(nombrePromoCorto(pr)) ? " " + Math.round(parseFloat(pr.valor)) + "%" : ""}</span>)}</span>
+                  </span>
+                  <span style={{ textAlign: "right", flexShrink: 0 }}>
+                    {o.mejor ? <>
+                      <span style={{ display: "block", fontSize: 11.5, color: p.textMuted, textDecoration: "line-through", fontVariantNumeric: "tabular-nums" }}>{precioTxt(precio)}</span>
+                      <span style={{ display: "block", fontSize: 17, fontWeight: 800, color: p.green, fontVariantNumeric: "tabular-nums" }}>{precioTxt(precio * (1 - parseFloat(o.mejor.valor) / 100))}</span>
+                      {o.mejor.medio_pago_tipo && <span style={{ display: "block", fontSize: 10.5, color: p.textMuted }}>{textoCondicion(o.mejor).trim()}</span>}
+                    </> : <span style={{ display: "block", fontSize: 17, fontWeight: 800, color: p.accentText, fontVariantNumeric: "tabular-nums" }}>{precioTxt(precio)}</span>}
+                    <span className={"tag " + (st > 0 ? "tag-ok" : "tag-bad")}>{st > 0 ? st + " u. acá" : "sin stock acá"}</span>
+                    {!UN_SOLO_LOCAL && <span style={{ display: "block", fontSize: 10.5, color: p.textMuted, marginTop: 2 }}>{nombreLocal(otroLocal)}: {stOtro}</span>}
+                  </span>
+                </button>); })}
+        </div>
+      )}
 
       {/* Buscador + camara */}
       <div className="bp-sticky" style={{ background: p.bg, paddingBottom: 10 }}>
