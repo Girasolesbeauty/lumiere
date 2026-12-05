@@ -36104,7 +36104,7 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
   const sel = abriendo && abriendo.d;
   const prodsTodos = sel ? (sel.productos || []).map(id => visibles.find(p => p.id === id)).filter(Boolean) : [];
   // Descuento por categoría o proveedor con muchos productos: se muestran tres juntos en un solo cuadro y un botón para ver todos
-  const compacto = !!sel && sel.tipo === "descuento" && (sel.alcance || []).length > 0 && prodsTodos.length > 3;
+  const compacto = !!sel && sel.tipo === "descuento" && (((sel.alcance || []).length > 0 && prodsTodos.length > 3) || prodsTodos.length > 6);
   const prods = compacto ? prodsTodos.slice(0, 3) : prodsTodos;
   // Descuento en 1 o 2 productos: la foto va grande con el % como etiqueta en la esquina (en vez del cartel grande arriba)
   const fotoGrande = !!sel && sel.tipo === "descuento" && sel.pct > 0 && !compacto && prods.length > 0 && prods.length <= 2;
@@ -43445,6 +43445,11 @@ function TwWrappedClienta({ pedir }) {
   );
 }
 
+// Productos sueltos por día de Adviento (el mismo tope que el servidor)
+const ADV_MAX_PROD = 150;
+// Búsqueda de productos que tolera plurales: "cremas faciales" encuentra "Crema Facial Hidratante"
+const advRaiz = (w) => w.length > 4 && w.endsWith("es") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w;
+const advCoincide = (y, q) => { const t = normTxt([y.nombre, y.marca, y.categoria].join(" ")); return q.split(/\s+/).filter(Boolean).every(w => t.includes(advRaiz(w))); };
 function AdvientoVideo({ d, temaPal, slug, dominio, productos, provs }) {
   const p = temaPal, base = String(API.defaults.baseURL || "").replace(/\/+$/, "");
   const [dia, setDia] = useState(1);
@@ -43724,7 +43729,10 @@ function AdvientoTienda({ temaPal, productos }) {
               </div>}
               <div><label style={lbl}>{x.tipo === "descuento" ? "Productos sueltos con el descuento (además)" : "Productos para mostrar"} ({x.productos.length})</label>
                 <input className="inp" placeholder="Buscar producto para sumar…" value={busca} onChange={e => setBusca(e.target.value)} style={{ width: "100%" }} />
-                {q.length >= 2 && <div style={{ border: "1px solid " + p.border, borderRadius: 8, marginTop: 4 }}>{(productos || []).filter(y => !x.productos.includes(y.id) && normTxt([y.nombre, y.marca, y.categoria].join(" ")).includes(q)).slice(0, 8).map(y => <div key={y.id} onClick={() => { setDia(x.dia, "productos", [...x.productos, y.id]); setBusca(""); }} style={{ padding: "6px 10px", cursor: "pointer", fontSize: 12.5, borderBottom: "1px solid " + p.border }}>+ {y.nombre}{!y.publicado ? <span style={{ color: p.warn }}> · no está publicado</span> : null}</div>)}</div>}
+                {q.length >= 2 && (() => { const coinc = (productos || []).filter(y => !x.productos.includes(y.id) && advCoincide(y, q)); return coinc.length > 1 && <button className="chip-btn on" style={{ marginTop: 6 }} onClick={() => { setDia(x.dia, "productos", [...x.productos, ...coinc.map(y => y.id)].slice(0, ADV_MAX_PROD)); setBusca(""); }}>+ Sumar los {Math.min(coinc.length, ADV_MAX_PROD - x.productos.length)} que coinciden con “{busca.trim()}”</button>; })()}
+                {q.length >= 2 && <div style={{ border: "1px solid " + p.border, borderRadius: 8, marginTop: 4 }}>{(productos || []).filter(y => !x.productos.includes(y.id) && advCoincide(y, q)).slice(0, 8).map(y => <div key={y.id} onClick={() => { if (x.productos.length < ADV_MAX_PROD) setDia(x.dia, "productos", [...x.productos, y.id]); setBusca(""); }} style={{ padding: "6px 10px", cursor: "pointer", fontSize: 12.5, borderBottom: "1px solid " + p.border }}>+ {y.nombre}{!y.publicado ? <span style={{ color: p.warn }}> · no está publicado</span> : null}</div>)}</div>}
+                {x.productos.length >= ADV_MAX_PROD && <div style={{ fontSize: 12, color: p.warn, marginTop: 4 }}>Llegaste al máximo de {ADV_MAX_PROD} productos sueltos. Para más, elegí la categoría entera.</div>}
+                {x.productos.length > 3 && <button className="chip-btn" style={{ color: p.red, marginTop: 6 }} onClick={() => setDia(x.dia, "productos", [])}>Sacar los {x.productos.length}</button>}
                 {x.productos.map(id => { const y = (productos || []).find(z => z.id === id); return <div key={id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, marginTop: 4 }}><span style={{ flex: 1 }}>{y ? y.nombre : "Producto #" + id}</span><button className="chip-btn" style={{ color: p.red }} onClick={() => setDia(x.dia, "productos", x.productos.filter(z => z !== id))}>✕</button></div>; })}
               </div>
             </div>}
