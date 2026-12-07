@@ -156,7 +156,10 @@ const calcularCierre = async (localId, fecha) => {
       SELECT id, codigo, (to_jsonb(tienda_pedidos.*) ->> 'numero') AS numero, nombre,
         COALESCE((to_jsonb(tienda_pedidos.*) ->> 'monto_online')::numeric, total) AS total, pago, estado, ${HORA_AR('pagado_en')} AS hora
       FROM tienda_pedidos
-      WHERE local_id = $1 AND pago IN ('mp', 'transferencia', 'gocuotas') AND pagado_en IS NOT NULL AND ${DIA_AR('pagado_en')} = $2::date AND estado <> 'cancelado'
+      WHERE pago IN ('mp', 'transferencia', 'gocuotas') AND pagado_en IS NOT NULL AND ${DIA_AR('pagado_en')} = $2::date AND estado <> 'cancelado'
+        -- si el pedido ya se registró como venta, cuenta en el local de esa venta (si no, en el local del pedido):
+        -- así coincide con la venta que la caja de ese local muestra como "cobrada online" y no queda sin sumar en ningún lado
+        AND COALESCE((SELECT vv.local_id FROM ventas vv WHERE vv.id = tienda_pedidos.venta_id AND COALESCE(vv.anulada, FALSE) = FALSE), local_id) = $1
         AND COALESCE(tipo, '') <> 'giftcard'
       ORDER BY pagado_en`, [localId, fecha]).catch(() => ({ rows: [] })),
     // Diferencias de pedidos web pagados online a los que se les cambio un producto: lo que se cobro o devolvio
