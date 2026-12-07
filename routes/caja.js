@@ -116,7 +116,7 @@ const calcularCierre = async (localId, fecha) => {
   const [ventasR, mediosR, movsR, gcR, webR, cobradosR, extrasR, prevR] = await Promise.all([
     pool.query(`
       SELECT v.id, v.numero_factura, v.total, COALESCE(v.monto_gift_card, 0) AS monto_gift_card, COALESCE(v.gc_facturada, v.monto_gift_card, 0) AS gc_facturada,
-        v.medio_pago, v.medio_pago_id, COALESCE(v.anulada, FALSE) AS anulada, v.motivo_anulacion,
+        v.local_id, v.medio_pago, v.medio_pago_id, COALESCE(v.anulada, FALSE) AS anulada, v.motivo_anulacion,
         v.estado_facturacion, v.canal, v.cae, c.nombre AS cliente_nombre, CASE WHEN ${web} THEN 'Tienda web' ELSE u.nombre END AS vendedora_nombre, ${web} AS tienda_web,
         ${web === 'FALSE' ? 'NULL' : `(SELECT TO_CHAR(${DIA_AR('tpw.pagado_en')}, 'YYYY-MM-DD') FROM tienda_pedidos tpw WHERE tpw.venta_id = v.id AND tpw.pagado_en IS NOT NULL
           AND tpw.pago IN ('mp', 'transferencia', 'gocuotas') AND tpw.pagado_en <= v.creado_en LIMIT 1)`} AS cobrada_online_el,
