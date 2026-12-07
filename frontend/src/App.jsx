@@ -42533,7 +42533,10 @@ function advAudioVideo(ctx, out, t0, d) {
 function advVentanaGrandeCanvas(ctx, x, y, w, h, o) {
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
   const g = ctx.createRadialGradient(x + w / 2, y + h * .45, 0, x + w / 2, y + h / 2, w * .75); g.addColorStop(0, "#fffbe8"); g.addColorStop(.45, "#ffe3a6"); g.addColorStop(1, "#f0b04e"); ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-  if (o.aparece > 0) { ctx.save(); ctx.globalAlpha *= Math.min(1, o.aparece); const e = .6 + .4 * o.aparece, tam = Math.min(w * .76, h * .84) * e; advIconoCanvas(ctx, o.icono, x + w / 2, y + h / 2, tam); ctx.restore(); }
+  // el objeto del día aparece, y cuando llega la sorpresa se va volando por arriba de la ventana (o.sale de 0 a 1)
+  const sal = o.sale || 0;
+  if (o.aparece > 0 && sal < 1) { ctx.save(); ctx.globalAlpha *= Math.min(1, o.aparece) * (1 - sal * sal); const e = (.6 + .4 * o.aparece) * (1 - .35 * sal), tam = Math.min(w * .76, h * .84) * e;
+    ctx.translate(x + w / 2, y + h / 2 - sal * h * .85 + Math.sin(sal * Math.PI) * h * .06); ctx.rotate(sal * .5); advIconoCanvas(ctx, o.icono, 0, 0, tam); ctx.restore(); }
   const ang = Math.min(1, o.abre) * 1.88, hw = w / 2 * Math.max(0, Math.cos(ang)), bo = Math.max(2, w * .01);
   if (o.abre < 1 && hw > 1) for (let l = 0; l < 2; l++) {
     const hx = l ? x + w - hw : x;
@@ -42560,7 +42563,7 @@ function advVentanaGrandeCanvas(ctx, x, y, w, h, o) {
 }
 // La tarjeta de la sorpresa, igual que la de la tienda: moño y acebo, cinta roja con el día, el ícono con su halo, el título, el premio verde y los productos.
 // Si el día tiene foto de escena, la tarjeta va sobre esa foto con el velo de noche y las letras claras
-function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
+function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u, caja) {
   const foto = d.foto && d.foto.complete && d.foto.naturalWidth ? d.foto : null, di = d.di || {}, info = advInfo(di, d.dia, true);
   const cw = W - 140 * u, cx = 70 * u, mx = W / 2, tin = "#f5ecd8", txt = "#f0eaf6";
   const sombra = (on) => { ctx.shadowColor = on ? "rgba(0,0,0,.8)" : "transparent"; ctx.shadowBlur = on ? 8 * u : 0; ctx.shadowOffsetY = on ? 2 * u : 0; };
@@ -42676,6 +42679,23 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u) {
     } });
   }
   const alto = 78 * u + B.reduce((a, b) => a + b.h, 0) + 56 * u;
+  // dentro de la ventana del hotel: el vidrio se pone azul noche y la sorpresa entra ajustada al tamaño de la ventana
+  if (caja) {
+    ctx.save(); ctx.beginPath(); ctx.rect(caja.x, caja.y, caja.w, caja.h); ctx.clip(); ctx.globalAlpha = tarjeta;
+    { const gc = ctx.createLinearGradient(0, caja.y, 0, caja.y + caja.h); gc.addColorStop(0, "#1b2046"); gc.addColorStop(1, "#141830"); ctx.fillStyle = gc; ctx.fillRect(caja.x, caja.y, caja.w, caja.h); }
+    if (foto) {
+      advCubrir(ctx, foto, caja.x, caja.y, caja.w, caja.h, .2);
+      const gv = ctx.createLinearGradient(0, caja.y, 0, caja.y + caja.h); [[0, "rgba(14,18,48,.76)"], [.3, "rgba(20,24,58,.72)"], [.52, "rgba(20,24,58,.87)"], [.75, "rgba(18,22,52,.94)"], [1, "rgba(16,20,46,.97)"]].forEach(([p, c]) => gv.addColorStop(p, c)); ctx.fillStyle = gv; ctx.fillRect(caja.x, caja.y, caja.w, caja.h);
+    }
+    ctx.fillStyle = "rgba(255,255,255,.5)";
+    for (let i = 0; i < 12; i++) { const sx = caja.x + ((i * 173 + 40) % 1000) / 1000 * caja.w, sy = caja.y + ((i * 97 + t * (60 + (i % 4) * 14) * 1.2) % 1000) / 1000 * caja.h; ctx.beginPath(); ctx.arc(sx, sy, (3 + (i % 3)) * u, 0, Math.PI * 2); ctx.fill(); }
+    const esc = Math.min(caja.w * .96 / cw, caja.h * .96 / (alto - 40 * u)), cmx = caja.x + caja.w / 2, top = caja.y + (caja.h - (alto - 40 * u) * esc) / 2 - 40 * u * esc + (1 - tarjeta) * 60 * u;
+    ctx.translate(cmx, top); ctx.scale(esc, esc); ctx.translate(-mx, 0);
+    advAceboCanvas(ctx, mx - (caja.w / esc) / 2 + 10 * u, 6 * u, 134 * u, false); advAceboCanvas(ctx, mx + (caja.w / esc) / 2 - 10 * u - 134 * u, 6 * u, 134 * u, true);
+    let yy = 78 * u; B.forEach((b, i) => { const al = b.propio ? 1 : flyEase((t - 5.4 - i * .22) / .5); ctx.save(); ctx.globalAlpha *= al; ctx.translate(0, (1 - al) * 34 * u); b.f(yy); ctx.restore(); yy += b.h; });
+    ctx.restore();
+    return caja.h;
+  }
   const libre = H - 600 * u, esc = Math.min(1, libre / (alto + 70 * u)), top = 330 * u + (libre - (alto + 70 * u) * esc) / 2 + 70 * u * esc + (1 - tarjeta) * 260 * u;
   ctx.save(); ctx.globalAlpha = tarjeta; ctx.translate(mx, top); ctx.scale(esc, esc); ctx.translate(-mx, 0);
   // fondo: crema, o la foto del día con el velo de noche
@@ -42734,7 +42754,7 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   // La ventana abierta con la sorpresa (ej. la pizza para Kevin) queda un rato a la vista antes de que llegue la tarjeta:
   // a partir de 5.1 el reloj de la tarjeta se frena ESPERA segundos
   const ESPERA = 2.2, tt = t < 5.1 ? t : t < 5.1 + ESPERA ? 5.1 : t - ESPERA;
-  const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.2) / .8);
+  const zoom = flyEaseInOut((t - 2.2) / .8), tarjeta = flyEase((tt - 5.35) / .7);
   // el hotel está fijo desde el principio (sin animación de entrada)
   ctx.save();
   // encabezado como el de la tienda, apareciendo de a uno: primero "Calendario de Adviento" (crece y sube con un brillo),
@@ -42771,7 +42791,8 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   // La ventana de hoy en el edificio y adónde va (al centro, grande): la "cámara" hace zoom sobre el edificio hacia ella,
   // así se ve que la que se abre es la ventana del calendario
   const vh = ADV_VENT[dia], x0 = ox + vh.x * s, y0v = oy + vh.y * s, w0 = vh.w * s;
-  const bwZ = 840 * u, bhZ = 784 * u, bxZ = W / 2 - bwZ / 2, byZ = H * .42 - bhZ / 2;
+  // tamaño final: la misma forma que la ventana del edificio, lo más grande que entre (ahí adentro aparece después la sorpresa)
+  const fitZ = Math.min(900 * u / vh.w, 1180 * u / vh.h), bwZ = vh.w * fitZ, bhZ = vh.h * fitZ, bxZ = W / 2 - bwZ / 2, byZ = H * .43 - bhZ / 2;
   const camW = w0 + (bwZ - w0) * zoom, camX = x0 + (bxZ - x0) * zoom, camY = y0v + (byZ - y0v) * zoom;
   ctx.save(); if (zoom > 0) { ctx.translate(camX, camY); ctx.scale(camW / w0, camW / w0); ctx.translate(-x0, -y0v); }
   advCiudadCanvas(ctx, W, H, ox, oy, s, encendidas + (t > 4.2 ? 1 : 0), t, conV);
@@ -42808,10 +42829,11 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
       const gf = ctx.createRadialGradient(W / 2, H * .4, 0, W / 2, H * .4, H * .8); gf.addColorStop(0, "rgba(30,16,60,.25)"); gf.addColorStop(.8, "rgba(12,8,36,.7)"); gf.addColorStop(1, "rgba(12,8,36,.7)"); ctx.fillStyle = gf; ctx.fillRect(0, 0, W, H);
     }
     ctx.restore();
-    const bw = 840 * u, bh = 784 * u, bx = W / 2 - bw / 2, by = H * .42 - bh / 2;
-    const x = ox + vh.x * s + (bx - ox - vh.x * s) * zoom, y = oy + vh.y * s + (by - oy - vh.y * s) * zoom, w = vh.w * s + (bw - vh.w * s) * zoom, h = vh.h * s + (bh - vh.h * s) * zoom;
+    // la ventana grande es exactamente la del edificio que la cámara agrandó (mismo lugar y mismo tamaño)
+    const x = camX, y = camY, w = camW, h = vh.h * s * camW / w0;
     const sello = flyEase((t - 3.3) / .5), abre = flyEaseInOut((t - 3.8) / .9), rendija = Math.min(1, Math.max(0, (t - 3.8) / .9)), rayo = flyEase((t - 4.4) / .6), aparece = flyEase((t - 4.2) / .5), brillo = flyEase((t - 3.3) / .8);
-    ctx.save(); ctx.globalAlpha = 1 - flyEase((tt - 5.3) / .4);
+    const sale = flyEaseInOut((tt - 5.1) / .55);
+    ctx.save();
     if (rayo > 0) { ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.rotate(t * .35); ctx.globalAlpha *= rayo * .9;
       for (let i = 0; i < 18; i++) { ctx.rotate(Math.PI * 2 / 18); const gr = ctx.createLinearGradient(0, 0, 0, -980 * u); gr.addColorStop(0, "rgba(255,224,150,.5)"); gr.addColorStop(1, "rgba(255,224,150,0)"); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-48 * u, -980 * u); ctx.lineTo(48 * u, -980 * u); ctx.closePath(); ctx.fill(); }
       ctx.restore(); }
@@ -42825,7 +42847,9 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
       for (let py = y - m / 2 + paso; py < y + h + m / 2 - 1; py += paso) { punto(x - m / 2, py, i++); punto(x + w + m / 2, py, i++); }
       ctx.restore(); ctx.globalAlpha = 1; }
     ctx.fillStyle = "#c9a45a"; ctx.fillRect(x - w * .01, y - w * .01, w * 1.02, h + w * .02);
-    advVentanaGrandeCanvas(ctx, x, y, w, h, { luz: luzHoy, abre, sello, rendija, aparece, icono: d.icono, dia });
+    advVentanaGrandeCanvas(ctx, x, y, w, h, { luz: luzHoy, abre, sello, rendija, aparece, sale, icono: d.icono, dia });
+    // la sorpresa aparece adentro de la misma ventana cuando el objeto ya se fue
+    if (tarjeta > 0) advTarjetaCanvas(ctx, W, H, tt, d, tarjeta, u, { x, y, w, h });
     const gl = ctx.createLinearGradient(0, y + h + w * .023, 0, y + h + w * .07); gl.addColorStop(0, "#fffaf0"); gl.addColorStop(.55, "#dfe7f2"); gl.addColorStop(.56, "#b8892e"); gl.addColorStop(1, "#8a6420");
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = w * .05; ctx.shadowOffsetY = w * .03; ctx.fillStyle = gl; flyRect(ctx, x - w * .053, y + h + w * .023, w * 1.107, w * .047, w * .012); ctx.fill(); ctx.restore();
     ctx.restore();
@@ -42845,7 +42869,6 @@ function advDibujarVideo(ctx, W, H, tReal, d) {
   for (let i = 0; i < 70; i++) { const sx = ((i * 211) % 1000) / 1000 * W + Math.sin(t + i) * 14 * u, sy = (((i * 137) % 1000) / 1000 * H + t * (50 + (i % 5) * 20) * u) % H; ctx.beginPath(); ctx.arc(sx, sy, (1.5 + (i % 3) * 1.2) * u, 0, Math.PI * 2); ctx.fill(); }
   // tarjeta con la sorpresa
   if (tarjeta > 0) {
-    advTarjetaCanvas(ctx, W, H, tt, d, tarjeta, u);
     const fin = flyEase((tt - 7.0) / .7);
     if (fin > 0 && d.web) { ctx.save(); ctx.globalAlpha = fin; ctx.textAlign = "center"; ctx.fillStyle = "#e8cf8f"; ctx.font = advMS(600, 36 * u); ctx.fillText("Encendé tu ventana en", W / 2, H - 180 * u); ctx.restore(); ctx.save(); ctx.globalAlpha = fin; ctx.font = advMS(600, 38 * u); const ww = ctx.measureText(d.web).width + 80 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, W / 2 - ww / 2, H - 150 * u, ww, 76 * u, 38 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.web, W / 2, H - 150 * u + 40 * u); ctx.textBaseline = "alphabetic"; ctx.restore(); }
     if (d.credito) { ctx.save(); ctx.globalAlpha = tarjeta * .7; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = advMS(500, 22 * u); ctx.fillText(d.credito, W / 2, H - 40 * u); ctx.restore(); }
