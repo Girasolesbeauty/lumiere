@@ -35368,7 +35368,7 @@ function twBaseCupon(promos, carrito, usados, combos, catDe) {
     const u = l.cantidad - enCombo;
     if (u <= 0) return;
     const p = { id: l.producto_id, categoria: l.categoria || (catDe ? catDe(l.producto_id) : null) };
-    if (!l.preventa && twEnOferta(promos, p)) return;
+    if (twEnOferta(promos, p)) return; // (también en preventa: llevan la promo)
     base += u * l.precio;
   });
   return Math.round(base * 100) / 100;
@@ -35378,13 +35378,15 @@ function twDescPromos(promos, carrito, usados, combos, pago, catDe, packs, marca
   const enCombos = {}; // (en oferta sin descuento para este pago: suma al monto, asi no lleva el general)
   (usados || []).forEach(u => { const cb = (combos || []).find(x => x.id === u.id); if (cb) cb.productos.forEach(id => { enCombos[id] = (enCombos[id] || 0) + u.veces * twCantCombo(cb, id); }); });
   let descuento = 0, monto = 0; const nombres = new Set(), resto = [];
-  (carrito || []).filter(l => !l.preventa).forEach(l => {
+  (carrito || []).forEach(l => {
     const enCombo = Math.min(enCombos[l.producto_id] || 0, l.cantidad);
     enCombos[l.producto_id] = (enCombos[l.producto_id] || 0) - enCombo;
     const u = l.cantidad - enCombo;
     if (u <= 0) return;
     const prod = { id: l.producto_id, categoria: l.categoria || (catDe ? catDe(l.producto_id) : null) };
     const pr = twPromoDe(promos, prod, pago);
+    // En preventa: lleva su promo si tiene (ej. Calendario de Adviento, igual que el servidor); si no, como antes
+    if (l.preventa && !pr) return;
     if (!pr) { if (twEnOferta(promos, prod)) monto += u * l.precio; else resto.push({ l, u }); return; }
     monto += u * l.precio; descuento += u * l.precio * pr.pct / 100; nombres.add(pr.nombre);
   });
