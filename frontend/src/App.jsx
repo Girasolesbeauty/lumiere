@@ -33038,6 +33038,9 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-adv-premio small{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#f3d68a}
 .tw-adv-premio b{font-family:"TwDM",Georgia,serif;font-weight:400;font-size:24px;line-height:1.15;color:#fff8e6}
 .tw-adv-premio em{font-style:normal;font-size:12px;font-weight:600;color:rgba(255,255,255,.82)}
+.tw-adv-premio.sorteo{max-width:400px;padding:18px 18px 17px;gap:6px}.tw-adv-premio.sorteo small{font-size:13.5px}.tw-adv-premio.sorteo b{font-size:clamp(30px,8.4vw,40px);line-height:1.1}.tw-adv-premio.sorteo em{font-size:13px}
+.tw .tw-adv-regalos.sorteo:not(.grande):not(.compacto) .tw-adv-pg{width:152px}.tw-adv-regalos.sorteo:not(.grande):not(.compacto) .tw-adv-pg .img{width:146px;height:146px}.tw-adv-regalos.sorteo .tw-adv-pg .img em b{font-size:14px;letter-spacing:.06em}
+.tw .tw-adv-regalos.grande.sorteo .tw-adv-pg{width:280px}.tw-adv-regalos.grande.sorteo .tw-adv-pg .img{width:268px;height:268px}.tw-adv-regalos.sorteo .tw-adv-pg>b{font-size:18px;line-height:1.25}
 .tw-adv-premio.paso{background:#efe7d8;border-color:#d8ccb4;color:#7a6c55;box-shadow:none}.tw-adv-premio.paso small{color:#9a8c72}.tw-adv-premio.paso b{color:#7a6c55;font-size:18px}
 .tw-adv-regalos{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 12px;margin:2px 0 16px}
 .tw-adv-regalos.tw-adv-regextra{margin-top:22px}
@@ -36171,7 +36174,7 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
   const compacto = !!sel && sel.tipo === "descuento" && (((sel.alcance || []).length > 0 && prodsTodos.length > 3) || prodsTodos.length > 6);
   const prods = compacto ? prodsTodos.slice(0, 3) : prodsTodos;
   // Descuento en 1 o 2 productos: la foto va grande con el % como etiqueta en la esquina (en vez del cartel grande arriba)
-  const fotoGrande = !!sel && sel.tipo === "descuento" && sel.pct > 0 && !compacto && prods.length > 0 && prods.length <= 2;
+  const fotoGrande = !!sel && ((sel.tipo === "descuento" && sel.pct > 0) || sel.tipo === "sorteo") && !compacto && prods.length > 0 && prods.length <= 2;
   return (
     <section className="tw-adv" id="tw-adviento" aria-label={adv.titulo} ref={secRef}>
       <TwAdvNieve />
@@ -36233,14 +36236,14 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
               {sel.detalle ? <p>{sel.detalle}</p> : !sel.titulo && <p>Muy pronto vas a ver acá la sorpresa de este día.</p>}
               {pctDia && <div className="tw-adv-pctchip">{sel.pct}% OFF<sup>*</sup></div>}
               {regFoto && !regExtra && <div className="tw-adv-pctchip verde">🎁 De regalo con tu compra<sup>*</sup></div>}
-              {info && !pctDia && !regFoto && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
+              {info && !pctDia && !regFoto && <div className={"tw-adv-premio" + (info.paso ? " paso" : "") + (sel.tipo === "sorteo" ? " sorteo" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
               {sel.tipo === "descuento" && sel.alcance && sel.alcance.length > 0 && <p className="tw-adv-alcance">Vale en todo: <b>{sel.alcance.join(" · ")}</b></p>}
               {sel.codigo && sel.tipo === "codigo" && !(info || {}).paso && <div className="tw-adv-cod"><code>{sel.codigo}</code><button className="tw-adv-btn sec" onClick={() => { try { navigator.clipboard.writeText(sel.codigo); setCopiado(true); } catch (e) {} }}>{copiado ? "✓ Copiado" : "Copiar"}</button></div>}
               {regExtra && <div className="tw-adv-pctchip verde">🎁 + {sel.regalo} de regalo<sup>*</sup></div>}
               {regFoto && !regExtra && <div className="tw-adv-regalos grande pct"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>GRATIS</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
-              {sel.tipo === "sorteo" && sel.regalo_foto && !(info || {}).paso && <div className="tw-adv-regalos grande pct"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>PREMIO</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
-              {prods.length > 0 && <div className={"tw-adv-regalos" + (junto ? " grande dos con-reg" : (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "")) + (sel.tipo === "descuento" ? " pct" : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
-                <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em><b>{sel.pct}%</b> OFF</em>}<i className="moñito" aria-hidden="true" />
+              {sel.tipo === "sorteo" && sel.regalo_foto && !(info || {}).paso && <div className="tw-adv-regalos grande pct sorteo"><div className="tw-adv-pg" style={{ "--i": 0 }}><span className="img"><img src={(API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug) + "/adviento/regalo-foto/" + sel.dia + advQsVista()} alt="" /><em><b>PREMIO</b></em><i className="moñito" aria-hidden="true" /></span><b>{sel.regalo}</b></div></div>}
+              {prods.length > 0 && <div className={"tw-adv-regalos" + (junto ? " grande dos con-reg" : (compacto ? " compacto" : "") + (fotoGrande ? " grande" + (prods.length === 2 ? " dos" : "") : "")) + (sel.tipo === "descuento" ? " pct" : "") + (sel.tipo === "sorteo" ? " pct sorteo" : "")}>{prods.map((p, i) => <button key={p.id} className="tw-adv-pg" style={{ "--i": i }} onClick={() => { cerrarDia(); onAbrir && onAbrir(p); }}>
+                <span className="img">{p.foto && foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="ph">✿</span>}{sel.tipo === "descuento" && sel.pct > 0 && !(info || {}).paso && <em><b>{sel.pct}%</b> OFF</em>}{sel.tipo === "sorteo" && !(info || {}).paso && <em><b>PREMIO</b></em>}<i className="moñito" aria-hidden="true" />
                   {/* Primero es un regalo que se abre (con sonido) y de adentro sale el producto */}
                   <TwAdvRegalo listo={/listo/.test(abriendo.fase)} indice={i} /></span>
                 {p.marca && <small>{p.marca}</small>}<b>{p.nombre}</b></button>)}
@@ -42604,10 +42607,10 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u, caja) {
   if (lD.length) B.push({ h: lD.length * 48 * u + 22 * u, f: (yy) => { ctx.save(); ctx.font = advMS(500, 33 * u); ctx.fillStyle = txt; ctx.textAlign = "center"; sombra(foto); lD.forEach((l, i) => ctx.fillText(l, mx, yy + 36 * u + i * 48 * u)); ctx.restore(); } });
   // premio verde
   if (info) {
-    const pw = Math.min(cw - 120 * u, 800 * u), iw = pw - 80 * u;
-    ctx.font = advDM(54 * u); const lb = flyLineas(ctx, info.dest, iw, 2);
+    const pw = Math.min(cw - 120 * u, 800 * u), iw = pw - 80 * u, fz = (di.tipo === "sorteo" ? 80 : 54) * u, lh = fz * 1.15;
+    ctx.font = advDM(fz); const lb = flyLineas(ctx, info.dest, iw, di.tipo === "sorteo" ? 3 : 2);
     ctx.font = advMS(600, 27 * u); const le = info.nota ? flyLineas(ctx, info.nota, iw, 3) : [];
-    const ph = 30 * u + 32 * u + lb.length * 62 * u + (le.length ? 12 * u + le.length * 36 * u : 0) + 26 * u;
+    const ph = 30 * u + 32 * u + lb.length * lh + (le.length ? 12 * u + le.length * 36 * u : 0) + 26 * u;
     B.push({ h: ph + 30 * u, f: (yy) => {
       const x0 = mx - pw / 2;
       ctx.save(); flyRect(ctx, x0, yy, pw, ph, 42 * u); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 26 * u; ctx.shadowOffsetY = 8 * u;
@@ -42616,7 +42619,7 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u, caja) {
       const a = x0 - pw * .5 + ((t * .3) % 1) * pw * 2, g2 = ctx.createLinearGradient(a, yy, a + pw * .5, yy + ph * .4); g2.addColorStop(0, "rgba(255,255,255,0)"); g2.addColorStop(.5, "rgba(255,255,255,.26)"); g2.addColorStop(1, "rgba(255,255,255,0)"); ctx.fillStyle = g2; ctx.fillRect(x0, yy, pw, ph);
       ctx.textAlign = "center"; let y2 = yy + 28 * u + 24 * u;
       ctx.font = advMS(700, 24 * u); ctx.letterSpacing = (3.4 * u) + "px"; ctx.fillStyle = "#d9bd7e"; ctx.fillText(String(info.et).toUpperCase(), mx + 2 * u, y2); ctx.letterSpacing = "0px"; y2 += 8 * u;
-      ctx.font = advDM(54 * u); ctx.fillStyle = "#f5ecd8"; lb.forEach((l, i) => ctx.fillText(l, mx, y2 + 52 * u + i * 62 * u)); y2 += lb.length * 62 * u + 12 * u;
+      ctx.font = advDM(fz); ctx.fillStyle = "#f5ecd8"; lb.forEach((l, i) => ctx.fillText(l, mx, y2 + fz * .96 + i * lh)); y2 += lb.length * lh + 12 * u;
       if (le.length) { ctx.font = advMS(600, 27 * u); ctx.fillStyle = "rgba(255,255,255,.86)"; le.forEach((l, i) => ctx.fillText(l, mx, y2 + 24 * u + i * 36 * u)); }
       ctx.restore();
     } });
@@ -42634,7 +42637,7 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u, caja) {
   // regalo con foto propia (ej. una muestra que no es un producto cargado): se muestra esa foto en vez de los productos
   const cantP = d.regaloFoto ? 1 : (di.productos || []).length, ext = d.regaloExtra ? 1 : 0, nP = Math.min(3 - ext, cantP), nF = nP + ext;
   if (nF) {
-    const gap = (ext ? 78 : 28) * u, fs = d.regaloFoto ? Math.min(680 * u, cw - 70 * u) : Math.min((ext ? 300 : 250) * u, (cw - 120 * u - (nF - 1) * gap) / nF), mas = cantP - nP;
+    const gap = (ext ? 78 : 28) * u, fs = d.regaloFoto ? Math.min(680 * u, cw - 70 * u) : Math.min((ext || d.sorteo ? 300 : 250) * u, (cw - 120 * u - (nF - 1) * gap) / nF), mas = cantP - nP;
     ctx.font = advMS(600, 26 * u); const nombres = (d.prodsInfo || []).slice(0, nP).map(p => flyLineas(ctx, p.nombre || "", fs + 24 * u, 2)); while (nombres.length < nP) nombres.push([]);
     if (ext) nombres.push(flyLineas(ctx, "+ " + (di.regalo || "Regalo"), fs + 24 * u, 2));
     const hn = Math.max(0, ...nombres.map(l => l.length)) * 33 * u;
@@ -42651,7 +42654,7 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u, caja) {
         if (im) { const k = esReg ? Math.max(fs / im.width, fs / im.height) : Math.min(fs / im.width, fs / im.height) * .88; ctx.drawImage(im, fx + fs / 2 - im.width * k / 2, fy + fs / 2 - im.height * k / 2, im.width * k, im.height * k); }
         else { ctx.fillStyle = "#d9bf7f"; ctx.font = advDM(fs * .4); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("✿", fx + fs / 2, fy + fs / 2); }
         ctx.restore();
-        if ((di.tipo === "descuento" && di.pct > 0) || esReg) { ctx.font = advMS(800, 26 * u); const tx = esReg ? (d.sorteo ? "PREMIO" : "GRATIS") : "-" + di.pct + "%", bw = ctx.measureText(tx).width + 28 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, fx + fs - bw + 10 * u, fy - 12 * u, bw, 44 * u, 22 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(tx, fx + fs - bw / 2 + 10 * u, fy + 10 * u); ctx.textBaseline = "alphabetic"; }
+        if ((di.tipo === "descuento" && di.pct > 0) || esReg || d.sorteo) { ctx.font = advMS(800, 26 * u); const tx = esReg || d.sorteo ? (d.sorteo ? "PREMIO" : "GRATIS") : "-" + di.pct + "%", bw = ctx.measureText(tx).width + 28 * u; ctx.fillStyle = "#d9bd7e"; flyRect(ctx, fx + fs - bw + 10 * u, fy - 12 * u, bw, 44 * u, 22 * u); ctx.fill(); ctx.fillStyle = "#161a33"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(tx, fx + fs - bw / 2 + 10 * u, fy + 10 * u); ctx.textBaseline = "alphabetic"; }
         ctx.font = advMS(600, 26 * u); ctx.fillStyle = txt; ctx.textAlign = "center"; sombra(foto); nombres[i].forEach((l, j) => ctx.fillText(l, fx + fs / 2, fy + fs + 38 * u + j * 33 * u));
         ctx.restore();
       }
