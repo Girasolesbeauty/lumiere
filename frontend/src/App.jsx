@@ -33038,8 +33038,7 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-adv-premio small{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#f3d68a}
 .tw-adv-premio b{font-family:"TwDM",Georgia,serif;font-weight:400;font-size:24px;line-height:1.15;color:#fff8e6}
 .tw-adv-premio em{font-style:normal;font-size:12px;font-weight:600;color:rgba(255,255,255,.82)}
-.tw-adv-premio.sorteo{max-width:400px;padding:18px 18px 17px;gap:6px}.tw-adv-premio.sorteo small{font-size:13.5px}.tw-adv-premio.sorteo b{font-size:clamp(30px,8.4vw,40px);line-height:1.1}.tw-adv-premio.sorteo em{font-size:13px}
-.tw .tw-adv-regalos.sorteo:not(.grande):not(.compacto) .tw-adv-pg{width:152px}.tw-adv-regalos.sorteo:not(.grande):not(.compacto) .tw-adv-pg .img{width:146px;height:146px}.tw-adv-regalos.sorteo .tw-adv-pg .img em b{font-size:14px;letter-spacing:.06em}
+.tw .tw-adv-regalos.sorteo:not(.grande):not(.compacto) .tw-adv-pg{width:162px}.tw-adv-regalos.sorteo:not(.grande):not(.compacto) .tw-adv-pg .img{width:156px;height:156px}.tw-adv-regalos.sorteo .tw-adv-pg .img em b{font-size:14px;letter-spacing:.06em}
 .tw .tw-adv-regalos.grande.sorteo .tw-adv-pg{width:280px}.tw-adv-regalos.grande.sorteo .tw-adv-pg .img{width:268px;height:268px}.tw-adv-regalos.sorteo .tw-adv-pg>b{font-size:18px;line-height:1.25}
 .tw-adv-premio.paso{background:#efe7d8;border-color:#d8ccb4;color:#7a6c55;box-shadow:none}.tw-adv-premio.paso small{color:#9a8c72}.tw-adv-premio.paso b{color:#7a6c55;font-size:18px}
 .tw-adv-regalos{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 12px;margin:2px 0 16px}
@@ -36236,7 +36235,7 @@ function TwAdviento({ adv, slug, visibles, tarjeta, cuenta = {}, foto, onAbrir, 
               {sel.detalle ? <p>{sel.detalle}</p> : !sel.titulo && <p>Muy pronto vas a ver acá la sorpresa de este día.</p>}
               {pctDia && <div className="tw-adv-pctchip">{sel.pct}% OFF<sup>*</sup></div>}
               {regFoto && !regExtra && <div className="tw-adv-pctchip verde">🎁 De regalo con tu compra<sup>*</sup></div>}
-              {info && !pctDia && !regFoto && <div className={"tw-adv-premio" + (info.paso ? " paso" : "") + (sel.tipo === "sorteo" ? " sorteo" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
+              {info && !pctDia && !regFoto && <div className={"tw-adv-premio" + (info.paso ? " paso" : "")}><small>{info.et}</small><b>{info.dest}</b>{info.nota && <em>{info.nota}</em>}</div>}
               {sel.tipo === "descuento" && sel.alcance && sel.alcance.length > 0 && <p className="tw-adv-alcance">Vale en todo: <b>{sel.alcance.join(" · ")}</b></p>}
               {sel.codigo && sel.tipo === "codigo" && !(info || {}).paso && <div className="tw-adv-cod"><code>{sel.codigo}</code><button className="tw-adv-btn sec" onClick={() => { try { navigator.clipboard.writeText(sel.codigo); setCopiado(true); } catch (e) {} }}>{copiado ? "✓ Copiado" : "Copiar"}</button></div>}
               {regExtra && <div className="tw-adv-pctchip verde">🎁 + {sel.regalo} de regalo<sup>*</sup></div>}
@@ -42607,8 +42606,8 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u, caja) {
   if (lD.length) B.push({ h: lD.length * 48 * u + 22 * u, f: (yy) => { ctx.save(); ctx.font = advMS(500, 33 * u); ctx.fillStyle = txt; ctx.textAlign = "center"; sombra(foto); lD.forEach((l, i) => ctx.fillText(l, mx, yy + 36 * u + i * 48 * u)); ctx.restore(); } });
   // premio verde
   if (info) {
-    const pw = Math.min(cw - 120 * u, 800 * u), iw = pw - 80 * u, fz = (di.tipo === "sorteo" ? 80 : 54) * u, lh = fz * 1.15;
-    ctx.font = advDM(fz); const lb = flyLineas(ctx, info.dest, iw, di.tipo === "sorteo" ? 3 : 2);
+    const pw = Math.min(cw - 120 * u, 800 * u), iw = pw - 80 * u, fz = 54 * u, lh = 62 * u;
+    ctx.font = advDM(fz); const lb = flyLineas(ctx, info.dest, iw, 2);
     ctx.font = advMS(600, 27 * u); const le = info.nota ? flyLineas(ctx, info.nota, iw, 3) : [];
     const ph = 30 * u + 32 * u + lb.length * lh + (le.length ? 12 * u + le.length * 36 * u : 0) + 26 * u;
     B.push({ h: ph + 30 * u, f: (yy) => {
@@ -42619,7 +42618,7 @@ function advTarjetaCanvas(ctx, W, H, t, d, tarjeta, u, caja) {
       const a = x0 - pw * .5 + ((t * .3) % 1) * pw * 2, g2 = ctx.createLinearGradient(a, yy, a + pw * .5, yy + ph * .4); g2.addColorStop(0, "rgba(255,255,255,0)"); g2.addColorStop(.5, "rgba(255,255,255,.26)"); g2.addColorStop(1, "rgba(255,255,255,0)"); ctx.fillStyle = g2; ctx.fillRect(x0, yy, pw, ph);
       ctx.textAlign = "center"; let y2 = yy + 28 * u + 24 * u;
       ctx.font = advMS(700, 24 * u); ctx.letterSpacing = (3.4 * u) + "px"; ctx.fillStyle = "#d9bd7e"; ctx.fillText(String(info.et).toUpperCase(), mx + 2 * u, y2); ctx.letterSpacing = "0px"; y2 += 8 * u;
-      ctx.font = advDM(fz); ctx.fillStyle = "#f5ecd8"; lb.forEach((l, i) => ctx.fillText(l, mx, y2 + fz * .96 + i * lh)); y2 += lb.length * lh + 12 * u;
+      ctx.font = advDM(fz); ctx.fillStyle = "#f5ecd8"; lb.forEach((l, i) => ctx.fillText(l, mx, y2 + 52 * u + i * lh)); y2 += lb.length * lh + 12 * u;
       if (le.length) { ctx.font = advMS(600, 27 * u); ctx.fillStyle = "rgba(255,255,255,.86)"; le.forEach((l, i) => ctx.fillText(l, mx, y2 + 24 * u + i * 36 * u)); }
       ctx.restore();
     } });
