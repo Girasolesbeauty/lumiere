@@ -120,6 +120,69 @@ router.put('/adviento-tienda', async (req, res) => {
     res.json({ adviento: a, hoy: tienda.advientoHoy(a) });
   } catch (e) { console.error('[adviento]', e.message); res.status(500).json({ error: 'No se pudo guardar' }); }
 });
+// Sorteo del día del calendario: participan todas las compras de ese día (en los locales y online) desde el mínimo.
+// Cada compra es una chance. Las ventas de la tienda web cuentan por el día del pedido (aunque se registren en la caja otro día).
+const DIA_AR_S = (col) => `((${col} AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')::date`;
+async function advSorteoTabla() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS adviento_sorteos (anio INT NOT NULL, dia INT NOT NULL, premio TEXT, minimo NUMERIC,
+    participantes INT, ganador JSONB, sorteado_en TIMESTAMPTZ DEFAULT NOW(), sorteado_por TEXT, PRIMARY KEY (anio, dia))`);
+}
+async function advSorteoDatos(req) {
+  const tienda = require('../lib/tienda');
+  await tienda.asegurar();
+  const a = tienda.advientoDe(await tienda.leerConfig()), dia = parseInt(req.params.dia);
+  const d = a.dias[dia - 1];
+  if (!d || d.tipo !== 'sorteo') return { error: 'Ese día no es un sorteo' };
+  const fecha = a.anio + '-12-' + String(dia).padStart(2, '0'), minimo = Number(d.minimo) || 0;
+  const { hayTienda } = require('../lib/tiendaWeb');
+  const web = await hayTienda().catch(() => false);
+  const ventas = (await pool.query(`
+    SELECT 'venta' AS tipo, v.id, v.numero_factura AS comprobante, v.total::numeric AS total, v.local_id, c.nombre, c.telefono,
+      to_char((v.creado_en AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires', 'HH24:MI') AS hora
+    FROM ventas v LEFT JOIN clientes c ON c.id = v.cliente_id
+    WHERE ${DIA_AR_S('v.creado_en')} = $1::date AND COALESCE(v.anulada, FALSE) = FALSE AND COALESCE(v.canal, '') <> 'prueba'
+      AND v.total >= $2 ${web ? 'AND NOT EXISTS (SELECT 1 FROM tienda_pedidos tp WHERE tp.venta_id = v.id)' : ''}
+    ORDER BY v.creado_en`, [fecha, minimo])).rows;
+  const pedidos = web ? (await pool.query(`
+    SELECT 'web' AS tipo, tp.id, COALESCE(to_jsonb(tp.*) ->> 'numero', tp.codigo) AS comprobante, tp.total::numeric AS total, tp.local_id,
+      COALESCE(c.nombre, tp.nombre) AS nombre, COALESCE(c.telefono, to_jsonb(tp.*) ->> 'telefono') AS telefono,
+      to_char((tp.creado_en AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires', 'HH24:MI') AS hora
+    FROM tienda_pedidos tp LEFT JOIN clientes c ON c.id = tp.cliente_id
+    WHERE ${DIA_AR_S('tp.creado_en')} = $1::date AND tp.estado <> 'cancelado' AND COALESCE(tp.tipo, '') <> 'giftcard'
+      AND (tp.pagado_en IS NOT NULL OR tp.venta_id IS NOT NULL) AND tp.total >= $2
+    ORDER BY tp.creado_en`, [fecha, minimo]).catch(() => ({ rows: [] }))).rows : [];
+  const participantes = [...ventas, ...pedidos].map(x => ({ ...x, total: Number(x.total) || 0, nombre: x.nombre || 'Sin cliente cargado' }));
+  await advSorteoTabla();
+  const g = (await pool.query('SELECT * FROM adviento_sorteos WHERE anio = $1 AND dia = $2', [a.anio, dia])).rows[0] || null;
+  return { a, d, dia, fecha, minimo, participantes, sorteo: g, hoy: tienda.advientoHoy(a) };
+}
+router.get('/adviento-tienda/sorteo/:dia', async (req, res) => {
+  try {
+    const r = await advSorteoDatos(req);
+    if (r.error) return res.status(400).json({ error: r.error });
+    res.json({ dia: r.dia, fecha: r.fecha, premio: r.d.regalo, minimo: r.minimo, participantes: r.participantes, sorteo: r.sorteo });
+  } catch (e) { console.error('[adviento sorteo]', e.message); res.status(500).json({ error: 'No se pudo leer el sorteo' }); }
+});
+router.post('/adviento-tienda/sorteo/:dia', async (req, res) => {
+  try {
+    const r = await advSorteoDatos(req);
+    if (r.error) return res.status(400).json({ error: r.error });
+    if (r.sorteo && r.sorteo.ganador && !(req.body && req.body.de_nuevo)) return res.status(400).json({ error: 'Ese día ya se sorteó' });
+    // Recién cuando terminó el día (que entren todas las compras); "ahora" solo si lo pide a propósito
+    const hoyAR = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+    if (r.fecha > hoyAR) return res.status(400).json({ error: 'Todavía no llegó ese día' });
+    if (r.fecha === hoyAR && !(req.body && req.body.antes)) return res.status(400).json({ error: 'El día todavía no terminó: pueden entrar más compras', antes: true });
+    if (!r.participantes.length) return res.status(400).json({ error: 'No hay compras que participen' + (r.minimo ? ' (desde $' + r.minimo.toLocaleString('es-AR') + ')' : '') });
+    const g = r.participantes[require('crypto').randomInt(r.participantes.length)];
+    const u = req.usuario || {};
+    await pool.query(`INSERT INTO adviento_sorteos (anio, dia, premio, minimo, participantes, ganador, sorteado_en, sorteado_por)
+      VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)
+      ON CONFLICT (anio, dia) DO UPDATE SET premio = EXCLUDED.premio, minimo = EXCLUDED.minimo, participantes = EXCLUDED.participantes,
+        ganador = EXCLUDED.ganador, sorteado_en = NOW(), sorteado_por = EXCLUDED.sorteado_por`,
+      [r.a.anio, r.dia, r.d.regalo, r.minimo, r.participantes.length, JSON.stringify(g), u.nombre || null]);
+    res.json({ ganador: g, participantes: r.participantes.length });
+  } catch (e) { console.error('[adviento sorteo]', e.message); res.status(500).json({ error: 'No se pudo sortear' }); }
+});
 // Halloween en la tienda online (diseño, juego "¿Dulce o truco?" y sector de productos)
 router.get('/halloween-tienda', async (req, res) => {
   try {
