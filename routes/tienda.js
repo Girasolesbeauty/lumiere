@@ -909,6 +909,69 @@ router.post('/pedidos/:id/items/:item/cambiar', async (req, res) => {
   } finally { client.release(); }
 });
 
+// Quitar un producto de un pedido (ej. una preventa que no llegó y se le devolvió la plata): libera su stock o su
+// reserva de preventa y baja el total en lo que ese producto pagó de verdad, o sea su precio menos la parte que le
+// tocó de los descuentos del pedido (su promo, como el día del Calendario de Adviento, y el descuento por forma de
+// pago). Con { simular: true } solo calcula. Si ya estaba pagado online, la diferencia queda para "Devolver".
+async function parteDeItem(client, p, items, it) {
+  const bruto = Math.round(num(it.precio) * it.cantidad * 100) / 100;
+  const lin = items.map(x => ({ id: x.id, producto_id: x.producto_id, cantidad: x.cantidad, precio: num(x.precio), categoria: x.categoria, preventa: x.preventa }));
+  let promo = 0, enPromo = 0;
+  if (num(p.descuento_promo) > 0) {
+    // Las promos del día en que se hizo el pedido (el día del calendario ya pasó, pero el pedido lo tuvo)
+    const fecha = (await client.query(`SELECT to_char((($1::timestamp AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD') AS f`, [p.creado_en])).rows[0].f;
+    const promos = (await tienda.promosTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+    const con = tienda.descuentoPromos(promos, lin, {}, p.pago, []), sin = tienda.descuentoPromos(promos, lin.filter(x => x.id !== it.id), {}, p.pago, []);
+    promo = Math.min(Math.max(0, con.descuento - sin.descuento), num(p.descuento_promo));
+    enPromo = Math.max(0, con.monto - sin.monto);
+  }
+  // El descuento por forma de pago va sobre lo que no tiene promo
+  const pct = num(p.descuento_pago_pct);
+  const pago = num(p.descuento_pago) > 0 && pct > 0 ? Math.min(Math.round(Math.max(0, bruto - enPromo) * pct / 100), num(p.descuento_pago)) : 0;
+  return { bruto, promo, pago, neto: Math.round((bruto - promo - pago) * 100) / 100 };
+}
+router.post('/pedidos/:id/items/:item/quitar', async (req, res) => {
+  if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o encargado' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const p = (await client.query('SELECT * FROM tienda_pedidos WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+    if (!p || ['entregado', 'cancelado', 'en_caja'].includes(p.estado)) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Ese pedido ya está cerrado: no se pueden quitar productos' }); }
+    const items = (await client.query(`SELECT i.*, pr.categoria FROM tienda_pedido_items i LEFT JOIN productos pr ON pr.id = i.producto_id WHERE i.pedido_id = $1 ORDER BY i.id`, [p.id])).rows;
+    const it = items.find(x => String(x.id) === String(req.params.item));
+    if (!it) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Ese producto no está en el pedido' }); }
+    if (items.length < 2) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Es el único producto del pedido: para sacarlo, cancelá el pedido' }); }
+    const parte = await parteDeItem(client, p, items, it);
+    const b = req.body || {};
+    if (b.simular) { await client.query('ROLLBACK'); return res.json({ ...parte, total_nuevo: Math.round((num(p.total) - parte.neto) * 100) / 100, con_cupon: num(p.descuento) > 0 || num(p.descuento_combo) > 0 || num(p.descuento_amiga) > 0 }); }
+    // Se puede corregir a mano lo que baja el total (ej. si el pedido tenía un cupón)
+    const neto = b.monto !== undefined && b.monto !== null && b.monto !== '' ? Math.round(Math.min(Math.max(0, num(b.monto)), num(p.total)) * 100) / 100 : parte.neto;
+    const u = Number(p.local_id) === 2, col = u ? 'stock_ush' : 'stock_rg', colRes = u ? 'reservado_ush' : 'reservado_rg';
+    await client.query(`SELECT set_config('lumiere.sin_reingreso', '1', true)`);
+    // Lo que sale: deja de estar reservado (preventa) o vuelve al local si estaba apartado
+    if (it.preventa) await client.query(`UPDATE productos SET ${colRes} = GREATEST(COALESCE(${colRes}, 0) - $1, 0) WHERE id = $2`, [it.cantidad, it.producto_id]);
+    else if (p.stock_apartado) {
+      if (it.variante_id) await client.query(`UPDATE producto_variantes SET ${col} = COALESCE(${col}, 0) + $1 WHERE id = $2`, [it.cantidad, it.variante_id]);
+      else await client.query(`UPDATE productos SET ${col} = COALESCE(${col}, 0) + $1, stock = COALESCE(stock_rg, 0) + COALESCE(stock_ush, 0) + $1 WHERE id = $2`, [it.cantidad, it.producto_id]);
+    }
+    await client.query('DELETE FROM tienda_pedido_items WHERE id = $1', [it.id]);
+    // Pagado online: se guarda cuánto se pagó (el total de antes), así lo que baja queda para devolver
+    await client.query(`UPDATE tienda_pedidos SET monto_online = COALESCE(monto_online, total) WHERE id = $1 AND pagado AND COALESCE(pago, '') <> 'retiro'`, [p.id]);
+    // Si se corrigió a mano, la diferencia con lo calculado sale de los descuentos por forma de pago
+    const promo = parte.promo, pagoD = Math.max(0, Math.min(num(p.descuento_pago), parte.pago + (neto === parte.neto ? 0 : parte.neto - neto)));
+    const cambio = { fecha: new Date().toISOString(), de: it.cantidad + ' × ' + it.nombre + (it.variante_valor ? ' (' + it.variante_valor + ')' : ''), a: 'quitado del pedido', diferencia: -neto, usuario: (req.usuario && (req.usuario.nombre || req.usuario.email)) || null };
+    await client.query(`UPDATE tienda_pedidos SET subtotal = GREATEST(subtotal - $2, 0), descuento_promo = GREATEST(descuento_promo - $3, 0), descuento_pago = GREATEST(descuento_pago - $4, 0),
+        total = GREATEST(total - $5, 0), cambios = COALESCE(cambios, '[]'::jsonb) || $6::jsonb, actualizado_en = NOW() WHERE id = $1`,
+      [p.id, parte.bruto, promo, pagoD, neto, JSON.stringify([cambio])]);
+    await client.query('COMMIT');
+    const pc = await pedidoCompleto(p.id);
+    res.json({ ...pc, diferencia: -neto, pendiente: pendienteDe(pc) });
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (x) {}
+    console.error('[tienda] quitar item:', e.message);
+    res.status(500).json({ error: 'No se pudo quitar el producto' });
+  } finally { client.release(); }
+});
 // Lo que falta cobrar (+) o devolver (-) de un pedido pagado online al que se le cambiaron productos
 const pendienteDe = (p) => {
   if (!p || p.monto_online === null || p.monto_online === undefined) return 0;

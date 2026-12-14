@@ -44194,6 +44194,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
   useEffect(() => { const el = document.querySelector(".to-tabs .tab.on"), c = el && el.parentElement; if (c && c.scrollWidth > c.clientWidth) c.scrollLeft = el.offsetLeft - (c.clientWidth - el.clientWidth) / 2; }, [tab]); // pestaña Productos: lista / completá / etiquetas QR
   const [qrProd, setQrProd] = useState(null); // { p, qr } QR de un producto (para la etiqueta del local)
   const [cambio, setCambio] = useState(null); // { p, it, q, prod, vars, variante, cant }: cambiar un producto de un pedido
+  const [quitar, setQuitar] = useState(null); // { p, it, calc, monto }: sacar un producto del pedido (ej. preventa que no llegó)
   // Notas del local en un pedido (el cliente no las ve): { id del pedido, texto }
   const [notaPed, setNotaPed] = useState(null);
   const [vencPed, setVencPed] = useState(null); // { id, nombre, tipo: "vencido" | "cancelado", motivo, nota }: ventana "¿Por qué se venció / canceló?"
@@ -44268,6 +44269,20 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
         if (d.p.telefono && confirm("Crédito " + cod + " creado. ¿Se lo mandás por WhatsApp?")) window.open(linkWhatsapp(d.p.telefono, txt) || ("https://wa.me/?text=" + encodeURIComponent(txt)), "_blank");
       } else avisar(true, accion === "cobrar" ? "✓ Diferencia cobrada: entra en el cierre de caja de hoy." : "✓ Devolución registrada.");
     } catch (e) { avisar(false, e.response?.data?.error || "No se pudo"); }
+  };
+  const abrirQuitar = async (p, it) => {
+    setQuitar({ p, it, calc: null, monto: "" });
+    try { const r = await API.post("/tienda/pedidos/" + p.id + "/items/" + it.id + "/quitar", { simular: true }); setQuitar(q => q && q.it.id === it.id ? { ...q, calc: r.data, monto: String(r.data.neto) } : q); }
+    catch (e) { setQuitar(null); avisar(false, e.response?.data?.error || "No se pudo calcular"); }
+  };
+  const confirmarQuitar = async () => {
+    const q = quitar;
+    try {
+      const r = await API.post("/tienda/pedidos/" + q.p.id + "/items/" + q.it.id + "/quitar", { monto: q.monto });
+      setQuitar(null); cargarPedidos();
+      if (r.data.pendiente < 0) setTimeout(() => abrirDif({ ...q.p, ...r.data }, r.data.pendiente), 300);
+      avisar(true, "✓ Se quitó " + q.it.nombre + ". El pedido quedó en " + fmt(parseFloat(r.data.total)) + (r.data.pendiente < 0 ? ". Registrá la devolución de " + fmt(-r.data.pendiente) + "." : "."));
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo quitar"); }
   };
   const elegirCambio = async (pr) => {
     setCambio(c => ({ ...c, prod: pr, vars: pr.tiene_variantes ? [] : null, variante: "" }));
@@ -44922,7 +44937,8 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
                               <div key={i.id} style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 13, padding: "3px 0" }}>
                                 <b style={{ minWidth: 22 }}>{i.cantidad}×</b>
                                 <span style={{ flex: 1, minWidth: 0 }}>{i.nombre}{i.variante_valor ? " (" + i.variante_valor + ")" : ""}{i.preventa && <span className="tag" style={{ marginLeft: 6, background: "#ffd23f33", color: temaPal.warn, fontWeight: 800 }}>⏳ preventa</span>}
-                                  {esJefeT && p.tipo !== "giftcard" && !["entregado", "cancelado", "en_caja"].includes(p.estado) && <button className="chip-btn" style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 7px" }} onClick={() => setCambio({ p, it: i, q: "", prod: null, vars: null, variante: "", cant: i.cantidad })} title="El cliente lo cambió por otro producto">🔁 Cambiar</button>}</span>
+                                  {esJefeT && p.tipo !== "giftcard" && !["entregado", "cancelado", "en_caja"].includes(p.estado) && <button className="chip-btn" style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 7px" }} onClick={() => setCambio({ p, it: i, q: "", prod: null, vars: null, variante: "", cant: i.cantidad })} title="El cliente lo cambió por otro producto">🔁 Cambiar</button>}
+                                  {esJefeT && p.tipo !== "giftcard" && !["entregado", "cancelado", "en_caja"].includes(p.estado) && (p.items || []).length > 1 && <button className="chip-btn" style={{ marginLeft: 4, fontSize: 10.5, padding: "1px 7px" }} onClick={() => abrirQuitar(p, i)} title="Sacarlo del pedido (ej. una preventa que no llegó y se le devolvió la plata)">✕ Quitar</button>}</span>
                                 <span style={{ color: temaPal.textMuted, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fmt(i.precio * i.cantidad)}</span>
                               </div>
                             ))}
@@ -45264,6 +45280,41 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
                   <button className="btn btn-g" disabled={!d.medioDev} onClick={() => resolverDif("devolver")}>Registrar devolución</button>
                 </div>
                 <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}><button className="btn btn-g" onClick={() => setDifPed(null)}>Después</button></div>
+              </>)}
+            </div>
+          </div>
+        );
+      })()}
+      {quitar && (() => {
+        const q = quitar, c = q.calc, monto = parseFloat(q.monto);
+        return (
+          <div className="pos-overlay" onClick={() => setQuitar(null)}>
+            <div className="card pop-in" role="dialog" aria-label="Quitar producto del pedido" style={{ width: 460, maxWidth: "95vw", background: temaPal.card, textAlign: "left" }} onClick={e => e.stopPropagation()}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <div style={{ fontSize: 15, fontWeight: 800 }}>✕ Quitar del pedido N° {nroPedido(q.p)}</div>
+                <button className="icon-btn" onClick={() => setQuitar(null)} aria-label="Cerrar">✕</button>
+              </div>
+              <div style={{ fontSize: 12.5, color: temaPal.textMuted, marginBottom: 10 }}>Sale: <b style={{ color: temaPal.text }}>{q.it.cantidad} × {q.it.nombre}{q.it.variante_valor ? " (" + q.it.variante_valor + ")" : ""}</b>. {q.it.preventa ? "Deja de estar reservado en preventa." : "Vuelve al stock de " + nombreLocal(q.p.local_id) + "."}</div>
+              {!c ? <div style={{ fontSize: 13, color: temaPal.textMuted }}>Calculando…</div> : (<>
+                <div style={{ fontSize: 13, lineHeight: 1.7, padding: "8px 12px", borderRadius: 10, border: "1px solid " + temaPal.border }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>Precio</span><span>{fmt(c.bruto)}</span></div>
+                  {c.promo > 0 && <div style={{ display: "flex", justifyContent: "space-between", color: temaPal.green }}><span>Su promo</span><span>−{fmt(c.promo)}</span></div>}
+                  {c.pago > 0 && <div style={{ display: "flex", justifyContent: "space-between", color: temaPal.green }}><span>Su descuento por forma de pago</span><span>−{fmt(c.pago)}</span></div>}
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}><span>Lo que pagó por este producto</span><span>{fmt(c.neto)}</span></div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+                  <span className="fl" style={{ margin: 0 }}>El total baja</span>
+                  <input className="inp" type="number" min="0" style={{ width: 130 }} value={q.monto} onChange={e => setQuitar(x => ({ ...x, monto: e.target.value }))} aria-label="Cuánto baja el total" />
+                </div>
+                {c.con_cupon && <div style={{ fontSize: 11.5, color: temaPal.warn, marginTop: 6 }}>El pedido tenía un cupón o combo: revisá que el monto esté bien.</div>}
+                <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: temaPal.bg, fontSize: 13.5, fontWeight: 700 }}>
+                  El pedido pasa de {fmt(parseFloat(q.p.total))} a {fmt(Math.max(0, parseFloat(q.p.total) - (monto || 0)))}
+                  {q.p.pagado && <div style={{ fontSize: 11.5, fontWeight: 500, color: temaPal.textMuted, marginTop: 2 }}>Ya estaba pagado: después registrás la devolución de {fmt(monto || 0)} (o le dejás un crédito a favor).</div>}
+                </div>
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
+                  <button className="btn btn-g" onClick={() => setQuitar(null)}>Volver</button>
+                  <button className="btn btn-p" disabled={!(monto >= 0)} onClick={confirmarQuitar}>Quitar producto</button>
+                </div>
               </>)}
             </div>
           </div>
