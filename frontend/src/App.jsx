@@ -37787,7 +37787,20 @@ function TiendaPublica({ slug }) {
     return () => { document.removeEventListener("touchstart", ini); document.removeEventListener("touchmove", mov); document.removeEventListener("touchend", sol); document.removeEventListener("click", clic, true); };
   }, []);
   // Mi cuenta (misma del portal de clientes: DNI + contraseña, con sus puntos)
+  // Sorteos del día del calendario en los que participó (solo los que la dueña ya confirmó) y el aviso cuando gana
+  const [sorteosAdv, setSorteosAdv] = useState(null), [ganoAviso, setGanoAviso] = useState(null);
   const [logueada, setLogueada] = useState(() => { if (vistaTk) return true; try { return !!localStorage.getItem("tienda_cuenta_" + slug); } catch (e) { return false; } });
+  useEffect(() => {
+    if (!logueada || !tienda || !tienda.adviento) { setSorteosAdv(null); return; }
+    let vivo = true;
+    pedir("/adviento/sorteos").then(d => {
+      if (!vivo) return; const l = (d && d.sorteos) || []; setSorteosAdv(l);
+      // Si ganó y todavía no se lo mostramos en este celular, aparece el aviso al entrar
+      const nuevo = l.find(x => { if (!x.gano) return false; try { return !localStorage.getItem("tienda_adv_gano_" + slug + "_" + x.dia); } catch (e) { return false; } });
+      if (nuevo) setGanoAviso(nuevo);
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [logueada, !!(tienda && tienda.adviento)]); // eslint-disable-line react-hooks/exhaustive-deps
   // Favoritos: en el navegador y, con cuenta, tambien en Lumiere (se unen al entrar)
   const [favs, setFavs] = useState(() => { try { return JSON.parse(localStorage.getItem("tienda_favs_" + slug) || "[]"); } catch (e) { return []; } });
   useEffect(() => { try { localStorage.setItem("tienda_favs_" + slug, JSON.stringify(favs)); } catch (e) {} }, [favs]);
@@ -38863,9 +38876,9 @@ function TiendaPublica({ slug }) {
     const proximo = premios.filter(pr => !pr.agotado && !pr.fuera_de_mes && pr.falta > 0).sort((a, b) => a.falta - b.falta)[0];
     const codigos = (miCuenta.canjes || []).filter(c => c.cupon && c.cupon.usable);
     // Perfil por pantallas: un inicio con botones grandes y cada sección en su propia pantalla (con "Volver" bien visible)
-    const ALIAS_VISTA = { restock: "restock", puntos: "premios", logros: "premios", premios: "premios", codigos: "codigos", resenas: "resenas", pedidos: "pedidos", compras: "pedidos", local: "local", piel: "piel", wrapped: "wrapped", inicio: "inicio" };
+    const ALIAS_VISTA = { sorteos: "sorteos", restock: "restock", puntos: "premios", logros: "premios", premios: "premios", codigos: "codigos", resenas: "resenas", pedidos: "pedidos", compras: "pedidos", local: "local", piel: "piel", wrapped: "wrapped", inicio: "inicio" };
     const vista = ALIAS_VISTA[formCuenta.pestana] || "inicio";
-    const sec = vista === "codigos" || vista === "premios" ? "puntos" : vista === "pedidos" || vista === "resenas" || vista === "local" || vista === "restock" ? "compras" : vista === "piel" ? "piel" : vista === "wrapped" ? "wrapped" : "inicio";
+    const sec = vista === "codigos" || vista === "premios" ? "puntos" : vista === "pedidos" || vista === "resenas" || vista === "local" || vista === "restock" ? "compras" : vista === "piel" ? "piel" : vista === "wrapped" ? "wrapped" : vista === "sorteos" ? "sorteos" : "inicio";
     // "Tu año": en diciembre y enero cada clienta puede ver (y compartir) su resumen del año
     const mesAR = new Date(Date.now() - 3 * 3600000).getUTCMonth(), anioWr = mesAR === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear();
     // Restockearme: lo que compró, cuánto suele durar cada tipo y cuánto le queda (aprox.)
@@ -38932,6 +38945,7 @@ function TiendaPublica({ slug }) {
             <div className="tw-menu-tit">¿Qué querés hacer?</div>
             {[
               ...(mesAR === 11 || mesAR === 0 ? [["wrapped", "🌻", "Mi " + anioWr + " acá", "Tus favoritos del año, para compartir", 0]] : []),
+              ...(sorteosAdv && sorteosAdv.length ? [["sorteos", "🎄", "Sorteos del calendario", sorteosAdv.some(x => x.gano) ? "¡Ganaste un sorteo! 🎉" : "Mirá cómo te fue", sorteosAdv.filter(x => x.gano).length, true]] : []),
               ["pedidos", "📦", "Mis pedidos", pedSinPagar.length ? (pedSinPagar.length === 1 ? "Tenés 1 sin terminar de pagar" : "Tenés " + pedSinPagar.length + " sin terminar de pagar") : "Ver cómo van tus compras online", pedSinPagar.length, true],
               ["restock", "🔁", "Restockearme", restockYa.length ? (restockYa.length === 1 ? "Se te está terminando 1 producto" : "Se te están terminando " + restockYa.length + " productos") : "Reponé lo que se te está por terminar", restockYa.length, true],
               ["codigos", "🎟️", "Mis códigos", nCodigos ? (nCodigos === 1 ? "Tenés 1 descuento para usar" : "Tenés " + nCodigos + " descuentos para usar") : "Tus descuentos y cuándo vencen", nCodigos],
@@ -38951,10 +38965,18 @@ function TiendaPublica({ slug }) {
         ) : (
           <div className="tw-vista-cab">
             <button className="tw-volver" onClick={() => irA("inicio")}>‹ Volver</button>
-            <h3>{{ restock: "🔁 Restockearme", pedidos: "📦 Mis pedidos", codigos: "🎟️ Mis códigos", premios: "🎁 Mis puntos y premios", resenas: "⭐ Opinar de lo que compré", local: "🧾 Mis compras en el local", piel: "🌿 Mi piel y mi rutina", wrapped: "🌻 Mi " + anioWr }[vista]}</h3>
+            <h3>{{ sorteos: "🎄 Sorteos del calendario", restock: "🔁 Restockearme", pedidos: "📦 Mis pedidos", codigos: "🎟️ Mis códigos", premios: "🎁 Mis puntos y premios", resenas: "⭐ Opinar de lo que compré", local: "🧾 Mis compras en el local", piel: "🌿 Mi piel y mi rutina", wrapped: "🌻 Mi " + anioWr }[vista]}</h3>
           </div>
         )}
         {vista === "wrapped" && <TwWrappedClienta pedir={pedir} />}
+        {vista === "sorteos" && <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "4px 2px 10px" }}>
+          {!sorteosAdv || !sorteosAdv.length ? <div className="tw-vacio-grande"><span aria-hidden="true">🎄</span>Todavía no hay resultados para vos. Cuando se confirme un sorteo en el que participaste, lo ves acá.</div>
+            : sorteosAdv.map(x => <div key={x.dia} style={{ borderRadius: 16, padding: "14px 16px", border: "1.5px solid " + (x.gano ? "#e0b54f" : "#e4e0ee"), background: x.gano ? "linear-gradient(135deg,#fff8e6,#fdeec2)" : "#faf9fd" }}>
+              <div style={{ fontSize: 16, fontWeight: 800 }}>{x.gano ? "🏆 ¡Ganaste el sorteo del día " + x.dia + "!" : "Sorteo del día " + x.dia}</div>
+              {x.premio && <div style={{ fontSize: 13.5, marginTop: 4 }}>Premio: <b>{x.premio}</b></div>}
+              <div style={{ fontSize: 13, color: "#555", marginTop: 6, lineHeight: 1.45 }}>{x.gano ? "Nos vamos a poner en contacto con vos para entregártelo. ¡Felicitaciones! 🎁" : "Esta vez no te tocó, pero tu compra participó. ¡Cada compra del día cuenta, seguí participando en los próximos! ✨"}</div>
+            </div>)}
+        </div>}
         {sec === "puntos" && <>
         {vista === "premios" && miCuenta.falta_cumple && (
           <div className="tw-cumple-card">
@@ -39440,6 +39462,20 @@ function TiendaPublica({ slug }) {
           <>
             {tienda.adviento_pronto && <TwAdvPronto pr={tienda.adviento_pronto} marca={tienda.titulo} />}
             {tienda.adviento && <TwAdviento adv={tienda.adviento} slug={slug} visibles={visibles} tarjeta={tarjeta} foto={foto} onAbrir={abrir} onVerTodos={(d) => { if (advHoyD && d.dia === advHoyD.dia && advLista.length) { irCat("adviento"); try { window.scrollTo({ top: 0 }); } catch (e) {} return; } const c = d.categorias || []; setCat(c.length === 1 && !(d.proveedores || []).length ? c[0] : "*"); try { window.scrollTo({ top: 0 }); } catch (e) {} }} cuenta={{ logueada, pedir, ingresar: () => { setPaso("cuenta"); setTimeout(() => setMotivoCuenta("Ingresá a tu cuenta para juntar los sellos del Calendario de Adviento"), 50); } }} />}
+            {ganoAviso && createPortal(<div className="tw" style={{ minHeight: 0, background: "transparent" }}>
+              <div role="dialog" aria-modal="true" aria-label="Ganaste el sorteo" style={{ position: "fixed", inset: 0, zIndex: 100000, background: "rgba(10,8,34,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={() => { try { localStorage.setItem("tienda_adv_gano_" + slug + "_" + ganoAviso.dia, "1"); } catch (e) {} setGanoAviso(null); }}>
+                <div style={{ maxWidth: 380, width: "100%", textAlign: "center", borderRadius: 24, padding: "28px 22px 22px", background: "linear-gradient(160deg,#1b2046,#141830)", border: "2px solid #d9bd7e", color: "#f5ecd8", boxShadow: "0 20px 60px rgba(0,0,0,.5)" }} onClick={e => e.stopPropagation()}>
+                  <div style={{ fontSize: 54, lineHeight: 1 }} aria-hidden="true">🏆</div>
+                  <div style={{ fontSize: 24, fontWeight: 800, margin: "10px 0 6px", color: "#e8cf8f" }}>¡Ganaste el sorteo del día {ganoAviso.dia}!</div>
+                  {ganoAviso.premio && <div style={{ fontSize: 15, marginBottom: 6 }}>Premio: <b>{ganoAviso.premio}</b></div>}
+                  <div style={{ fontSize: 13.5, opacity: .9, lineHeight: 1.5, marginBottom: 16 }}>Nos vamos a poner en contacto con vos para entregártelo. ¡Felicitaciones! 🎁</div>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+                    <button className="tw-adv-btn" style={{ padding: "10px 18px" }} onClick={() => { try { localStorage.setItem("tienda_adv_gano_" + slug + "_" + ganoAviso.dia, "1"); } catch (e) {} setGanoAviso(null); setFormCuenta(x => ({ ...x, pestana: "sorteos" })); setPaso("cuenta"); }}>Verlo en mi cuenta</button>
+                    <button className="tw-adv-btn sec" style={{ padding: "10px 18px" }} onClick={() => { try { localStorage.setItem("tienda_adv_gano_" + slug + "_" + ganoAviso.dia, "1"); } catch (e) {} setGanoAviso(null); }}>Cerrar</button>
+                  </div>
+                </div>
+              </div>
+            </div>, document.body)}
             {advLista.length > 0 && <TwFila clase="tw-adv-fila" titulo={"🎄 En oferta hoy · " + advHoyD.pct + "% OFF"} sub={<div className="tw-pre-txt">La sorpresa del día {advHoyD.dia} del Calendario de Adviento · solo hoy</div>} items={advLista} onVerTodo={() => { irCat("adviento"); try { window.scrollTo({ top: 0 }); } catch (x) {} }} render={tarjeta} />}
             {tienda.cyber && <TwCyberHero cy={tienda.cyber} onVer={() => irCat("cyber")} foto={foto} prods={cyHeroProds} maxPct={cyHeroMax} packs={(tienda.packs || []).filter(pk => pk.tipo === "nxm")} onPack={(pk) => irCat("pack:" + pk.id)} />}
             {tienda.halloween && !tienda.cyber && <TwHwHero hw={tienda.halloween} hayLook={hwLook.length > 0} onJugar={() => setHwJuego(true)} onVer={() => irCat("halloween")} />}
@@ -43739,7 +43775,7 @@ function AdvSorteo({ sellos, dias, premio, temaPal: p }) {
 }
 // Sorteo del día del calendario: lista de compras que participan y el botón para sortear (una vez terminado el día)
 function AdvSorteoPanel({ dia, p, cambiado, hoy }) {
-  const [r, setR] = useState(null), [err, setErr] = useState(""), [girando, setGirando] = useState(false), [nombreGira, setNombreGira] = useState(""), [ver, setVer] = useState(false);
+  const [r, setR] = useState(null), [err, setErr] = useState(""), [girando, setGirando] = useState(false), [nombreGira, setNombreGira] = useState(""), [ver, setVer] = useState(false), [conf, setConf] = useState(false);
   const cargar = () => API.get("/promociones/adviento-tienda/sorteo/" + dia).then(x => { setR(x.data); setErr(""); }).catch(e => setErr(e.response?.data?.error || "No se pudo leer"));
   useEffect(() => { if (!cambiado) cargar(); }, [dia, cambiado]); // eslint-disable-line react-hooks/exhaustive-deps
   if (cambiado) return <div className="cli-tip" style={{ fontSize: 12.5 }}>🎉 Guardá el calendario para ver las compras que participan y poder sortear.</div>;
@@ -43759,6 +43795,15 @@ function AdvSorteoPanel({ dia, p, cambiado, hoy }) {
     setGirando(false);
   };
   const g = r && r.sorteo && r.sorteo.ganador;
+  const confirmada = !!(r && r.sorteo && r.sorteo.confirmado_en);
+  // Hasta que no la confirmás, ninguna clienta ve nada; al confirmar se publica el resultado en los perfiles y la ganadora recibe el aviso al entrar a la tienda
+  const confirmar = async (si) => {
+    if (si && !confirm("¿Confirmar a " + g.nombre + " como ganadora del día " + dia + "?\n\nDesde ese momento las clientas que participaron ven en su perfil si ganaron o no, y ella recibe el aviso al entrar a la tienda.")) return;
+    if (!si && !confirm("¿Retirar la confirmación? Las clientas dejan de ver el resultado hasta que la vuelvas a confirmar.")) return;
+    setConf(true);
+    try { await API.post("/promociones/adviento-tienda/sorteo/" + dia + "/confirmar", { confirmar: si }); await cargar(); } catch (e) { setErr(e.response?.data?.error || "No se pudo confirmar"); }
+    setConf(false);
+  };
   const lista = (r && r.participantes) || [];
   const plata = (n) => "$" + Math.round(n || 0).toLocaleString("es-AR");
   return (
@@ -43777,7 +43822,15 @@ function AdvSorteoPanel({ dia, p, cambiado, hoy }) {
           <div style={{ fontSize: 20, fontWeight: 800, margin: "2px 0" }}>{g.nombre}</div>
           <div style={{ fontSize: 13, color: p.textMuted }}>{g.telefono ? g.telefono + " · " : ""}{g.tipo === "web" ? "pedido online " : "comprobante "}{g.comprobante || "#" + g.id} · {plata(g.total)} · {g.hora}</div>
           <div style={{ fontSize: 11.5, color: p.textMuted, marginTop: 4 }}>Entre {r.sorteo.participantes} compras · sorteado el {new Date(r.sorteo.sorteado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{r.sorteo.sorteado_por ? " por " + r.sorteo.sorteado_por : ""}</div>
-          {g.telefono && <a className="btn btn-g" style={{ marginTop: 8, display: "inline-block", fontSize: 12.5, padding: "6px 12px" }} target="_blank" rel="noreferrer" href={"https://wa.me/" + String(g.telefono).replace(/\D/g, "").replace(/^0/, "").replace(/^(?!54)/, "549") + "?text=" + encodeURIComponent("¡Hola " + String(g.nombre).split(" ")[0] + "! 🎉 Ganaste el sorteo del día " + dia + " del Calendario de Adviento: " + (r.premio || "") + ". ¡Felicitaciones! Te esperamos para entregártelo 🎁")}>💬 Avisarle por WhatsApp</a>}
+          {confirmada
+            ? <div style={{ marginTop: 8, fontSize: 12.5, color: "#2d7a4f", fontWeight: 700 }}>✅ Confirmada{r.sorteo.confirmado_por ? " por " + r.sorteo.confirmado_por : ""} el {new Date(r.sorteo.confirmado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}: las clientas que participaron ya ven si ganaron o no{g.cliente_id ? ", y " + String(g.nombre).split(" ")[0] + " recibe el aviso al entrar a la tienda" : ""}.</div>
+            : <div style={{ marginTop: 8, fontSize: 12.5, color: "#9a6b00", fontWeight: 700 }}>⏳ Todavía no la ve nadie. Cuando estés segura, confirmala.</div>}
+          {!g.cliente_id && <div style={{ marginTop: 4, fontSize: 12, color: "#c0392b" }}>⚠️ Esta compra no tiene una clienta con cuenta: no lo va a ver en su perfil. Avisale por WhatsApp.</div>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 8 }}>
+            {!confirmada && <button type="button" className="btn btn-p" style={{ fontSize: 13, padding: "7px 14px" }} disabled={conf} onClick={() => confirmar(true)}>{conf ? "Confirmando…" : "✅ Confirmar ganadora"}</button>}
+            {confirmada && <button type="button" className="btn btn-g" style={{ fontSize: 12.5, padding: "6px 12px" }} disabled={conf} onClick={() => confirmar(false)}>↩️ Retirar confirmación</button>}
+            {confirmada && g.telefono && <a className="btn btn-g" style={{ display: "inline-block", fontSize: 12.5, padding: "6px 12px" }} target="_blank" rel="noreferrer" href={"https://wa.me/" + String(g.telefono).replace(/\D/g, "").replace(/^0/, "").replace(/^(?!54)/, "549") + "?text=" + encodeURIComponent("¡Hola " + String(g.nombre).split(" ")[0] + "! 🎉 Ganaste el sorteo del día " + dia + " del Calendario de Adviento: " + (r.premio || "") + ". ¡Felicitaciones! Te esperamos para entregártelo 🎁")}>💬 Avisarle por WhatsApp</a>}
+          </div>
         </div>}
         {!girando && dia <= hoy && <button type="button" className={g ? "btn btn-g" : "btn btn-p"} style={{ marginTop: 10, width: "100%" }} disabled={!lista.length} onClick={() => { if (g && !confirm("Ya hay una ganadora. ¿Sortear de nuevo? (por ejemplo si no la pudieron contactar)")) return; sortear(g ? { de_nuevo: true } : {}); }}>{g ? "🔁 Sortear de nuevo" : "🎲 Sortear ahora"}</button>}
       </>}

@@ -983,6 +983,33 @@ router.get('/:slug/adviento/mio', conCuenta, async (req, res) => {
   try { await tienda.asegurar(); const { a } = advVigente(req.tienda); res.json(await advMio(pool, req.clienteId, a)); }
   catch (e) { res.status(500).json({ error: 'No se pudo leer tu álbum' }); }
 });
+// Sorteos del día del calendario: solo los que la dueña ya confirmó, y solo para las clientas que participaron (compraron ese día
+// desde el mínimo) o ganaron. Cada una ve si ganó o no; nunca se muestra quién ganó a las demás.
+const DIA_AR_T = (col) => `((${col} AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')::date`;
+router.get('/:slug/adviento/sorteos', conCuenta, async (req, res) => {
+  try {
+    await tienda.asegurar();
+    const a = tienda.advientoDe(req.tienda);
+    const filas = (await pool.query('SELECT dia, premio, minimo, ganador FROM adviento_sorteos WHERE anio = $1 AND confirmado_en IS NOT NULL ORDER BY dia', [a.anio]).catch(() => ({ rows: [] }))).rows;
+    if (!filas.length) return res.json({ sorteos: [] });
+    const cl = (await pool.query('SELECT telefono FROM clientes WHERE id = $1', [req.clienteId])).rows[0] || {};
+    const tel = String(cl.telefono || '').replace(/\D/g, '').slice(-8);
+    const sorteos = [];
+    for (const f of filas) {
+      const g = f.ganador || {};
+      // Las ganadoras sorteadas antes de guardar el cliente se reconocen por el teléfono
+      const gano = g.cliente_id ? Number(g.cliente_id) === Number(req.clienteId) : (!!tel && String(g.telefono || '').replace(/\D/g, '').slice(-8) === tel);
+      let participo = gano;
+      if (!participo) {
+        const fecha = a.anio + '-12-' + String(f.dia).padStart(2, '0'), min = Number(f.minimo) || 0;
+        participo = (await pool.query(`SELECT 1 FROM ventas v WHERE v.cliente_id = $1 AND ${DIA_AR_T('v.creado_en')} = $2::date AND COALESCE(v.anulada, FALSE) = FALSE AND COALESCE(v.canal, '') <> 'prueba' AND v.total >= $3 LIMIT 1`, [req.clienteId, fecha, min]).catch(() => ({ rows: [] }))).rows.length > 0;
+        if (!participo) participo = (await pool.query(`SELECT 1 FROM tienda_pedidos tp WHERE tp.cliente_id = $1 AND ${DIA_AR_T('tp.creado_en')} = $2::date AND tp.estado <> 'cancelado' AND COALESCE(tp.tipo, '') <> 'giftcard' AND (tp.pagado_en IS NOT NULL OR tp.venta_id IS NOT NULL) AND tp.total >= $3 LIMIT 1`, [req.clienteId, fecha, min]).catch(() => ({ rows: [] }))).rows.length > 0;
+      }
+      if (participo) sorteos.push({ dia: f.dia, premio: f.premio || '', gano });
+    }
+    res.json({ sorteos });
+  } catch (e) { console.error('[adviento sorteos]', e.message); res.status(500).json({ error: 'No se pudieron leer tus sorteos' }); }
+});
 router.post('/:slug/adviento/sello', conCuenta, async (req, res) => {
   try {
     await tienda.asegurar();
