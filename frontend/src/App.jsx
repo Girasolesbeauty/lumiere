@@ -43821,7 +43821,7 @@ function AdvSorteoPanel({ dia, p, cambiado, hoy }) {
           <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".06em", color: "#9a6b00" }}>🏆 GANÓ</div>
           <div style={{ fontSize: 20, fontWeight: 800, margin: "2px 0" }}>{g.nombre}</div>
           <div style={{ fontSize: 13, color: p.textMuted }}>{g.telefono ? g.telefono + " · " : ""}{g.tipo === "web" ? "pedido online " : "comprobante "}{g.comprobante || "#" + g.id} · {plata(g.total)} · {g.hora}</div>
-          <div style={{ fontSize: 11.5, color: p.textMuted, marginTop: 4 }}>Entre {r.sorteo.participantes} compras · sorteado el {new Date(r.sorteo.sorteado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{r.sorteo.sorteado_por ? " por " + r.sorteo.sorteado_por : ""}</div>
+          <div style={{ fontSize: 11.5, color: p.textMuted, marginTop: 4 }}>Sorteado el {new Date(r.sorteo.sorteado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{r.sorteo.sorteado_por ? " por " + r.sorteo.sorteado_por : ""}</div>
           {confirmada
             ? <div style={{ marginTop: 8, fontSize: 12.5, color: "#2d7a4f", fontWeight: 700 }}>✅ Confirmada{r.sorteo.confirmado_por ? " por " + r.sorteo.confirmado_por : ""} el {new Date(r.sorteo.confirmado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}: las clientas que participaron ya ven si ganaron o no{g.cliente_id ? ", y " + String(g.nombre).split(" ")[0] + " recibe el aviso al entrar a la tienda" : ""}.</div>
             : <div style={{ marginTop: 8, fontSize: 12.5, color: "#9a6b00", fontWeight: 700 }}>⏳ Todavía no la ve nadie. Cuando estés segura, confirmala.</div>}
