@@ -9326,7 +9326,7 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
     if (!eliminandoTr.motivo.trim()) return setEliminandoTr(x => ({ ...x, error: "Escribí el motivo" }));
     setEliminandoTr(x => ({ ...x, enviando: true, error: "" }));
     try {
-      const r = await API.post("/traspasos/" + eliminandoTr.tr.id + "/eliminar", { motivo: eliminandoTr.motivo.trim() });
+      const r = await API.post("/traspasos/" + eliminandoTr.tr.id + "/eliminar", { motivo: eliminandoTr.motivo.trim(), sin_stock: !!eliminandoTr.sinStock });
       setEliminandoTr(null);
       setMensaje("✓ " + r.data.mensaje);
       cargarTraspasos(); cargar();
@@ -10496,7 +10496,20 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
                   <div className="ct">🗑 Eliminar traspaso</div>
                   <div style={{ fontSize: 13, fontWeight: 700 }}>{tr.producto_nombre} · {tr.cantidad}u</div>
                   <div style={{ fontSize: 11, color: temaPal.textMuted, marginBottom: 10 }}>{nombreLocal(tr.local_origen)} → {nombreLocal(tr.local_destino)} · {new Date(tr.creado_en).toLocaleString("es-AR")}</div>
-                  <div style={{ fontSize: 12, background: temaPal.bg, borderRadius: 8, padding: "8px 10px", marginBottom: 10 }}>
+                  {[[false, "Devolver el stock", "Deshace el envío como si nunca se hubiera hecho."], [true, "Solo sacarlo de la lista", "El stock ya se corrigió a mano: no se suma ni se resta nada."]].map(([v, tit, sub]) => (
+                    <label key={tit} style={{ display: "flex", gap: 8, alignItems: "flex-start", border: "1.5px solid " + (!!eliminandoTr.sinStock === v ? temaPal.accent || "#333" : temaPal.border || "#ddd"), borderRadius: 10, padding: "8px 10px", marginBottom: 6, cursor: "pointer" }}>
+                      <input type="radio" name="modoElimTr" checked={!!eliminandoTr.sinStock === v} onChange={() => setEliminandoTr(x => ({ ...x, sinStock: v }))} style={{ marginTop: 3 }} />
+                      <span><b style={{ fontSize: 13 }}>{tit}</b><div style={{ fontSize: 11, color: temaPal.textMuted }}>{sub}</div></span>
+                    </label>
+                  ))}
+                  {eliminandoTr.sinStock ? <div style={{ fontSize: 12, background: temaPal.bg, borderRadius: 8, padding: "8px 10px", marginBottom: 10 }}>
+                    <b>Qué pasa con el stock:</b>
+                    <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                      <li>No cambia el stock de ningún local.</li>
+                      {!rec && <li>Se sacan de "En camino" de {nombreLocal(tr.local_destino)}.</li>}
+                      <li>Queda registrado en Auditoría.</li>
+                    </ul>
+                  </div> : <div style={{ fontSize: 12, background: temaPal.bg, borderRadius: 8, padding: "8px 10px", marginBottom: 10 }}>
                     <b>Qué pasa con el stock:</b>
                     {rec ? <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                       <li>{nombreLocal(tr.local_origen)} recupera <b>{tr.cantidad}</b> unidad{tr.cantidad == 1 ? "" : "es"}.</li>
@@ -10505,14 +10518,14 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
                       <li>Las <b>{tr.cantidad}</b> unidades vuelven a {nombreLocal(tr.local_origen)}.</li>
                       <li>Se sacan de "En camino" de {nombreLocal(tr.local_destino)}.</li>
                     </ul>}
-                  </div>
+                  </div>}
                   <div className="fg"><div className="fl">Motivo</div>
                     <input className="inp" autoFocus maxLength={300} placeholder="Ej: se cargó por error, no se mandó" value={eliminandoTr.motivo} onChange={e => setEliminandoTr(x => ({ ...x, motivo: e.target.value, error: "" }))} />
                   </div>
                   {eliminandoTr.error && <div style={{ fontSize: 12, color: temaPal.red, marginBottom: 8 }}>{eliminandoTr.error}</div>}
                   <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
                     <button className="btn btn-g" style={{ flex: 1 }} disabled={eliminandoTr.enviando} onClick={() => setEliminandoTr(null)}>Cancelar</button>
-                    <button className="btn btn-p" style={{ flex: 2, background: temaPal.red, borderColor: temaPal.red }} disabled={eliminandoTr.enviando} onClick={eliminarTraspaso}>{eliminandoTr.enviando ? "Eliminando..." : "Eliminar y devolver el stock"}</button>
+                    <button className="btn btn-p" style={{ flex: 2, background: temaPal.red, borderColor: temaPal.red }} disabled={eliminandoTr.enviando} onClick={eliminarTraspaso}>{eliminandoTr.enviando ? "Eliminando..." : eliminandoTr.sinStock ? "Sacar de la lista" : "Eliminar y devolver el stock"}</button>
                   </div>
                 </div>
               </div>
