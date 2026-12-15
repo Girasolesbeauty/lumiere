@@ -36751,7 +36751,7 @@ function TwReloj({ hasta, chico }) {
   return chico ? <span className="tw-reloj chico">⏱ {twDos(h)}:{twDos(t.m)}:{twDos(t.s)}</span>
     : <span className="tw-reloj" aria-label={"Termina en " + h + " horas y " + t.m + " minutos"}>{[[h, "horas"], [t.m, "min"], [t.s, "seg"]].map(([v, l]) => <span key={l} className="tw-reloj-c"><b>{twDos(v)}</b><small>{l}</small></span>)}</span>;
 }
-function TwOfertaDia({ p, oferta, foto, onAbrir, onAgregar, sin }) {
+function TwOfertaDia({ p, oferta, foto, onAbrir, onAgregar, sin, descPagos }) {
   const t = useCuentaRegresiva(oferta.hasta);
   if (!t.ms) return null;
   const pct = p.precio_antes ? Math.round((1 - p.precio / p.precio_antes) * 100) : 0;
@@ -36766,6 +36766,12 @@ function TwOfertaDia({ p, oferta, foto, onAbrir, onAgregar, sin }) {
         {p.marca && <div className="tw-card-m" style={{ margin: "6px 0 0" }}>{p.marca}</div>}
         <h2 onClick={() => onAbrir(p)}>{p.nombre}</h2>
         <div className="tw-oferta-precios">{p.precio_antes ? <s>{fmtTienda(p.precio_antes)}</s> : null}<b>{fmtTienda(p.precio)}</b></div>
+        {oferta.acumulable && p.precio_antes && (() => {
+          const m = Object.keys(descPagos || {}).filter(k => (descPagos[k] || 0) > 0 && ((oferta.pagos || []).length === 0 || oferta.pagos.includes(k))).sort((a, b) => descPagos[b] - descPagos[a])[0];
+          if (!m) return null;
+          const fin = Math.max(0, Math.round(p.precio - p.precio_antes * descPagos[m] / 100));
+          return <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4 }}>➕ {String(descPagos[m]).replace(".", ",")}% extra con {({ mp: "Mercado Pago", gocuotas: "GoCuotas", transferencia: "transferencia", retiro: "pago al retirar" })[m]}: {fmtTienda(fin)} ({Math.round((1 - fin / p.precio_antes) * 100)}% OFF en total)</div>;
+        })()}
         {(oferta.pagos || []).length > 0 && <div style={{ fontSize: 13, opacity: .85, marginTop: 2 }}>💳 Pagando con {oferta.pagos.map(k => ({ mp: "Mercado Pago", gocuotas: "GoCuotas", transferencia: "transferencia", retiro: "pago al retirar" })[k] || k).join(" o ")}</div>}
         <div className="tw-oferta-termina">Termina en</div>
         <TwReloj hasta={oferta.hasta} />
@@ -38275,7 +38281,7 @@ function TiendaPublica({ slug }) {
   const diaT = tienda.ofertas && tienda.ofertas.dia;
   const diaNoVale = !!(diaT && (diaT.pagos || []).length && datos.pago && !diaT.pagos.includes(datos.pago));
   const carritoCalc = diaNoVale ? carrito.map(i => i.producto_id === diaT.producto_id && !i.preventa ? { ...i, precio: (lista0.find(x => x.id === i.producto_id) || {}).precio_antes || i.precio } : i) : carrito;
-  const montoDia = diaT && !diaNoVale ? carrito.filter(i => i.producto_id === diaT.producto_id && !i.preventa && (lista0.find(x => x.id === i.producto_id) || {}).precio_antes).reduce((t, i) => t + i.precio * i.cantidad, 0) : 0;
+  const montoDia = diaT && !diaNoVale && !diaT.acumulable ? carrito.filter(i => i.producto_id === diaT.producto_id && !i.preventa && (lista0.find(x => x.id === i.producto_id) || {}).precio_antes).reduce((t, i) => t + i.precio * i.cantidad, 0) : 0;
   const subtotal = carritoCalc.reduce((t, i) => t + i.precio * i.cantidad, 0);
   // Solo las muestras de la ciudad elegida (donde hay tester y envases)
   const mu = tienda.muestras, muAca = mu ? mu.opciones.filter(o => !lid || o.locales.includes(lid)) : [];
@@ -38409,7 +38415,9 @@ function TiendaPublica({ slug }) {
   const basePago = Math.max(0, subtotal - descCombo - descuentoCupon - descAmiga - promoCalc.monto - montoSinPago - montoDia);
   // Los combos no llevan el descuento general: solo su % de kits (si se configuró). Mismo cálculo que el servidor.
   const enKitsPago = Math.max(0, Math.min(basePago, montoKits));
-  const descuentoPago0 = Math.round(enKitsPago * pctKitsPago / 100 + (basePago - enKitsPago) * pctPago / 100);
+  // Oferta del día acumulable: además de su precio, lleva el % general de la forma de pago sobre el precio de lista (igual que el servidor)
+  const extraDiaPago = diaT && !diaNoVale && diaT.acumulable && pctPago > 0 ? Math.round(carrito.filter(i => i.producto_id === diaT.producto_id && !i.preventa && (lista0.find(x => x.id === i.producto_id) || {}).precio_antes).reduce((t, i) => t + Math.min(i.precio * i.cantidad, (lista0.find(x => x.id === i.producto_id) || {}).precio_antes * i.cantidad * pctPago / 100), 0)) : 0;
+  const descuentoPago0 = Math.round(enKitsPago * pctKitsPago / 100 + (basePago - enKitsPago) * pctPago / 100) + extraDiaPago;
   // Juntando códigos de Halloween, el descuento por forma de pago también entra en el tope (igual que el servidor)
   const descuentoPago = hwJunta ? Math.min(descuentoPago0, Math.max(0, Math.round(baseCupon * cuponOk.tope / 100 - descuentoCupon))) : descuentoPago0;
   const totalConDesc = subtotal - descCombo - descuentoCupon - descAmiga - descPromo - descuentoPago + costoEnvio;
@@ -39541,7 +39549,7 @@ function TiendaPublica({ slug }) {
             {tienda.ofertas && tienda.ofertas.combos.length > 0 && tienda.regalos && tienda.regalos.tema === "general" && <TwCombos pagoKits={pagoKitsMejor} combos={combosOrden(tienda.ofertas.combos)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />}
             {/* Novedades: lo que entró en los últimos 30 días, arriba y lo más nuevo primero */}
             <TwFila titulo="✨ Novedades" items={[...conStock.filter(p => p.nuevo)].sort((a, b) => (b.creado || 0) - (a.creado || 0) || b.id - a.id).slice(0, 12)} onVerTodo={() => { setOrden("nuevos"); irCat("*"); }} render={tarjeta} />
-            {ofertaP && <TwOfertaDia p={ofertaP} oferta={tienda.ofertas.dia} foto={foto} onAbrir={abrir} onAgregar={(x, el) => agregar(x, null, 1, el)} sin={agotado(ofertaP)} />}
+            {ofertaP && <TwOfertaDia p={ofertaP} oferta={tienda.ofertas.dia} descPagos={tienda.descuentos_pago} foto={foto} onAbrir={abrir} onAgregar={(x, el) => agregar(x, null, 1, el)} sin={agotado(ofertaP)} />}
             <TwFila titulo="Destacados" items={destacados} render={tarjeta} />
             {vistosLista.length >= 2 && <TwFila titulo="👀 Lo viste hace poco" items={vistosLista} render={tarjeta} />}
             {paraTuPiel.length >= 3 && <TwFila titulo={"🌿 Para tu piel " + twPielesTxt(misPieles)} sub={<div className="tw-pre-txt">Elegidos según tu perfil de piel{perfilPiel.nec && perfilPiel.nec.length ? " y lo que querés mejorar" : ""}.</div>} items={paraTuPiel} render={tarjeta} />}
@@ -39773,7 +39781,13 @@ function TiendaPublica({ slug }) {
                   {(() => {
                     // Promo de Lumiere para este producto (sin medio de pago) o el mejor precio por forma de pago (promo o descuento general)
                     // La oferta del día ya es el precio final: no se le suma ningún descuento por forma de pago
-                    if (tienda.ofertas && tienda.ofertas.dia && tienda.ofertas.dia.producto_id === ver.id && ver.precio_antes) return null;
+                    if (tienda.ofertas && tienda.ofertas.dia && tienda.ofertas.dia.producto_id === ver.id && ver.precio_antes) {
+                       if (!tienda.ofertas.dia.acumulable || preVer) return null;
+                       const mejorD = Object.keys(tienda.pagos || {}).filter(k => tienda.pagos[k] && ((tienda.ofertas.dia.pagos || []).length === 0 || tienda.ofertas.dia.pagos.includes(k))).map(k => [k, (tienda.descuentos_pago || {})[k] || 0]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
+                       if (!mejorD) return null;
+                       const finalD = Math.max(0, Math.round(ver.precio - ver.precio_antes * mejorD[1] / 100));
+                       return <div className="tw-precio-pago">💸 {fmtTienda(finalD)} pagando con {({ mp: "Mercado Pago", gocuotas: "GoCuotas", transferencia: "transferencia", retiro: "efectivo al retirar" })[mejorD[0]]} (+{String(mejorD[1]).replace(".", ",")}% extra · {Math.round((1 - finalD / ver.precio_antes) * 100)}% OFF en total)</div>;
+                     }
                     const promoTodos = twPromoDe(promosLid, ver, "__todos__");
                     if (promoTodos) return <div className="tw-precio-pago">🏷️ {fmtTienda(Math.round(ver.precio * (1 - promoTodos.pct / 100)))} con la promo {promoTodos.nombre} ({String(promoTodos.pct).replace(".", ",")}% OFF)</div>;
                     const mejor = Object.keys(tienda.pagos || {}).filter(k => tienda.pagos[k] && (!preVer || k === "mp")).map(k => { const pr = twPromoDe(promosLid, ver, k); return [k, pr ? pr.pct : twEnOferta(promosLid, ver) ? 0 : ((tienda.descuentos_pago || {})[k] || 0)]; }).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
@@ -41990,7 +42004,7 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
   const guardar = async () => {
     setGuardando(true);
     try {
-      const body = { dia: { activo: !!dia.activo, producto_id: dia.producto_id || null, precio: parseInt(dia.precio) || 0, hasta: dia.hastaLocal ? new Date(dia.hastaLocal).toISOString() : null, titulo: dia.titulo || "", pagos: dia.pagos || [] },
+      const body = { dia: { activo: !!dia.activo, producto_id: dia.producto_id || null, precio: parseInt(dia.precio) || 0, hasta: dia.hastaLocal ? new Date(dia.hastaLocal).toISOString() : null, titulo: dia.titulo || "", pagos: dia.pagos || [], acumulable: !!dia.acumulable },
         combos: combos.map(c => ({ id: c.id, nombre: c.nombre, productos: c.productos, cantidades: c.cantidades || {}, kit_id: c.kit_id || null, precio: parseInt(c.precio) || 0, activo: c.activo !== false, desde: c.desde || null, hasta: c.hasta || null })) };
       const r = await API.put("/tienda/ofertas", body);
       // Si el servidor todavía no conoce "con qué forma de pago vale" (se está actualizando), no lo guarda: se avisa
@@ -42057,7 +42071,15 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
           {[["transferencia", "Transferencia"], ["retiro", "Paga al retirar"], ["mp", "Mercado Pago"], ["gocuotas", "GoCuotas"]].map(([k, t]) => { const on = (dia.pagos || []).includes(k); return (
             <button key={k} type="button" className={"chip-btn" + (on ? " on" : "")} disabled={!esJefe} onClick={() => setDia(x => { const l = x.pagos || []; return { ...x, pagos: on ? l.filter(y => y !== k) : [...l, k] }; })}>{on ? "✓ " : ""}{t}</button>); })}
         </div>
-        <div style={{ fontSize: 12, color: temaPal.textMuted, marginTop: 4 }}>{(dia.pagos || []).length ? "Con las otras formas de pago ese producto va a precio normal (la tienda lo avisa)." : "El precio de oferta vale pague como pague."} La oferta del día no suma además el descuento general por forma de pago.</div>
+        <div style={{ fontSize: 12, color: temaPal.textMuted, marginTop: 4 }}>{(dia.pagos || []).length ? "Con las otras formas de pago ese producto va a precio normal (la tienda lo avisa)." : "El precio de oferta vale pague como pague."}</div>
+        <div className="fl" style={{ marginTop: 12 }}>¿Se suma al descuento por forma de pago?</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <button type="button" className={"chip-btn" + (!dia.acumulable ? " on" : "")} disabled={!esJefe} onClick={() => setDia(x => ({ ...x, acumulable: false }))}>{!dia.acumulable ? "✓ " : ""}No acumulable</button>
+          <button type="button" className={"chip-btn" + (dia.acumulable ? " on" : "")} disabled={!esJefe} onClick={() => setDia(x => ({ ...x, acumulable: true }))}>{dia.acumulable ? "✓ " : ""}Descuento acumulable</button>
+        </div>
+        <div style={{ fontSize: 12, color: temaPal.textMuted, marginTop: 4, lineHeight: 1.5 }}>{dia.acumulable
+          ? <>Además del precio de oferta, vale el descuento general de cada forma de pago (el que configuraste en la tienda, por ejemplo el de transferencia). Se calcula sobre el <b>precio normal</b>: si la oferta es 20% y la transferencia da 10%, pagando por transferencia el descuento total es <b>30%</b>.{pDia && parseInt(dia.precio) > 0 && parseInt(dia.precio) < pDia.precio ? <> Con tu oferta de {Math.round((1 - parseInt(dia.precio) / pDia.precio) * 100)}% queda así: precio de oferta {fmt(parseInt(dia.precio))} y, con un 10% extra de transferencia, {fmt(Math.max(0, parseInt(dia.precio) - Math.round(pDia.precio * 0.10)))} ({Math.round((1 - (parseInt(dia.precio) - Math.round(pDia.precio * 0.10)) / pDia.precio) * 100)}% en total).</> : null}</>
+          : "La oferta del día no suma además el descuento general por forma de pago: el precio de oferta es el precio final."}</div>
         <div className="fl" style={{ marginTop: 12 }}>¿Hasta cuándo?</div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           {esJefe && <><button className="mini-chip" onClick={() => ponerHasta(finDeHoy())}>Hasta hoy 23:59</button><button className="mini-chip" onClick={() => ponerHasta(new Date(Date.now() + 24 * 3600e3))}>24 horas</button><button className="mini-chip" onClick={() => ponerHasta(new Date(Date.now() + 48 * 3600e3))}>48 horas</button><button className="mini-chip" onClick={() => ponerHasta(domingo())}>Hasta el domingo</button></>}
