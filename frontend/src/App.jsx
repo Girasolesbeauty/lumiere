@@ -7956,6 +7956,16 @@ function Compras({ localId, usuario, paletaActual, tabInicial, verProveedores = 
   const [verAjustes, setVerAjustes] = useState(false);
   // Pedir por marca: se elige la marca (de todo el catálogo o de las del proveedor) y el pedido queda solo con esa marca
   const [marcasSel, setMarcasSel] = useState([]);
+  // Modo "solo productos A" (temporadas bajas como enero y febrero): el pedido queda solo con los que más venden
+  const [soloA, setSoloA] = useState(false), [diasA, setDiasA] = useState(90), [abcMapa, setAbcMapa] = useState(null), [cargandoAbc, setCargandoAbc] = useState(false);
+  useEffect(() => {
+    if (!soloA) return;
+    let vivo = true; setCargandoAbc(true); setAbcMapa(null);
+    API.get("/productos/rotacion?dias=" + diasA).then(res => {
+      if (!vivo) return; const m = {}; (res.data.productos || []).forEach(x => { m[x.id] = x.abc; }); setAbcMapa(m);
+    }).catch(() => { if (vivo) setAbcMapa({}); }).finally(() => { if (vivo) setCargandoAbc(false); });
+    return () => { vivo = false; };
+  }, [soloA, diasA]);
   const [catalogo, setCatalogo] = useState([]);
   useEffect(() => { API.get("/productos").then(r => setCatalogo((r.data || []).filter(x => x.activo !== false))).catch(() => {}); }, []);
   // La marca se compara sin espacios, puntos ni mayúsculas: "Skin1004", "SKIN 1004" y "skin 1004" son la misma
@@ -8003,7 +8013,9 @@ function Compras({ localId, usuario, paletaActual, tabInicial, verProveedores = 
   const datoLocal = (pr) => (vistaLocal === "todos" ? pr : { ...pr, ...pr.por_local[parseInt(vistaLocal)] });
 
   const productosProv = (sug?.productos || []);
-  const productos = marcasSel.length ? productosProv.filter(pr => marcasSel.includes(marcaDe(pr))) : productosProv;
+  const porMarca = marcasSel.length ? productosProv.filter(pr => marcasSel.includes(marcaDe(pr))) : productosProv;
+  // Mientras se calculan los A no se muestra nada, para no armar un pedido con productos que no corresponden
+  const productos = soloA ? (abcMapa ? porMarca.filter(pr => abcMapa[pr.id] === "A") : []) : porMarca;
   const filtrados = productos.filter(pr => {
     if (buscarProd.trim() && !((pr.nombre || "") + " " + (pr.marca || "") + " " + (pr.codigo_barras || "")).toLowerCase().includes(buscarProd.toLowerCase())) return false;
     // Con "solo lo que hay que pedir" tambien entra lo agotado (aunque no se haya vendido justamente por no haber)
@@ -8025,7 +8037,8 @@ function Compras({ localId, usuario, paletaActual, tabInicial, verProveedores = 
     });
     const para = vistaLocal === "todos" ? "" : " para " + nombreLocal(parseInt(vistaLocal));
     const deMarca = marcasSel.length ? " de " + marcasSel.join(", ") : marcaApi ? " de " + marcaApi : "";
-    return "¡Hola" + (provObj?.nombre ? " " + provObj.nombre : "") + "! Te paso el pedido" + deMarca + (nombreNegocio ? (deMarca ? " para " : " de ") + nombreNegocio : "") + para + ":\n\n" +
+    const soloAtxt = soloA && abcMapa ? " (solo los productos que más rotan)" : "";
+    return "¡Hola" + (provObj?.nombre ? " " + provObj.nombre : "") + "! Te paso el pedido" + deMarca + soloAtxt + (nombreNegocio ? (deMarca ? " para " : " de ") + nombreNegocio : "") + para + ":\n\n" +
       lineas.join("\n") + "\n\nTotal: " + unidades + " unidades. ¡Gracias!";
   };
   const copiarPedido = async () => {
@@ -8052,7 +8065,7 @@ function Compras({ localId, usuario, paletaActual, tabInicial, verProveedores = 
       await API.post("/ordenes-ingreso", {
         proveedor_id: parseInt(provSel), numero_factura: null,
         total: items.reduce((s, it) => s + it.cantidad_total * it.costo_unitario, 0),
-        notas: "Pedido armado en Qué pedir (" + items.length + " productos" + (marcasSel.length ? " · " + marcasSel.join(", ") : marcaApi ? " · " + marcaApi : "") + ")", items,
+        notas: "Pedido armado en Qué pedir (" + items.length + " productos" + (soloA ? " · solo productos A" : "") + (marcasSel.length ? " · " + marcasSel.join(", ") : marcaApi ? " · " + marcaApi : "") + ")", items,
       });
       setConfirmarOrden(false);
       avisar("✓ Pedido registrado: " + unidades + " unidades quedaron como mercadería en camino. Lo recibís desde Ingresos.");
@@ -8246,6 +8259,24 @@ function Compras({ localId, usuario, paletaActual, tabInicial, verProveedores = 
                   </div>
                 );
               })()}
+              <div className="chart-card" style={{ marginBottom: 12, padding: "10px 14px", borderLeft: "4px solid " + (soloA ? "#d9a93a" : p.border) }}>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", fontWeight: 800, fontSize: 13.5 }}>
+                    <input type="checkbox" checked={soloA} onChange={e => setSoloA(e.target.checked)} style={{ width: 18, height: 18 }} />
+                    ⭐ Pedir solo productos A
+                  </label>
+                  {soloA && <select className="sel" style={{ width: "auto" }} value={diasA} onChange={e => setDiasA(parseInt(e.target.value))} aria-label="Período para medir los productos A">
+                    <option value={60}>según lo vendido en 60 días</option>
+                    <option value={90}>según lo vendido en 90 días</option>
+                    <option value={180}>según lo vendido en 180 días</option>
+                  </select>}
+                </div>
+                <div style={{ fontSize: 11.5, color: p.textMuted, marginTop: 6, lineHeight: 1.5 }}>
+                  {soloA
+                    ? (cargandoAbc || !abcMapa ? "Calculando cuáles son tus productos A…" : <>Los <b>productos A</b> son los que suman el 80% de lo que vendés. El pedido, los totales y el mensaje quedan <b>solo con ellos</b>: {porMarca.length - productos.length > 0 ? <>se dejan afuera {porMarca.length - productos.length} productos de {porMarca.length}.</> : "no queda nada afuera."} Ideal para momentos como enero y febrero, cuando bajan las ventas y no conviene inmovilizar plata en lo que rota poco.</>)
+                    : "Para temporadas de pocas ventas (como enero y febrero): el pedido queda solo con los productos que más venden, el 80% de tus ventas."}
+                </div>
+              </div>
               <div className="kpi-grid" style={{ opacity: cargandoSug ? 0.6 : 1 }}>
                 <KpiCard p={p} titulo="Productos a pedir" valor={enPedido.length} color={p.accentText} indice={0} sub={"de " + productos.length + (sug.por_marca ? " de la marca" : " del proveedor")} />
                 <KpiCard p={p} titulo="Unidades" valor={unidades} color="#2471a3" indice={1} sub={"para " + diasCobertura + " días"} />
@@ -8266,7 +8297,7 @@ function Compras({ localId, usuario, paletaActual, tabInicial, verProveedores = 
 
               <div className="chart-card" style={{ padding: 0, overflow: "hidden", opacity: cargandoSug ? 0.6 : 1 }}>
                 {filtrados.length === 0 ? (
-                  <div className="empty">{soloPedir ? "✓ Con este cálculo no hace falta pedirle nada " + (marcasSel.length ? "de " + marcasSel.join(", ") : "a este proveedor") + "." : "No hay productos."}</div>
+                  <div className="empty">{soloPedir ? (soloA && abcMapa ? "Con solo productos A no hace falta pedirle nada " : "✓ Con este cálculo no hace falta pedirle nada ") + (marcasSel.length ? "de " + marcasSel.join(", ") : "a este proveedor") + "." : "No hay productos."}</div>
                 ) : (
                   <div style={{ overflowX: "auto" }}>
                     <table className="qp-tabla">
@@ -8294,6 +8325,7 @@ function Compras({ localId, usuario, paletaActual, tabInicial, verProveedores = 
                                 <div style={{ fontWeight: 700, fontSize: 12 }}>{pr.nombre}</div>
                                 <div style={{ fontSize: 10, color: p.textMuted, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 }}>
                                   {pr.marca && <span>{pr.marca}</span>}
+                                  {soloA && <span className="tag tag-ok" title="Producto A: de los que más venden">⭐ A</span>}
                                   {d.necesita_pedido && <span className="tag tag-bad">urgente</span>}
                                   {d.agotado && <span className="tag tag-bad" title="Sin stock y sin nada en camino">agotado</span>}
                                   {pr.sin_ventas && !d.agotado && <span className="tag tag-neutral">{pr.liquidado ? "solo en liquidación" : "sin ventas"}</span>}
