@@ -354,6 +354,23 @@ router.post('/:id/eliminar', async (req, res) => {
     const nombreLocal = async (n) => { try { return (await client.query('SELECT nombre FROM locales WHERE id = $1', [n])).rows[0]?.nombre || ('local ' + n); } catch (e) { return 'local ' + n; } };
     const nomOrigen = await nombreLocal(origen), nomDestino = await nombreLocal(destino);
     const stOrigen = parseInt(prod.st_origen) || 0, stDestino = parseInt(prod.st_destino) || 0;
+    // Solo sacarlo de la lista: el stock ya se corrigió a mano, así que no se toca el de ningún local.
+    // Lo único que se limpia es el "En camino" del destino si nunca se recibió (no es stock vendible).
+    if (req.body && req.body.sin_stock) {
+      if (!recibido) await client.query(`UPDATE productos SET ${colTransito} = GREATEST(COALESCE(${colTransito}, 0) - $1, 0) WHERE id = $2`, [enviada, t.producto_id]);
+      await client.query('DELETE FROM traspasos_stock WHERE id = $1', [id]);
+      let quien = null;
+      try { quien = (await client.query('SELECT nombre FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0]?.nombre || null; } catch (e) {}
+      if ((await client.query(`SELECT to_regclass('anulaciones') AS x`)).rows[0].x) {
+        await client.query(
+          `INSERT INTO anulaciones (tipo, referencia_id, referencia_codigo, motivo, usuario_id, usuario_nombre, detalle_json)
+           VALUES ('traspaso_eliminado', $1, $2, $3, $4, $5, $6)`,
+          [id, prod.nombre + ' · ' + enviada + 'u ' + nomOrigen + ' → ' + nomDestino, motivo, req.usuario.id || null, quien,
+           JSON.stringify({ producto_id: t.producto_id, producto: prod.nombre, cantidad: enviada, cantidad_recibida: recibido ? recibida : null, origen, destino, estado: t.estado, creado_en: t.creado_en, stock_devuelto: false })]);
+      }
+      await client.query('COMMIT');
+      return res.json({ ok: true, mensaje: `Se sacó de la lista "${prod.nombre}" (${enviada}u) sin tocar el stock.` });
+    }
     if (recibido && recibida > stDestino) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: `En ${nomDestino} quedan ${stDestino} de "${prod.nombre}" y habría que devolver ${recibida} (seguramente se vendió una parte). Corregí el stock con un ajuste en lugar de eliminar el traspaso.` });
