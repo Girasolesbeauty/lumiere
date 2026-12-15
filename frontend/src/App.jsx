@@ -9190,7 +9190,7 @@ function EliminarTraspasos({ temaPal, onCerrar, onListo }) {
 const TABS_INVENTARIO = {
   productos: ["stock"],
   stock: ["alertas", "transito"],
-  traspasos: ["traspasos"],
+  traspasos: ["traspasos", "paramandar"],
   valorizacion: ["valorizacion"],
   ajustes: ["ajustes"],
 };
@@ -9262,6 +9262,14 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
   // Se traen al entrar a Inventario para avisar si hay mercaderia esperando que la reciban
   useEffect(() => { cargarTraspasos(); }, [localId]);
   const traspasosPorRecibir = traspasos.filter(tr => tr.estado === "en_transito" && Number(tr.local_destino) === Number(localId || 1));
+  // Lo que este local mandó y todavía no llegó: lo que falta armar (stock ya descontado) y lo que ya está armado
+  const traspasosMios = traspasos.filter(tr => tr.estado === "en_transito" && Number(tr.local_origen) === Number(localId || 1));
+  const porArmar = traspasosMios.filter(tr => !tr.armado_en);
+  const yaArmados = traspasosMios.filter(tr => tr.armado_en);
+  const marcarArmado = async (ids, armado) => {
+    try { await API.put("/traspasos/armado", { ids, armado, usuario_nombre: usuario?.nombre }); cargarTraspasos(); }
+    catch (e) { setMensaje(e.response?.data?.error || "No se pudo marcar"); setTimeout(() => setMensaje(""), 4000); }
+  };
 
   const localDestinoTraspaso = Number(localId) === 2 ? 1 : 2;
 
@@ -9763,8 +9771,9 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
     ["valorizacion", "💰 VALORIZACIÓN"],
     ["transito", "🚚 EN TRÁNSITO"],
     ["traspasos", "🔁 TRASPASOS" + (traspasosPorRecibir.length ? " (" + traspasosPorRecibir.length + " por recibir)" : "")],
+    ["paramandar", "📦 PARA MANDAR" + (porArmar.length ? " (" + porArmar.length + " por armar)" : "")],
     ["ajustes", "📝 HISTORIAL DE AJUSTES"],
-  ].filter(([k]) => !(UN_SOLO_LOCAL && k === "traspasos") && tabsModo.includes(k));
+  ].filter(([k]) => !(UN_SOLO_LOCAL && (k === "traspasos" || k === "paramandar")) && tabsModo.includes(k));
 
   return (
     <div className="fade" style={{ textAlign: "left" }}>
@@ -9917,7 +9926,7 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
       )}
       {tabsInv.length > 1 && <div className="tabs" role="tablist">
         {tabsInv.map(([t, l]) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={"tab " + (tab === t ? "on" : "")} onClick={() => { setTab(t); if (t === "transito") cargarTransito(); if (t === "ajustes") cargarAjustesHistorial(); if (t === "traspasos") cargarTraspasos(); }}>{l}</button>
+          <button key={t} role="tab" aria-selected={tab === t} className={"tab " + (tab === t ? "on" : "")} onClick={() => { setTab(t); if (t === "transito") cargarTransito(); if (t === "ajustes") cargarAjustesHistorial(); if (t === "traspasos" || t === "paramandar") cargarTraspasos(); }}>{l}</button>
         ))}
       </div>}
 
@@ -10320,6 +10329,50 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
           </div>
         </div>
       )}
+      {tab === "paramandar" && (() => {
+        const mio = Number(localId || 1), destino = nombreLocal(mio === 2 ? 1 : 2), origen = nombreLocal(mio);
+        const unid = (arr) => arr.reduce((t, tr) => t + (Number(tr.cantidad) || 0), 0);
+        const resumen = (arr) => arr.length + " producto" + (arr.length === 1 ? "" : "s") + " · " + unid(arr) + " unidad" + (unid(arr) === 1 ? "" : "es");
+        const textoLista = (arr) => "📦 Para mandar de " + origen + " a " + destino + ":\n" + arr.map(tr => "• " + tr.cantidad + " × " + tr.producto_nombre).join("\n") + "\n\nTotal: " + resumen(arr);
+        const imprimir = (arr) => {
+          const esc = (x) => String(x == null ? "" : x).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+          const w = window.open("", "_blank"); if (!w) return;
+          w.document.write("<html><head><title>Para mandar a " + esc(destino) + "</title><style>body{font-family:Arial,sans-serif;padding:24px}h2{margin:0 0 4px}td{padding:7px 10px;border-bottom:1px solid #ccc;font-size:15px}td:first-child{width:34px;font-size:18px}small{color:#666}</style></head><body><h2>Para mandar a " + esc(destino) + "</h2><small>Desde " + esc(origen) + " · " + new Date().toLocaleDateString("es-AR") + " · " + esc(resumen(arr)) + "</small><table style=\"margin-top:14px;border-collapse:collapse;width:100%\">" + arr.map(tr => "<tr><td>☐</td><td><b>" + esc(tr.cantidad) + " ×</b> " + esc(tr.producto_nombre) + "</td></tr>").join("") + "</table></body></html>");
+          w.document.close(); setTimeout(() => { try { w.print(); } catch (e) {} }, 300);
+        };
+        const fila = (tr, armado) => (
+          <label key={tr.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "10px 0", borderTop: "1px solid " + temaPal.border, cursor: "pointer" }}>
+            <input type="checkbox" checked={armado} onChange={() => marcarArmado([tr.id], !armado)} style={{ width: 22, height: 22, flexShrink: 0 }} aria-label={(armado ? "Desmarcar " : "Marcar como armado: ") + tr.producto_nombre} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, textDecoration: armado ? "line-through" : "none", color: armado ? temaPal.textMuted : temaPal.text }}>{tr.cantidad} × {tr.producto_nombre}</div>
+              <div style={{ fontSize: 11, color: temaPal.textMuted }}>{armado ? "✓ Armado " + new Date(tr.armado_en).toLocaleString("es-AR") + (tr.armado_por ? " · " + tr.armado_por : "") : "Cargado " + new Date(tr.creado_en).toLocaleString("es-AR") + (tr.usuario_nombre ? " · " + tr.usuario_nombre : "")}{tr.notas ? " · 📝 " + tr.notas : ""}</div>
+            </div>
+          </label>);
+        return (
+          <div className="fade">
+            <div style={{ fontSize: 11.5, color: temaPal.textMuted, background: temaPal.bg, padding: 10, borderRadius: 6, marginBottom: 12 }}>
+              Lo que mandás a <b>{destino}</b>. Al apretar "Mandar" el stock sale al instante de {origen}, pero la caja todavía hay que armarla: acá ves qué falta armar. Tildá cada producto cuando lo pongas en la caja; el otro local lo confirma cuando le llega.
+            </div>
+            <div className="card" style={{ marginBottom: 12, borderLeft: "4px solid " + (porArmar.length ? "#c0792b" : "#2d7a4f") }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div className="ct" style={{ margin: 0 }}>📦 Pendiente de armar{porArmar.length ? " · " + resumen(porArmar) : ""}</div>
+                {porArmar.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button className="btn btn-g btn-sm" onClick={() => { try { navigator.clipboard.writeText(textoLista(porArmar)); setMensaje("✓ Lista copiada"); setTimeout(() => setMensaje(""), 3000); } catch (e) {} }}>📋 Copiar lista</button>
+                  <button className="btn btn-g btn-sm" onClick={() => imprimir(porArmar)}>🖨 Imprimir</button>
+                  <button className="btn btn-p btn-sm" onClick={() => { if (window.confirm("¿Marcar los " + porArmar.length + " productos como armados?")) marcarArmado(porArmar.map(tr => tr.id), true); }}>✓ Todo armado</button>
+                </div>}
+              </div>
+              {cargandoTraspasos && !traspasos.length ? <div style={{ color: temaPal.textMuted, fontSize: 12, padding: "10px 0" }}>Cargando...</div>
+                : porArmar.length === 0 ? <div style={{ color: temaPal.green, fontSize: 13, padding: "10px 0" }}>✓ No hay nada pendiente de armar para {destino}.</div>
+                : <div style={{ marginTop: 8 }}>{porArmar.map(tr => fila(tr, false))}</div>}
+            </div>
+            {yaArmados.length > 0 && <div className="card">
+              <div className="ct" style={{ margin: "0 0 4px" }}>✅ Armado, esperando que {destino} lo reciba · {resumen(yaArmados)}</div>
+              {yaArmados.map(tr => fila(tr, true))}
+            </div>}
+          </div>
+        );
+      })()}
       {tab === "traspasos" && (
         <div className="fade">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>

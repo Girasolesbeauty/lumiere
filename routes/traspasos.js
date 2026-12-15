@@ -7,6 +7,17 @@ const pool = require('../config/database');
 // Cantidad sugerida: lo que el otro vende en 30 dias (al menos 1), sin dejar al que manda con menos de la mitad de lo que tiene.
 // No sugiere lo que ya va en camino.
 const { VENTA_VALIDA } = require('../lib/niveles');
+const { porNegocio } = require('../lib/contexto');
+
+// "Pendiente de armado": al mandar un traspaso el stock sale al instante, pero la caja todavia hay que armarla.
+// Se marca cuando la caja esta armada (armado_en / armado_por). Las columnas se crean solas la primera vez.
+const armadoListo = porNegocio(false);
+async function asegurarArmado() {
+  if (armadoListo.get()) return;
+  await pool.query('ALTER TABLE traspasos_stock ADD COLUMN IF NOT EXISTS armado_en TIMESTAMP');
+  await pool.query('ALTER TABLE traspasos_stock ADD COLUMN IF NOT EXISTS armado_por TEXT');
+  armadoListo.set(true);
+}
 router.get('/sugeridos', async (req, res) => {
   try {
     const yo = Number(req.query.local_id) === 2 ? 2 : 1;
@@ -36,6 +47,7 @@ router.get('/sugeridos', async (req, res) => {
 // o entraron a ese local)
 router.get('/', async (req, res) => {
   try {
+    await asegurarArmado();
     const { local_id } = req.query;
     const params = [];
     let q = 'SELECT * FROM traspasos_stock';
@@ -127,6 +139,24 @@ router.post('/', async (req, res) => {
     res.status(500).json({ error: 'Error al registrar el traspaso: ' + error.message });
   } finally {
     client.release();
+  }
+});
+
+// Marcar (o desmarcar) traspasos como armados: ids = uno o varios. Solo los que siguen en transito.
+router.put('/armado', async (req, res) => {
+  try {
+    await asegurarArmado();
+    const ids = (Array.isArray(req.body.ids) ? req.body.ids : [req.body.id]).map(Number).filter(n => Number.isInteger(n) && n > 0);
+    if (!ids.length) return res.status(400).json({ error: 'Falta elegir qué traspasos' });
+    const armado = req.body.armado !== false;
+    const quien = String(req.body.usuario_nombre || '').slice(0, 80) || null;
+    const r = armado
+      ? await pool.query("UPDATE traspasos_stock SET armado_en = NOW(), armado_por = $2 WHERE id = ANY($1::int[]) AND estado = 'en_transito' RETURNING id", [ids, quien])
+      : await pool.query("UPDATE traspasos_stock SET armado_en = NULL, armado_por = NULL WHERE id = ANY($1::int[]) AND estado = 'en_transito' RETURNING id", [ids]);
+    res.json({ ok: true, actualizados: r.rows.map(x => x.id) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'No se pudo marcar el armado: ' + error.message });
   }
 });
 
