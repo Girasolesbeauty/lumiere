@@ -133,7 +133,7 @@ router.get('/:slug', async (req, res) => {
       referidos: (() => { const r = tienda.referidosDe(c); return r.activo ? { pct: r.pct, puntos: r.puntos } : null; })(),
       legales: (() => { const l = tienda.legalesDe(c); return { data_fiscal: l.data_fiscal, paginas: l.paginas, firma_lumiere: l.firma_lumiere }; })(),
       puntos_dia: (() => { const k = tienda.puntosDiaDe(c); return k.activo ? { mult: k.mult, dias: k.dias } : null; })(),
-      ofertas: (() => { const o = tienda.ofertasDe(c), d = tienda.ofertaDiaActiva(c); return { dia: d ? { producto_id: d.producto_id, precio: d.precio, hasta: d.hasta, titulo: d.titulo, pagos: d.pagos || [], acumulable: d.acumulable === true } : null, combos: o.combos.filter(tienda.comboVigente).map(x => ({ id: x.id, nombre: x.nombre, productos: x.productos, cantidades: x.cantidades, precio: x.precio, precios_pago: x.precios_pago || null, pct_pago: x.desde && x.hasta && !x.precios_pago ? pctCombos[tienda.claveCombo(x.productos)] || null : null, evento: !!(x.desde && x.hasta), cuotas: x.cuotas || cuotasCombos[[...(x.productos || [])].map(Number).sort((a, b) => a - b).join(',')] || 0 })) }; })(),
+      ofertas: (() => { const o = tienda.ofertasDe(c), d = tienda.ofertaDiaActiva(c); return { dia: d ? { producto_id: d.producto_id, precio: d.precio, hasta: d.hasta, titulo: d.titulo, pagos: d.pagos || [], acumulable: d.acumulable === true } : null, combos: o.combos.filter(tienda.comboVigente).map(x => ({ id: x.id, nombre: x.nombre, imagen: x.imagen || null, productos: x.productos, cantidades: x.cantidades, precio: x.precio, precios_pago: x.precios_pago || null, pct_pago: x.desde && x.hasta && !x.precios_pago ? pctCombos[tienda.claveCombo(x.productos)] || null : null, evento: !!(x.desde && x.hasta), cuotas: x.cuotas || cuotasCombos[[...(x.productos || [])].map(Number).sort((a, b) => a - b).join(',')] || 0 })) }; })(),
       descuentos_pago: (() => { const d = tienda.descuentosPagoDe(c); return Object.fromEntries(Object.entries(d).filter(([, v]) => v > 0)); })(),
       descuento_pago_con_cupon: c.descuento_pago_con_cupon !== false,
       descuentos_pago_kits: (() => { const d = tienda.descuentosPagoKitsDe(c); return Object.fromEntries(Object.entries(d).filter(([, v]) => v > 0)); })(),
@@ -307,7 +307,7 @@ router.get('/:slug/foto/:id', async (req, res) => {
 router.get('/:slug/banner/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    const usadas = (req.tienda.banners_img || []).flatMap(x => [x.imagen, x.imagen_movil]);
+    const usadas = [...(req.tienda.banners_img || []).flatMap(x => [x.imagen, x.imagen_movil]), ...tienda.ofertasDe(req.tienda).combos.map(x => x.imagen)].filter(Boolean);
     if (!usadas.includes(id)) return res.status(404).end();
     const r = (await pool.query('SELECT tipo, datos FROM tienda_banner_imagenes WHERE id = $1', [id])).rows[0];
     if (!r) return res.status(404).end();

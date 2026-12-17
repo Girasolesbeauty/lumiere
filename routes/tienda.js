@@ -201,7 +201,7 @@ router.put('/portada', async (req, res) => {
     await client.query('UPDATE tienda_config SET banner = $1, filas = $2, sectores = $3, reingreso_activo = $4, reingreso_dias = $5, reingreso_nombre = $6, banners_img = $7 WHERE id = 1',
       [JSON.stringify(banner), JSON.stringify(filas), JSON.stringify(sectores), !!re.activo, Math.min(90, Math.max(1, parseInt(re.dias) || 14)), texto(re.nombre, 40) || null, JSON.stringify(bannersImg)]);
     // Las imagenes que ya no usa ningun banner se borran (las subidas en las ultimas 6 horas se dejan: pueden estar sin guardar todavia)
-    const usadas = bannersImg.flatMap(x => [x.imagen, x.imagen_movil]).filter(Boolean);
+    const usadas = [...bannersImg.flatMap(x => [x.imagen, x.imagen_movil]), ...tienda.ofertasDe(await tienda.leerConfig()).combos.map(x => x.imagen)].filter(Boolean);
     await client.query(`DELETE FROM tienda_banner_imagenes WHERE NOT (id = ANY($1::int[])) AND creado_en < NOW() - INTERVAL '6 hours'`, [usadas]);
     // Los del banner quedan destacados (la estrella en Productos) y los demas no
     await client.query('UPDATE tienda_productos SET destacado = FALSE WHERE destacado AND NOT (producto_id = ANY($1::int[]))', [banner]);
