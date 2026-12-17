@@ -35526,7 +35526,7 @@ function twDescCombos(combos, carrito, pago = null) {
     const precioCombo = Math.min(suma, ...[x.precio, conPago].filter(v => v > 0)); // sin precio = precio de lista
     const ahorro = Math.max(0, suma - precioCombo);
     x.productos.forEach(id => queda.set(id, queda.get(id) - veces * cant(id)));
-    total += ahorro * veces; usados.push({ ...x, veces, ahorro: ahorro * veces, monto: precioCombo * veces, sin_pago: !!x.evento });
+    total += ahorro * veces; usados.push({ ...x, veces, ahorro: ahorro * veces, monto: precioCombo * veces, sin_pago: !!(x.evento || x.pago_propio) });
   });
   return { descuento: Math.round(total), combos: usados };
 }
@@ -36817,7 +36817,7 @@ function TwCombos({ combos, productos, foto, onAgregar, onAbrir, dispo, titulo, 
           const pagosC = c.precios_pago || (c.pct_pago ? Object.fromEntries(Object.entries(c.pct_pago).map(([k, v]) => [k, Math.round(suma * (1 - v / 100))])) : null);
           const pp = pagosC ? Object.entries(pagosC).filter(([, v]) => v > 0 && v < precioC).sort((a, b) => a[1] - b[1])[0] : null;
           const pk = pp ? { precio: pp[1], nombre: ({ transferencia: "transferencia", retiro: "efectivo al retirar", mp: "Mercado Pago", gocuotas: "GoCuotas" })[pp[0]] || pp[0] }
-            : !c.evento && pagoKits ? { precio: Math.round(precioC * (1 - pagoKits.pct / 100)), nombre: pagoKits.nombre } : null;
+            : !c.evento && !c.pago_propio && pagoKits ? { precio: Math.round(precioC * (1 - pagoKits.pct / 100)), nombre: pagoKits.nombre } : null;
           const off = suma > 0 ? Math.round((1 - (pk ? pk.precio : precioC) / suma) * 100) : 0;
           const agregar = () => { onAgregar(c.items.map(p => ({ p, n: twCantCombo(c, p.id), v: p.variantes ? p.variantes.find(v => dispo(p, v) >= twCantCombo(c, p.id)) : null }))); setHecho(c.id); setTimeout(() => setHecho(null), 2500); };
           return (
@@ -42019,7 +42019,7 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
     setGuardando(true);
     try {
       const body = { dia: { activo: !!dia.activo, producto_id: dia.producto_id || null, precio: parseInt(dia.precio) || 0, hasta: dia.hastaLocal ? new Date(dia.hastaLocal).toISOString() : null, titulo: dia.titulo || "", pagos: dia.pagos || [], acumulable: !!dia.acumulable },
-        combos: combos.map(c => ({ id: c.id, nombre: c.nombre, imagen: c.imagen || null, productos: c.productos, cantidades: c.cantidades || {}, kit_id: c.kit_id || null, precio: parseInt(c.precio) || 0, activo: c.activo !== false, desde: c.desde || null, hasta: c.hasta || null })) };
+        combos: combos.map(c => ({ id: c.id, nombre: c.nombre, imagen: c.imagen || null, productos: c.productos, cantidades: c.cantidades || {}, kit_id: c.kit_id || null, precio: parseInt(c.precio) || 0, pct_pago: c.pct_pago || null, precios_pago: c.precios_pago || null, cuotas: c.cuotas || 0, activo: c.activo !== false, desde: c.desde || null, hasta: c.hasta || null })) };
       const r = await API.put("/tienda/ofertas", body);
       // Si el servidor todavía no conoce "con qué forma de pago vale" (se está actualizando), no lo guarda: se avisa
       const sinPagos = (body.dia.pagos || []).length > 0 && !Array.isArray(r.data.ofertas.dia && r.data.ofertas.dia.pagos);
@@ -42144,8 +42144,13 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
               {esJefe && c.productos.length < 6 && <BuscaProductoTienda productos={prods} excluir={c.productos} onElegir={p => setCombo(i, { productos: [...c.productos, p.id] })} placeholder="+ Sumar un producto al combo…" />}
               <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", marginTop: 10 }}>
                 <div className="fg" style={{ flex: "0 1 180px" }}><div className="fl">Precio especial del combo</div><input className="inp" type="number" min="0" placeholder={"Vacío = " + fmt(suma)} value={c.precio || ""} disabled={!esJefe} onChange={e => setCombo(i, { precio: e.target.value })} /></div>
-                <div style={{ fontSize: 12.5, color: temaPal.textMuted, paddingBottom: 8 }}>Por separado: <b>{fmt(suma)}</b>{pr > 0 && pr < suma ? <span style={{ color: temaPal.green }}> · ahorran {fmt(suma - pr)} ({Math.round((1 - pr / suma) * 100)}%)</span> : pr >= suma && pr > 0 ? <span style={{ color: temaPal.warn }}> · es igual o más que por separado: se cobra {fmt(suma)}</span> : <span> · sin precio especial: se vende a precio de lista (y lleva el descuento de kits por forma de pago, si lo configuraste)</span>}</div>
+                <div style={{ fontSize: 12.5, color: temaPal.textMuted, paddingBottom: 8 }}>Por separado: <b>{fmt(suma)}</b>{pr > 0 && pr < suma ? <span style={{ color: temaPal.green }}> · ahorran {fmt(suma - pr)} ({Math.round((1 - pr / suma) * 100)}%)</span> : pr >= suma && pr > 0 ? <span style={{ color: temaPal.warn }}> · es igual o más que por separado: se cobra {fmt(suma)}</span> : <span> · sin precio especial: se vende a precio de lista{parseInt(c.pct_pago && c.pct_pago.transferencia) > 0 ? "" : " (y lleva el descuento de kits por forma de pago, si lo configuraste)"}</span>}</div>
                 {esJefe && its.length >= 2 && <div style={{ display: "flex", gap: 4, paddingBottom: 6 }}>{[10, 15, 20].map(pc => <button key={pc} className="mini-chip" onClick={() => setCombo(i, { precio: Math.round(suma * (1 - pc / 100) / 100) * 100 })}>-{pc}%</button>)}</div>}
+              </div>
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", marginTop: 10 }}>
+                <div className="fg" style={{ flex: "0 1 180px" }}><div className="fl">% OFF propio en transferencia</div><input className="inp" type="number" min="0" max="90" placeholder="Vacío = el general" value={(c.pct_pago && c.pct_pago.transferencia) || ""} disabled={!esJefe} onChange={e => setCombo(i, { pct_pago: { ...(c.pct_pago || {}), transferencia: e.target.value } })} /></div>
+                <div style={{ fontSize: 12.5, color: temaPal.textMuted, paddingBottom: 8, flex: "1 1 200px" }}>{parseInt(c.pct_pago && c.pct_pago.transferencia) > 0 ? <span>Con transferencia sale <b>{fmt(Math.round(suma * (1 - parseInt(c.pct_pago.transferencia) / 100)))}</b>. Este combo no suma el descuento general de kits y combos.</span> : <span>Para que este combo tenga su propio descuento (ej. 20%) en vez del general de kits y combos.</span>}</div>
+                {esJefe && <div style={{ display: "flex", gap: 4, paddingBottom: 6 }}>{[15, 20, 25].map(pc => <button key={pc} className="mini-chip" onClick={() => setCombo(i, { pct_pago: { ...(c.pct_pago || {}), transferencia: pc } })}>{pc}%</button>)}</div>}
               </div>
               {c.productos.reduce((s, id) => s + cantC(c, id), 0) < 2 && <div style={{ fontSize: 12, color: temaPal.warn, marginTop: 6 }}>Sumá al menos 2 productos (o 2 unidades).</div>}
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
