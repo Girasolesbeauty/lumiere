@@ -31937,6 +31937,7 @@ html:has(.tw){overflow-x:hidden}
 .tw-combos{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
 .tw-kit{position:relative;background:#fff;border:1px solid #efe9df;border-radius:20px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(60,40,10,.04),0 10px 28px -14px rgba(60,40,10,.18);transition:transform .25s ease,box-shadow .25s ease;animation:twSube .45s ease both;animation-delay:calc(var(--i) * 70ms)}
 @media(hover:hover){.tw-kit:hover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(60,40,10,.05),0 18px 36px -16px rgba(60,40,10,.25)}}
+.tw-kit-arte.tw-kit-conimg{padding:0}.tw-kit-img{width:100%;height:100%;object-fit:contain;display:block}
 .tw-kit-arte{position:relative;aspect-ratio:16/10;background:radial-gradient(120% 90% at 50% 100%,#f1e6d3 0%,#faf6ef 60%,#fdfbf7 100%);display:flex;align-items:center;justify-content:center;padding:18px 14px 14px}
 .tw .tw-kit-foto{position:relative;width:34%;aspect-ratio:1;border-radius:16px;overflow:visible;border:3px solid #fff;padding:0;background:#f6f6f6;cursor:pointer;box-shadow:0 8px 18px -8px rgba(60,40,10,.35);margin-left:-7%;transform:rotate(calc((var(--j) - 1.5) * 5deg));transition:transform .25s ease;display:flex;align-items:center;justify-content:center}
 .tw .tw-kit-foto:first-of-type{margin-left:0}
@@ -36798,7 +36799,7 @@ function TwOfertaDia({ p, oferta, foto, onAbrir, onAgregar, sin, descPagos }) {
 }
 // Hay stock para armar el combo (cada producto con la cantidad que lleva)
 const twComboHay = (c, items, dispo) => items.every(p => p.variantes ? p.variantes.some(v => dispo(p, v) >= twCantCombo(c, p.id)) : dispo(p) >= twCantCombo(c, p.id));
-function TwCombos({ combos, productos, foto, onAgregar, onAbrir, dispo, titulo, pagoKits }) {
+function TwCombos({ combos, productos, foto, onAgregar, onAbrir, dispo, titulo, pagoKits, base }) {
   // Solo los combos que se pueden comprar ahora (todos sus productos con stock en la ciudad elegida)
   const lista = combos.map(c => ({ ...c, items: c.productos.map(id => productos.find(p => p.id === id)) })).filter(c => c.items.every(Boolean) && twComboHay(c, c.items, dispo));
   const [hecho, setHecho] = useState(null);
@@ -36821,14 +36822,14 @@ function TwCombos({ combos, productos, foto, onAgregar, onAbrir, dispo, titulo, 
           const agregar = () => { onAgregar(c.items.map(p => ({ p, n: twCantCombo(c, p.id), v: p.variantes ? p.variantes.find(v => dispo(p, v) >= twCantCombo(c, p.id)) : null }))); setHecho(c.id); setTimeout(() => setHecho(null), 2500); };
           return (
             <article key={c.id} className="tw-combo tw-kit" style={{ "--i": k }}>
-              <div className={"tw-kit-arte n" + fotos.length}>
-                {fotos.map((p, i) => (
+              <div className={"tw-kit-arte n" + fotos.length + (c.imagen && base ? " tw-kit-conimg" : "")}>
+                {c.imagen && base ? <img className="tw-kit-img" src={base + "/banner/" + c.imagen} alt={c.nombre} loading="lazy" /> : fotos.map((p, i) => (
                   <button key={p.id} className="tw-kit-foto" style={{ "--j": i }} onClick={() => onAbrir(p)} aria-label={"Ver " + p.nombre}>
                     {p.foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span className="tw-ph" style={{ fontSize: 24 }}>✿</span>}
                     {twCantCombo(c, p.id) > 1 && <i>×{twCantCombo(c, p.id)}</i>}
                   </button>
                 ))}
-                {resto > 0 && <span className="tw-kit-resto">+{resto}</span>}
+                {resto > 0 && !(c.imagen && base) && <span className="tw-kit-resto">+{resto}</span>}
                 {off > 0 && <div className="tw-etqs"><span className="tw-etq tw-cy-badge"><i className="tw-cy-ico">⚡ </i>-{off}%</span></div>}
               </div>
               {/* Lo importante a la vista: el precio con transferencia y, abajo, el de otros medios con su % y las cuotas */}
@@ -39505,7 +39506,7 @@ function TiendaPublica({ slug }) {
                 {hayFiltros && <button className="tw-filtro-x" onClick={() => setFiltros({})}>Limpiar filtros ✕</button>}
               </div>
             )}
-            {sector && !q && !subcat && combosSector(sector).length > 0 && <TwCombos pagoKits={pagoKitsMejor} titulo="Kits y combos" combos={combosSector(sector)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />}
+            {sector && !q && !subcat && combosSector(sector).length > 0 && <TwCombos base={base} pagoKits={pagoKitsMejor} titulo="Kits y combos" combos={combosSector(sector)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />}
             {lista.length === 0 && sector && combosSector(sector).length > 0 ? null : lista.length === 0 ? <div style={{ textAlign: "center", color: "#888", margin: "50px 0" }}><p>{cat === "favoritos" && !q && !hayFiltros ? "Todavía no guardaste favoritos. Tocá el ♡ en los productos que te gusten y los encontrás acá." : hayFiltros ? "No hay productos con esos filtros." : "No encontramos productos con esa búsqueda."}</p>{hayFiltros && <button className="tw-btn2" style={{ display: "inline-flex", width: "auto", padding: "0 22px" }} onClick={() => setFiltros({})}>Ver todos</button>}</div>
               : <div className={"tw-grid" + (cat === "halloween" ? " tw-hw-fila" : "")}>{lista.map((p, i) => <div key={p.id} className="tw-rv" style={{ "--i": i % 4 }}>{tarjeta(p)}</div>)}</div>}
           </>
@@ -39537,7 +39538,7 @@ function TiendaPublica({ slug }) {
             {/* Regalos: en una fecha especial (Dia de la Madre, Navidad...) va arriba de todo; si no, debajo de los banners */}
             {tienda.regalos && tienda.regalos.en_inicio !== false && tienda.regalos.tema !== "general" && <TwRegalosHero r={tienda.regalos} tienda={tienda} onGift={() => irRegalos("gift")} onArmar={() => irRegalos("armar")} />}
             {/* Kits y combos: arriba de todo (después del banner de la fecha especial, si hay) */}
-            {tienda.ofertas && tienda.ofertas.combos.length > 0 && (!tienda.regalos || tienda.regalos.tema !== "general") && <TwCombos pagoKits={pagoKitsMejor} combos={combosOrden(tienda.ofertas.combos)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />}
+            {tienda.ofertas && tienda.ofertas.combos.length > 0 && (!tienda.regalos || tienda.regalos.tema !== "general") && <TwCombos base={base} pagoKits={pagoKitsMejor} combos={combosOrden(tienda.ofertas.combos)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />}
             {bannersImg.length > 0 ? (
               <section className="tw-tiles-sec" aria-label="Novedades de la tienda">
                 {bannersImg.length > 3 && <button className="tw-flecha" style={{ left: -14 }} onClick={() => moverTiles(-1)} aria-label="Anteriores"><TwIcono d={TW_IZQ} /></button>}
@@ -39559,7 +39560,7 @@ function TiendaPublica({ slug }) {
               </section>
             ) : null}
             {tienda.regalos && tienda.regalos.en_inicio !== false && tienda.regalos.tema === "general" && <TwRegalosHero r={tienda.regalos} tienda={tienda} onGift={() => irRegalos("gift")} onArmar={() => irRegalos("armar")} />}
-            {tienda.ofertas && tienda.ofertas.combos.length > 0 && tienda.regalos && tienda.regalos.tema === "general" && <TwCombos pagoKits={pagoKitsMejor} combos={combosOrden(tienda.ofertas.combos)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />}
+            {tienda.ofertas && tienda.ofertas.combos.length > 0 && tienda.regalos && tienda.regalos.tema === "general" && <TwCombos base={base} pagoKits={pagoKitsMejor} combos={combosOrden(tienda.ofertas.combos)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />}
             {/* Novedades: lo que entró en los últimos 30 días, arriba y lo más nuevo primero */}
             <TwFila titulo="✨ Novedades" items={[...conStock.filter(p => p.nuevo)].sort((a, b) => (b.creado || 0) - (a.creado || 0) || b.id - a.id).slice(0, 12)} onVerTodo={() => { setOrden("nuevos"); irCat("*"); }} render={tarjeta} />
             {ofertaP && <TwOfertaDia p={ofertaP} oferta={tienda.ofertas.dia} descPagos={tienda.descuentos_pago} foto={foto} onAbrir={abrir} onAgregar={(x, el) => agregar(x, null, 1, el)} sin={agotado(ofertaP)} />}
@@ -39589,7 +39590,7 @@ function TiendaPublica({ slug }) {
             {reingresados.length > 0 && <TwFila titulo={reingreso.nombre} items={reingresados.slice(0, 12)} onVerTodo={() => irCat("reingreso")} render={tarjeta} />}
             <TwFila titulo="Miralos en video" items={conStock.filter(p => p.video).slice(0, 12)} render={tarjeta} />
             {sectores.length ? sectores.map(sc => visibles.some(p => enSector(sc, p)) ? <TwFila key={sc.id} titulo={sc.nombre} items={visibles.filter(p => enSector(sc, p)).slice(0, 12)} onVerTodo={() => irCat("s:" + sc.id)} render={tarjeta} />
-              : <TwCombos pagoKits={pagoKitsMejor} key={sc.id} titulo={sc.nombre} combos={combosSector(sc)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />)
+              : <TwCombos base={base} pagoKits={pagoKitsMejor} key={sc.id} titulo={sc.nombre} combos={combosSector(sc)} productos={visibles} foto={foto} dispo={dispo} onAgregar={agregarRegalo} onAbrir={abrir} />)
               : cats.slice(0, 10).map(c => <TwFila key={c} titulo={c} items={visibles.filter(p => catKey(p.categoria) === catKey(c)).slice(0, 12)} onVerTodo={() => irCat(c)} render={tarjeta} />)}
             {!cats.length && <TwFila titulo="Nuestros productos" items={visibles} render={tarjeta} />}
           </>
@@ -42018,7 +42019,7 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
     setGuardando(true);
     try {
       const body = { dia: { activo: !!dia.activo, producto_id: dia.producto_id || null, precio: parseInt(dia.precio) || 0, hasta: dia.hastaLocal ? new Date(dia.hastaLocal).toISOString() : null, titulo: dia.titulo || "", pagos: dia.pagos || [], acumulable: !!dia.acumulable },
-        combos: combos.map(c => ({ id: c.id, nombre: c.nombre, productos: c.productos, cantidades: c.cantidades || {}, kit_id: c.kit_id || null, precio: parseInt(c.precio) || 0, activo: c.activo !== false, desde: c.desde || null, hasta: c.hasta || null })) };
+        combos: combos.map(c => ({ id: c.id, nombre: c.nombre, imagen: c.imagen || null, productos: c.productos, cantidades: c.cantidades || {}, kit_id: c.kit_id || null, precio: parseInt(c.precio) || 0, activo: c.activo !== false, desde: c.desde || null, hasta: c.hasta || null })) };
       const r = await API.put("/tienda/ofertas", body);
       // Si el servidor todavía no conoce "con qué forma de pago vale" (se está actualizando), no lo guarda: se avisa
       const sinPagos = (body.dia.pagos || []).length > 0 && !Array.isArray(r.data.ofertas.dia && r.data.ofertas.dia.pagos);
@@ -42030,6 +42031,23 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
     setGuardando(false);
   };
   const setCombo = (i, cambio) => setCombos(cs => cs.map((c, k) => k === i ? { ...c, ...cambio } : c));
+  // Foto propia del combo: se achica en el navegador (hasta 1400 px) y se sube como las de los banners
+  const [subiendoC, setSubiendoC] = useState(null);
+  const subirFotoCombo = async (id, file) => {
+    setSubiendoC(id);
+    try {
+      const url = URL.createObjectURL(file), im = new Image();
+      await new Promise((ok, mal) => { im.onload = ok; im.onerror = mal; im.src = url; });
+      const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement("canvas");
+      cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+      const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      const blob = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.9));
+      const r = await API.post("/tienda/banner-imagen", blob, { headers: { "Content-Type": "image/jpeg" }, timeout: 120000 });
+      setCombos(cs => cs.map(c => c.id === id ? { ...c, imagen: r.data.id } : c));
+      avisar(true, "✓ Foto cargada. Tocá Guardar combos para que se vea en la tienda.");
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo subir la foto"); }
+    setSubiendoC(null);
+  };
   // Kits armados en Lumiere (Productos > Kits): se pueden traer como combo de la tienda
   const [kitsL, setKitsL] = useState(null);
   const [eligiendoKit, setEligiendoKit] = useState(false);
@@ -42130,6 +42148,13 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
                 {esJefe && its.length >= 2 && <div style={{ display: "flex", gap: 4, paddingBottom: 6 }}>{[10, 15, 20].map(pc => <button key={pc} className="mini-chip" onClick={() => setCombo(i, { precio: Math.round(suma * (1 - pc / 100) / 100) * 100 })}>-{pc}%</button>)}</div>}
               </div>
               {c.productos.reduce((s, id) => s + cantC(c, id), 0) < 2 && <div style={{ fontSize: 12, color: temaPal.warn, marginTop: 6 }}>Sumá al menos 2 productos (o 2 unidades).</div>}
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+                {c.imagen ? <ImagenBanner id={c.imagen} style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10, flexShrink: 0 }} />
+                  : <div style={{ width: 64, height: 64, borderRadius: 10, border: "1.5px dashed " + temaPal.border, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }} aria-hidden="true">🖼</div>}
+                <div style={{ fontSize: 12.5, color: temaPal.textMuted, flex: "1 1 200px" }}><b style={{ color: temaPal.text }}>Foto del combo</b> (opcional)<br />Sin foto, la tienda muestra las fotos de sus productos.</div>
+                {esJefe && <label className="btn btn-g btn-sm" style={{ cursor: subiendoC ? "wait" : "pointer" }}>{subiendoC === c.id ? "Subiendo…" : c.imagen ? "Cambiar foto" : "📷 Subir foto"}<input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={!!subiendoC} onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) subirFotoCombo(c.id, f); }} /></label>}
+                {esJefe && c.imagen && <button className="btn btn-g btn-sm" onClick={() => setCombo(i, { imagen: null })}>Quitar foto</button>}
+              </div>
               {c.kit_id && <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 6 }}>📦 Armado desde el kit {kitDe ? <b>{kitDe.nombre}</b> : "de Lumiere"}</div>}
               {c.productos.some(id => !pDe(id)) && <div style={{ fontSize: 12, color: temaPal.warn, marginTop: 6 }}>⚠ Hay productos que no están publicados en la tienda: el combo no se muestra hasta que los publiques.</div>}
             </div>
