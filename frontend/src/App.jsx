@@ -42033,21 +42033,52 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
   const setCombo = (i, cambio) => setCombos(cs => cs.map((c, k) => k === i ? { ...c, ...cambio } : c));
   // Foto propia del combo: se achica en el navegador (hasta 1400 px) y se sube como las de los banners
   const [subiendoC, setSubiendoC] = useState(null);
+  const subirImgCombo = async (file) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    await new Promise((ok, mal) => { im.onload = ok; im.onerror = mal; im.src = url; });
+    const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement("canvas");
+    cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+    const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+    const blob = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.9));
+    const r = await API.post("/tienda/banner-imagen", blob, { headers: { "Content-Type": "image/jpeg" }, timeout: 120000 });
+    return r.data.id;
+  };
   const subirFotoCombo = async (id, file) => {
     setSubiendoC(id);
     try {
-      const url = URL.createObjectURL(file), im = new Image();
-      await new Promise((ok, mal) => { im.onload = ok; im.onerror = mal; im.src = url; });
-      const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement("canvas");
-      cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
-      const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
-      const blob = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.9));
-      const r = await API.post("/tienda/banner-imagen", blob, { headers: { "Content-Type": "image/jpeg" }, timeout: 120000 });
-      setCombos(cs => cs.map(c => c.id === id ? { ...c, imagen: r.data.id } : c));
+      const imagen = await subirImgCombo(file);
+      setCombos(cs => cs.map(c => c.id === id ? { ...c, imagen } : c));
       avisar(true, "✓ Foto cargada. Tocá Guardar combos para que se vea en la tienda.");
     } catch (e) { avisar(false, e.response?.data?.error || "No se pudo subir la foto"); }
     setSubiendoC(null);
   };
+  // Importar combos desde un archivo .json: { combos: [{ nombre, productos: [ids], cantidades?, precio?, pct_pago?: { transferencia }, foto?: "data:image/..." }] }
+  // Si ya hay un combo con el mismo nombre se actualiza; si no, se agrega. Queda sin guardar hasta tocar Guardar combos.
+  const importarCombos = async (file) => {
+    setSubiendoC("importar");
+    try {
+      const j = JSON.parse(await file.text()), lista = Array.isArray(j) ? j : (j && j.combos) || [];
+      if (!lista.length) throw new Error("El archivo no tiene combos");
+      const nuevos = [];
+      for (const [k, x] of lista.entries()) {
+        const productos = (Array.isArray(x.productos) ? x.productos : []).map(n => parseInt(n)).filter(n => n > 0);
+        if (!x.nombre || productos.length < 1) continue;
+        let imagen = null;
+        if (typeof x.foto === "string" && x.foto.startsWith("data:image/")) { setAvisoImp("Subiendo fotos… " + (k + 1) + " de " + lista.length); imagen = await subirImgCombo(await (await fetch(x.foto)).blob()); }
+        nuevos.push({ nombre: String(x.nombre).slice(0, 60), productos, cantidades: x.cantidades || {}, precio: parseInt(x.precio) || "", activo: x.activo !== false, ...(x.pct_pago ? { pct_pago: x.pct_pago } : {}), ...(imagen ? { imagen } : {}) });
+      }
+      if (!nuevos.length) throw new Error("Ningún combo del archivo tiene nombre y productos");
+      const norm = (t) => String(t || "").trim().toLowerCase();
+      setCombos(cs => {
+        const out = [...cs];
+        nuevos.forEach((n, k) => { const i = out.findIndex(c => norm(c.nombre) === norm(n.nombre)); if (i >= 0) out[i] = { ...out[i], ...n }; else out.push({ id: "c" + Date.now().toString(36) + k, ...n }); });
+        return out;
+      });
+      avisar(true, "✓ " + nuevos.length + (nuevos.length === 1 ? " combo importado" : " combos importados") + ". Revisalos y tocá Guardar combos.");
+    } catch (e) { avisar(false, e.response?.data?.error || (e instanceof SyntaxError ? "El archivo no es un .json válido" : e.message) || "No se pudo importar"); }
+    setAvisoImp(""); setSubiendoC(null);
+  };
+  const [avisoImp, setAvisoImp] = useState("");
   // Kits armados en Lumiere (Productos > Kits): se pueden traer como combo de la tienda
   const [kitsL, setKitsL] = useState(null);
   const [eligiendoKit, setEligiendoKit] = useState(false);
@@ -42168,6 +42199,7 @@ function OfertasTienda({ cfg, productos, temaPal, avisar, esJefe, onGuardado, ur
         {esJefe && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button className="btn btn-g btn-sm" onClick={() => setCombos(cs => [...cs, { id: "c" + Date.now().toString(36), nombre: "", productos: [], precio: "", activo: true }])}>+ Nuevo combo</button>
           <button className="btn btn-g btn-sm" onClick={() => setEligiendoKit(v => !v)} aria-expanded={eligiendoKit}>📦 Traer un kit de Lumiere</button>
+          <label className="btn btn-g btn-sm" style={{ cursor: subiendoC ? "wait" : "pointer" }}>{subiendoC === "importar" ? (avisoImp || "Importando…") : "📥 Importar combos"}<input type="file" accept=".json,application/json" hidden disabled={!!subiendoC} onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) importarCombos(f); }} /></label>
         </div>}
         {esJefe && eligiendoKit && (
           <div style={{ border: "1px solid " + temaPal.border, borderRadius: 12, padding: 10, marginTop: 10 }}>
