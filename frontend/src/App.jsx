@@ -29799,6 +29799,7 @@ function CyberResultado({ temaPal }) {
         {err && <div className="empty" style={{ color: p.red }}>{err}</div>}
         {!d && !err && <div className="skel" style={{ height: 160, marginTop: 10 }} />}
         {d && <>
+          {ev === "Calendario de Adviento" ? <div className="cli-tip" style={{ margin: "10px 0 4px", textAlign: "left" }}>🎄 Estas son las ofertas de cada día del <b>Calendario de Adviento</b>: cada una vale solo su día. Para cambiarlas o apagarlas, entrá a <b>Calendario de Adviento</b> y guardá (ahí se vuelven a armar con su fecha).</div> : <>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "10px 0 4px", padding: "10px 12px", borderRadius: 10, border: "1px solid " + p.border, background: p.bg }}>
             <b style={{ fontSize: 13 }}>⏩ Extender el evento hasta</b>
             <input className="inp" type="date" style={{ width: 170 }} value={nuevoHasta || d.hasta} min={new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" })} onChange={e => { setNuevoHasta(e.target.value); setExtMsj(null); }} />
@@ -29824,6 +29825,7 @@ function CyberResultado({ temaPal }) {
             </div>}
             {terMsj && <div style={{ width: "100%", fontSize: 12.5, fontWeight: 700, color: terMsj.ok ? p.green : p.red }}>{terMsj.txt}</div>}
           </div>
+          </>}
           <div style={{ fontSize: 12, color: p.textMuted, margin: "6px 0 12px" }}>Del {fecha(d.desde)} al {fecha(d.hasta)}{enCurso ? " (todavía en curso: se actualiza solo)" : ""} · {d.productos.length} productos en oferta · ventas totales del período {$(d.ventas_evento.total)} en {d.ventas_evento.cantidad} ventas. Cada producto se clasifica como estaba según la rotación el día que empezó (ventas de los 90 días anteriores y su stock de ese día).</div>
           {quietos.productos > 0 && <div style={{ background: p.greenDim, border: "1px solid " + p.green, borderRadius: 12, padding: "12px 14px", marginBottom: 12, fontSize: 13.5, lineHeight: 1.55 }}>
             De lo que estaba <b>parado o lento</b> se vendieron <b>{quietos.vendidas} de {quietos.stock_inicio} unidades ({pct(quietos.vendidas, quietos.stock_inicio)}%)</b>, en {quietos.vendieron} de {quietos.productos} productos.
@@ -38308,6 +38310,14 @@ function TiendaPublica({ slug }) {
   const lid = ciudad ? ciudad.id : null;
   // Promos de Lumiere: las de un solo local valen solo en esa ciudad
   const promosLid = (tienda && tienda.promos || []).filter(x => !x.local || x.local === lid);
+  // Promos del evento de la tienda (Cyber, Oferta Navideña…): las creadas como "<evento> · …". Así su sector no muestra
+  // los productos con descuento de otro evento que todavía sigue (ej. el Calendario de Adviento el último día).
+  // Si ninguna tiene ese nombre (promos armadas a mano), valen todas, como antes.
+  const promosEv = (() => {
+    const n = tienda && tienda.cyber ? String(tienda.cyber.nombre || "").trim().toLowerCase() : "";
+    const ev = n ? promosLid.filter(x => String(x.nombre || "").toLowerCase().startsWith(n + " · ")) : [];
+    return ev.length ? ev : promosLid;
+  })();
   // Calendario de Adviento: el descuento de hoy (si hoy es un día de descuento). Sus productos llevan el cartel "🎄 15% OFF"
   // y el precio con el descuento, y tienen su sección ("Ver los productos en oferta" desde el calendario)
   const advHoyD = tienda && tienda.adviento && !tienda.adviento.vista_previa ? (tienda.adviento.dias || []).find(d => d.dia === tienda.adviento.hoy && d.tipo === "descuento" && d.pct > 0 && !d.bloqueado) || null : null;
@@ -38786,7 +38796,7 @@ function TiendaPublica({ slug }) {
   const cyMarcas = tienda.cyber ? (tienda.cyber.marcas_primero || []).map(m => m.toLowerCase()) : [];
   const cyMarca = (p) => { const i = cyMarcas.indexOf(String((p && p.marca) || "").trim().toLowerCase()); return i < 0 ? 99 : i; };
   const combosOrden = (cs) => cyMarcas.length ? [...cs].sort((a, b) => Math.min(...a.productos.map(id => cyMarca(visibles.find(p => p.id === id)))) - Math.min(...b.productos.map(id => cyMarca(visibles.find(p => p.id === id))))) : cs;
-  const base1 = (cat === "ofertas" ? ofertasLista : cat === "adviento" ? advLista : cat === "mini" ? miniLista : cat === "reingreso" ? reingresados : cat === "preventa" ? preventas : cat === "favoritos" ? favLista : bannerCat ? idsBanner(bannerCat).map(id => visibles.find(p => p.id === id)).filter(Boolean) : cat === "halloween" ? hwLook : cat === "cyber" ? visibles.filter(p => twMejorPct(promosLid, p) > 0).sort((a, b) => cyMarca(a) - cyMarca(b) || (a.rk || 1e9) - (b.rk || 1e9) || twMejorPct(promosLid, b) - twMejorPct(promosLid, a)) : q && (!cat || cat === "*") ? lista0 : visibles).filter(p => (!cat || cat === "*" || cat === "ofertas" || cat === "adviento" || cat === "mini" || cat === "reingreso" || cat === "preventa" || cat === "favoritos" || cat === "cyber" || cat === "halloween" || !!bannerCat || (sector ? enSector(sector, p) && (!subcat || p.categoria === subcat) : cat.startsWith("m:") ? (p.marca || "") === cat.slice(2) : cat.startsWith("pack:") ? !!packCat && twEnPack(packCat, p.id, p.marca) : catKey(p.categoria) === catKey(cat))) && (!q || (puntaje.set(p.id, twCoincide(p, q)), puntaje.get(p.id) > 0))
+  const base1 = (cat === "ofertas" ? ofertasLista : cat === "adviento" ? advLista : cat === "mini" ? miniLista : cat === "reingreso" ? reingresados : cat === "preventa" ? preventas : cat === "favoritos" ? favLista : bannerCat ? idsBanner(bannerCat).map(id => visibles.find(p => p.id === id)).filter(Boolean) : cat === "halloween" ? hwLook : cat === "cyber" ? visibles.filter(p => twMejorPct(promosEv, p) > 0).sort((a, b) => cyMarca(a) - cyMarca(b) || (a.rk || 1e9) - (b.rk || 1e9) || twMejorPct(promosEv, b) - twMejorPct(promosEv, a)) : q && (!cat || cat === "*") ? lista0 : visibles).filter(p => (!cat || cat === "*" || cat === "ofertas" || cat === "adviento" || cat === "mini" || cat === "reingreso" || cat === "preventa" || cat === "favoritos" || cat === "cyber" || cat === "halloween" || !!bannerCat || (sector ? enSector(sector, p) && (!subcat || p.categoria === subcat) : cat.startsWith("m:") ? (p.marca || "") === cat.slice(2) : cat.startsWith("pack:") ? !!packCat && twEnPack(packCat, p.id, p.marca) : catKey(p.categoria) === catKey(cat))) && (!q || (puntaje.set(p.id, twCoincide(p, q)), puntaje.get(p.id) > 0))
     // Lo agotado no se ve al navegar; si lo buscan por nombre aparece (al final), para poder pedir "Avisame cuando vuelva"
     && (!q || !agotado(p) || twEnNombre(p, q)));
   // Si hay productos que coinciden por nombre o tipo, no se mezclan los que solo lo mencionan en la descripcion
@@ -38837,7 +38847,7 @@ function TiendaPublica({ slug }) {
   const moverTiles = (d) => { const el = tilesRef.current; if (el) el.scrollBy({ left: d * el.clientWidth, behavior: "smooth" }); };
   const reel = (r) => <TwReel key={r.id} r={r} base={base} prods={(r.productos || []).map(id => visibles.find(p => p.id === id)).filter(Boolean)} onAbrir={abrir} onAgregar={(x, el) => agregar(x, null, 1, el)} />;
   // Fotos de las ofertas para la tarjeta del Cyber (las primeras, en el mismo orden que "Ver todas las ofertas") y el mayor descuento
-  const cyHeroTodos = tienda.cyber ? visibles.map(p => ({ ...p, cyPct: twMejorPct(promosLid, p) })).filter(p => p.cyPct > 0) : [];
+  const cyHeroTodos = tienda.cyber ? visibles.map(p => ({ ...p, cyPct: twMejorPct(promosEv, p) })).filter(p => p.cyPct > 0) : [];
   const cyHeroProds = cyHeroTodos.filter(p => p.foto && !agotado(p)).sort((a, b) => cyMarca(a) - cyMarca(b) || (a.rk || 1e9) - (b.rk || 1e9) || b.cyPct - a.cyPct).slice(0, 10);
   const cyHeroMax = cyHeroTodos.reduce((m, p) => Math.max(m, p.cyPct), 0);
   // Sin portada grande: una fila con los productos del evento en el inicio (los que tienen stock, mismo orden)
