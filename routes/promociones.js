@@ -251,6 +251,8 @@ router.put('/liquidacion/extender', async (req, res) => {
   const nombre = String(b.nombre || '').trim().slice(0, 80);
   const hasta = String(b.hasta || '');
   if (!nombre) return res.status(400).json({ error: 'Falta el evento' });
+  // Los días del Calendario de Adviento valen cada uno su día: alargarlos todos juntos prendería otra vez los días pasados
+  if (nombre.toLowerCase() === 'calendario de adviento') return res.status(400).json({ error: 'Las ofertas del Calendario de Adviento se cambian desde Calendario de Adviento' });
   if (!FECHA.test(hasta)) return res.status(400).json({ error: 'Revisá la fecha' });
   const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
   if (hasta < hoy) return res.status(400).json({ error: 'La nueva fecha de fin no puede ser anterior a hoy' });
