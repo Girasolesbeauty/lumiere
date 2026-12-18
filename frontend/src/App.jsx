@@ -5727,7 +5727,8 @@ function POS({ localId, usuario, paletaActual }) {
             <div key={"nxm" + k} className="anim-in" role="status" style={{ padding: "9px 12px", borderTop: "2px solid #e10600", background: "#1a0000", color: "#fff", fontSize: 12.5, fontWeight: 700, lineHeight: 1.35 }}>
               🎁 <span style={{ color: "#ff4d4d" }}>{a.promo}</span>: lleva {a.lleva}{a.ya ? " (ya tiene " + a.ya * gr + " gratis)" : ""}. <span style={{ color: "#ffd0d0" }}>Ofrecele {a.falta} más y {gr > 1 ? "los " + gr + " más baratos salen" : "la más barata sale"} gratis</span>
             </div>); })}
-          {sugerenciasProductos.length > 0 && (
+          {/* Girasoles no usa las sugerencias en la caja ("Suelen llevar también" y "Ofrecele también"): las pidió sacar */}
+          {!ES_NEGOCIO_ORIGINAL && sugerenciasProductos.length > 0 && (
             <div className="anim-in" style={{ padding: "8px 12px", borderTop: "1px solid " + temaPal.border, background: temaPal.card }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: temaPal.accentText, letterSpacing: ".06em", marginBottom: 4 }}>✨ SUELEN LLEVAR TAMBIÉN</div>
               <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
@@ -5739,7 +5740,7 @@ function POS({ localId, usuario, paletaActual }) {
               </div>
             </div>
           )}
-          {cart.length > 0 && tambien.filter(s => !cart.some(i => Number(i.id) === s.id)).length > 0 && (
+          {!ES_NEGOCIO_ORIGINAL && cart.length > 0 && tambien.filter(s => !cart.some(i => Number(i.id) === s.id)).length > 0 && (
             <div className="pos-tambien" style={{ borderTop: "1px solid " + temaPal.border, background: temaPal.accentDim }}>
               <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".08em", color: temaPal.accentText }}>💡 OFRECELE TAMBIÉN</div>
               <div className="pos-tambien-lista">
