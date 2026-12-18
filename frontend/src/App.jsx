@@ -29955,6 +29955,7 @@ function BlackFridayDetalle({ p }) {
   const [abierta, setAbierta] = useState(null);
   const [verEtiq, setVerEtiq] = useState(false);
   const [evElegido, setEvElegido] = useState("");
+  const [locF, setLocF] = useState(0);
   useEffect(() => {
     Promise.all([API.get("/promociones?activas=true&vigentes=true"), API.get("/productos"), API.get("/promociones/plan-evento").catch(() => ({ data: {} }))])
       .then(([pr, prod, pl]) => setDatos({ promos: pr.data || [], productos: prod.data || [], evento: (pl.data && pl.data.plan && pl.data.plan.nombre) || "Black Friday" }))
@@ -29967,7 +29968,22 @@ function BlackFridayDetalle({ p }) {
   (datos.promos || []).forEach(x => { const n = String(x.nombre || ""); if (x.activo !== false && n.includes(" · ")) { const e = n.split(" · ")[0]; cuentaEv.set(e, (cuentaEv.get(e) || 0) + 1); } });
   const eventos = [...cuentaEv.keys()].sort((a, b) => (a === datos.evento ? -1 : b === datos.evento ? 1 : 0) || (a === "Calendario de Adviento") - (b === "Calendario de Adviento") || cuentaEv.get(b) - cuentaEv.get(a));
   const evento = eventos.includes(evElegido) ? evElegido : (eventos[0] || datos.evento);
-  const ofertas = bfAgruparOfertas(datos.promos, evento);
+  // La misma oferta puede venir partida por local (productos con otra oferta en cada local): se junta en una sola tarjeta
+  // y cada producto recuerda en qué locales vale (0 = en todos)
+  const juntas = new Map();
+  bfAgruparOfertas(datos.promos, evento).forEach(g => {
+    const k = g.titulo + "|" + [...g.local].sort().join(",") + "|" + [...g.tienda].sort().join(",");
+    const j = juntas.get(k) || { ...g, key: "j" + juntas.size, ids: [], locPor: new Map(), locales: new Set() };
+    g.ids.forEach(id => { if (!j.locPor.has(id)) j.ids.push(id); const ls = j.locPor.get(id) || new Set(); (g.locales.size ? [...g.locales] : [0]).forEach(l => ls.add(l)); j.locPor.set(id, ls); });
+    g.locales.forEach(l => j.locales.add(l));
+    if (g.desde && (!j.desde || g.desde < j.desde)) j.desde = g.desde;
+    if (g.hasta && (!j.hasta || g.hasta > j.hasta)) j.hasta = g.hasta;
+    juntas.set(k, j);
+  });
+  const locsEv = [...new Set([...juntas.values()].flatMap(j => [...j.locales]).filter(l => l > 0))];
+  const valeEn = (of, id) => { const ls = of.locPor.get(id); return !locF || !ls || ls.has(0) || ls.has(locF); };
+  const ofertas = [...juntas.values()].map(j => ({ ...j, ids: j.ids.filter(id => valeEn(j, id)) })).filter(j => j.ids.length).map((j, i) => ({ ...j, color: BF_COLORES[i % BF_COLORES.length] }));
+  const soloDe = (of, id) => { const ls = of.locPor.get(id); return ls && !ls.has(0) && ls.size ? [...ls].map(nombreLocal).join(", ") : ""; };
   const selEv = eventos.length > 1 && <div className="card" style={{ marginBottom: 14, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}><b style={{ fontSize: 13.5 }}>Evento:</b>{eventos.map(e => <button key={e} className={"chip-btn" + (e === evento ? " on" : "")} style={e === evento ? { fontWeight: 800, borderColor: p.accent || "#111" } : {}} onClick={() => { setEvElegido(e); setAbierta(null); }}>{e}</button>)}</div>;
   const prodDe = (id) => datos.productos.find(x => Number(x.id) === id);
   const $ = (n) => "$" + Math.round(n || 0).toLocaleString("es-AR");
@@ -29991,6 +30007,7 @@ function BlackFridayDetalle({ p }) {
       <div className="card" style={{ marginBottom: 14 }}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <b style={{ fontSize: 15 }}>📋 {evento}: {ofertas.length} ofertas · {totalProd} productos</b>
+          {locsEv.length > 0 && <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[[0, "Todos los locales"], ...locsEv.map(l => [l, nombreLocal(l)])].map(([l, t]) => <button key={l} className={"chip-btn" + (locF === l ? " on" : "")} style={locF === l ? { fontWeight: 800, borderColor: p.accent || "#111" } : {}} onClick={() => setLocF(l)}>{t}</button>)}</span>}
           {hasta && <span style={{ fontSize: 12.5, color: p.textMuted }}>{desde ? "del " + fch(desde) + " " : ""}hasta el {fch(hasta)} inclusive</span>}
           <input className="inp" style={{ flex: "1 1 220px", maxWidth: 340, marginLeft: "auto" }} placeholder="Buscar un producto para ver su oferta…" value={busca} onChange={e => setBusca(e.target.value)} />
           <button className="btn btn-p btn-sm" style={{ background: "#000", color: "#ff2a2a", borderColor: "#000" }} onClick={() => setVerEtiq(v => !v)}>🖨️ {verEtiq ? "Ocultar etiquetas" : "Etiquetas para imprimir"}</button>
@@ -30008,7 +30025,7 @@ function BlackFridayDetalle({ p }) {
           <div key={of.key} id={"bfo-" + of.key} className="card" style={{ marginBottom: 12, borderLeft: "6px solid " + of.color, scrollMarginTop: 70 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", cursor: "pointer" }} onClick={() => setAbierta(a => a === of.key ? null : of.key)}>
               <b style={{ fontSize: 18, color: of.color }}>{of.nxm ? "🎁 " : "🏷️ "}{of.titulo}</b>
-              <span style={{ fontSize: 12.5, color: p.textMuted }}>{of.ids.length} producto{of.ids.length === 1 ? "" : "s"}{of.locales.size && !of.locales.has(0) ? " · solo " + [...of.locales].map(nombreLocal).join(", ") : ""}</span>
+              <span style={{ fontSize: 12.5, color: p.textMuted }}>{of.ids.length} producto{of.ids.length === 1 ? "" : "s"}{of.ids.every(id => soloDe(of, id)) && new Set(of.ids.map(id => soloDe(of, id))).size === 1 ? " · solo " + soloDe(of, of.ids[0]) : ""}</span>
               <span style={{ marginLeft: "auto", fontSize: 12.5, color: p.textMuted }}>{abierto ? "▲ Ocultar" : "▼ Ver productos"}</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 10, marginTop: 10, fontSize: 13 }}>
@@ -30020,7 +30037,7 @@ function BlackFridayDetalle({ p }) {
                 <thead><tr><th style={{ textAlign: "left" }}>Producto</th><th>Stock</th><th>Precio de lista</th>{!of.nxm && of.pct > 0 && <th>Con {of.pct}% OFF</th>}{of.cuotas > 0 && <th>{of.cuotas} cuotas sin interés</th>}</tr></thead>
                 <tbody>{fs.map(x => { const pr = parseFloat(x.precio) || 0, tc = pr * (1 - (of.pctCuotas || 0) / 100); return (
                   <tr key={x.id}>
-                    <td style={{ textAlign: "left" }}><b>{x.nombre}</b>{x.marca ? <div style={{ fontSize: 11.5, color: p.textMuted }}>{x.marca}</div> : null}</td>
+                    <td style={{ textAlign: "left" }}><b>{x.nombre}</b>{soloDe(of, Number(x.id)) && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: "#b35c00", background: "#fff1df", borderRadius: 6, padding: "1px 6px" }}>📍 solo {soloDe(of, Number(x.id))}</span>}{x.marca ? <div style={{ fontSize: 11.5, color: p.textMuted }}>{x.marca}</div> : null}</td>
                     <td style={{ textAlign: "center", color: (parseFloat(x.stock) || 0) > 0 ? undefined : p.red }}>{parseFloat(x.stock) || 0}</td>
                     <td style={{ textAlign: "center", textDecoration: !of.nxm && of.pct > 0 ? "line-through" : "none", color: !of.nxm && of.pct > 0 ? p.textMuted : undefined }}>{$(pr)}</td>
                     {!of.nxm && of.pct > 0 && <td style={{ textAlign: "center", fontWeight: 800, color: "#c00000" }}>{$(pr * (1 - of.pct / 100))}</td>}
