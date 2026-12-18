@@ -29954,13 +29954,21 @@ function BlackFridayDetalle({ p }) {
   const [busca, setBusca] = useState("");
   const [abierta, setAbierta] = useState(null);
   const [verEtiq, setVerEtiq] = useState(false);
+  const [evElegido, setEvElegido] = useState("");
   useEffect(() => {
     Promise.all([API.get("/promociones?activas=true&vigentes=true"), API.get("/productos"), API.get("/promociones/plan-evento").catch(() => ({ data: {} }))])
       .then(([pr, prod, pl]) => setDatos({ promos: pr.data || [], productos: prod.data || [], evento: (pl.data && pl.data.plan && pl.data.plan.nombre) || "Black Friday" }))
       .catch(() => setDatos({ promos: [], productos: [], evento: "Black Friday", error: true }));
   }, []);
   if (!datos) return <div className="card"><div className="skel" style={{ height: 220 }} /></div>;
-  const ofertas = bfAgruparOfertas(datos.promos, datos.evento);
+  // Eventos con ofertas vigentes hoy ("<evento> · …"): Black Friday, Oferta Navideña, Cyber… Va primero el del plan de
+  // Black Friday si tiene ofertas; si no, el que más tiene (el Calendario de Adviento al final: cada día cambia solo)
+  const cuentaEv = new Map();
+  (datos.promos || []).forEach(x => { const n = String(x.nombre || ""); if (x.activo !== false && n.includes(" · ")) { const e = n.split(" · ")[0]; cuentaEv.set(e, (cuentaEv.get(e) || 0) + 1); } });
+  const eventos = [...cuentaEv.keys()].sort((a, b) => (a === datos.evento ? -1 : b === datos.evento ? 1 : 0) || (a === "Calendario de Adviento") - (b === "Calendario de Adviento") || cuentaEv.get(b) - cuentaEv.get(a));
+  const evento = eventos.includes(evElegido) ? evElegido : (eventos[0] || datos.evento);
+  const ofertas = bfAgruparOfertas(datos.promos, evento);
+  const selEv = eventos.length > 1 && <div className="card" style={{ marginBottom: 14, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}><b style={{ fontSize: 13.5 }}>Evento:</b>{eventos.map(e => <button key={e} className={"chip-btn" + (e === evento ? " on" : "")} style={e === evento ? { fontWeight: 800, borderColor: p.accent || "#111" } : {}} onClick={() => { setEvElegido(e); setAbierta(null); }}>{e}</button>)}</div>;
   const prodDe = (id) => datos.productos.find(x => Number(x.id) === id);
   const $ = (n) => "$" + Math.round(n || 0).toLocaleString("es-AR");
   const q = normTxt(busca.trim());
@@ -29976,12 +29984,13 @@ function BlackFridayDetalle({ p }) {
     key: of.key + "-" + x.id, nombre: x.nombre, marca: x.marca, precio: parseFloat(x.precio) || 0, stock: parseInt(x.stock) || 0, color: of.color, grupo: of.titulo,
     nxm: of.nxm, opciones: of.nxm ? [] : [...(of.local.size ? [{ tipo: "pct", pct: of.pct, medios: ["efectivo", "transferencia", "debito", "credito"].filter(k => of.local.has(k)) }] : []), ...(of.cuotas ? [{ tipo: "cuotas", pct: of.pctCuotas, cuotas: of.cuotas }] : [])],
   })));
-  if (!ofertas.length) return <div className="card" style={{ color: p.textMuted }}>{datos.error ? "No se pudieron leer las ofertas. Probá de nuevo." : "Todavía no hay ofertas de " + datos.evento + " activas. Se arman en “⚙️ Armar ofertas” y se activan con el botón negro de abajo."}</div>;
+  if (!ofertas.length) return <div className="card" style={{ color: p.textMuted }}>{datos.error ? "No se pudieron leer las ofertas. Probá de nuevo." : "Todavía no hay ofertas de " + evento + " activas. Se arman en “⚙️ Armar ofertas” y se activan con el botón negro de abajo."}</div>;
   return (
     <>
+      {selEv}
       <div className="card" style={{ marginBottom: 14 }}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <b style={{ fontSize: 15 }}>📋 {ofertas.length} ofertas · {totalProd} productos</b>
+          <b style={{ fontSize: 15 }}>📋 {evento}: {ofertas.length} ofertas · {totalProd} productos</b>
           {hasta && <span style={{ fontSize: 12.5, color: p.textMuted }}>{desde ? "del " + fch(desde) + " " : ""}hasta el {fch(hasta)} inclusive</span>}
           <input className="inp" style={{ flex: "1 1 220px", maxWidth: 340, marginLeft: "auto" }} placeholder="Buscar un producto para ver su oferta…" value={busca} onChange={e => setBusca(e.target.value)} />
           <button className="btn btn-p btn-sm" style={{ background: "#000", color: "#ff2a2a", borderColor: "#000" }} onClick={() => setVerEtiq(v => !v)}>🖨️ {verEtiq ? "Ocultar etiquetas" : "Etiquetas para imprimir"}</button>
@@ -29990,7 +29999,7 @@ function BlackFridayDetalle({ p }) {
           {ofertas.map(of => <button key={of.key} className="chip-btn" style={{ borderColor: of.color, color: of.color, fontWeight: 700 }} onClick={() => { setAbierta(of.key); setTimeout(() => { const el = document.getElementById("bfo-" + of.key); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); }}>{of.titulo} · {of.ids.length}</button>)}
         </div>
       </div>
-      {verEtiq && <div style={{ marginBottom: 14 }}><EtiquetasCyber p={p} lista={etiquetas} titulo={datos.evento} desde={desde} hasta={hasta} /></div>}
+      {verEtiq && <div style={{ marginBottom: 14 }}><EtiquetasCyber p={p} lista={etiquetas} titulo={evento} desde={desde} hasta={hasta} /></div>}
       {ofertas.map(of => {
         const fs = filas(of);
         if (q && !fs.length) return null;
@@ -31496,7 +31505,7 @@ const NAV_SECTIONS = [
     { id: "cocina", icon: "👨‍🍳", label: "Cocina", k: "comandas cocina pedidos gastronomia", soloGastro: true },
     { id: "presupuestos", icon: "🧾", label: "Presupuestos", k: "presupuesto cotizacion cotizar whatsapp pdf" },
     { id: "tienda-online", icon: "🛍️", label: "Tienda online", k: "tienda web online pedidos carrito ecommerce publicar catalogo" },
-    { id: "bf-ofertas", icon: "🏷️", label: "Ofertas Black Friday", k: "black friday ofertas detalle productos descuento etiquetas imprimir vendedoras cuotas" },
+    { id: "bf-ofertas", icon: "🏷️", label: "Ofertas vigentes", k: "ofertas vigentes navidad navideña black friday ofertas detalle productos descuento etiquetas imprimir vendedoras cuotas" },
     { id: "black-friday", icon: "🖤", label: "Black Friday", k: "ofertas black friday descuentos lentos parados quietos transferencia debito cuotas tienda locales promociones contador" },
     { id: "cyber", icon: "⚡", label: "Cyber Monday", k: "ofertas liquidacion black friday productos quietos lentos parados cuotas promociones", soloOriginal: true },
     { id: "ventas-online", icon: "🌐", label: "Ventas Online", k: "web tienda internet pedidos online" },
@@ -48930,7 +48939,7 @@ function AppWrapper() {
     if (id === "productividad") return <Productividad localId={local.id} paletaActual={paletaActual} />;
     if (id === "cupones") return <Cupones localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "promociones") return <Promociones paletaActual={paletaActual} />;
-    if (id === "bf-ofertas") return <div className="fade" style={{ textAlign: "left" }}><div className="ph"><div><div className="pt">🏷️ Ofertas Black Friday</div><div className="ps">qué oferta tiene cada producto, formas de pago y etiquetas</div></div></div><BlackFridayDetalle p={paletaActual || PALETA_CLARA} /></div>;
+    if (id === "bf-ofertas") return <div className="fade" style={{ textAlign: "left" }}><div className="ph"><div><div className="pt">🏷️ Ofertas vigentes</div><div className="ps">qué oferta tiene cada producto, formas de pago y etiquetas</div></div></div><BlackFridayDetalle p={paletaActual || PALETA_CLARA} /></div>;
     if (id === "black-friday") return <BlackFriday paletaActual={paletaActual} />;
     if (id === "cyber") return ES_NEGOCIO_ORIGINAL ? <PaginaCyber paletaActual={paletaActual} /> : <SinPermiso />;
     if (id === "club-wa") return <PaginaClubWa paletaActual={paletaActual} />;
