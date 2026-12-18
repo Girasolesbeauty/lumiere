@@ -103,18 +103,20 @@ router.get('/contenido', async (req, res) => {
     const fechaAR = (fh) => { const d = new Date(tienda.msAR(fh)); const f = new Date(d.getTime() - 3 * 3600e3); return f.getUTCDate() + '/' + (f.getUTCMonth() + 1); };
     const faltan = (ms) => Math.max(1, Math.ceil(ms / DIA));
     const ky = tienda.cyberDe(c);
+    // Nombre y emoji del evento (Cyber Monday, Black Friday, Oferta Navideña…)
+    const kyN = ky.nombre, kyE = /navid|christmas|xmas/i.test(kyN) ? '🎄' : /black/i.test(kyN) ? '🖤' : '⚡';
     if (ky.activo) {
       const ini = tienda.msAR(ky.desde), fin = tienda.msAR(ky.hasta) + 59999;
       const maxPct = Math.round(Math.max(0, ...promos.map(x => x.pct)));
-      if (ahora < ini && ini - ahora <= 10 * DIA) piezas.push({ tipo: 'cyber', dia: 'Hoy', destacado: true, emoji: '⚡', titulo: 'Se viene el Cyber Monday', sub: 'Arranca el ' + fechaAR(ky.desde) + ' · faltan ' + faltan(ini - ahora) + (faltan(ini - ahora) === 1 ? ' día' : ' días'), chips: ky.chips, productos: [],
-        texto: `⚡ *¡Se viene el Cyber Monday!* ⚡\n\nDel ${fechaAR(ky.desde)} al ${fechaAR(ky.hasta)}: *${ky.titulo}*.\n${ky.subtitulo}${ky.chips.length ? '\n\n' + ky.chips.map(x => '✅ ' + x).join('\n') : ''}\n\nFaltan ${faltan(ini - ahora)} ${faltan(ini - ahora) === 1 ? 'día' : 'días'}: armá tu lista desde ahora 📝 Y como sos del ${club}, te avisamos primero cuando arranque 💛` });
+      if (ahora < ini && ini - ahora <= 10 * DIA) piezas.push({ tipo: 'cyber', dia: 'Hoy', destacado: true, emoji: kyE, titulo: 'Se viene el ' + kyN, sub: 'Arranca el ' + fechaAR(ky.desde) + ' · faltan ' + faltan(ini - ahora) + (faltan(ini - ahora) === 1 ? ' día' : ' días'), chips: ky.chips, productos: [],
+        texto: `${kyE} *¡Se viene el ${kyN}!* ${kyE}\n\nDel ${fechaAR(ky.desde)} al ${fechaAR(ky.hasta)}: *${ky.titulo}*.\n${ky.subtitulo}${ky.chips.length ? '\n\n' + ky.chips.map(x => '✅ ' + x).join('\n') : ''}\n\nFaltan ${faltan(ini - ahora)} ${faltan(ini - ahora) === 1 ? 'día' : 'días'}: armá tu lista desde ahora 📝 Y como sos del ${club}, te avisamos primero cuando arranque 💛` });
       else if (ahora >= ini && ahora <= fin) {
         const ult = fin - ahora < DIA;
         const top = conStock.map(p => ({ p, pct: Math.round(Math.max(0, ...promos.filter(x => tienda.promoDe([x], p, x.pago)).map(x => x.pct))) })).filter(x => x.pct > 0)
           .sort((a, b) => b.pct - a.pct || (v30.get(b.p.id) || 0) - (v30.get(a.p.id) || 0)).slice(0, 4);
-        piezas.push({ tipo: 'cyber', dia: 'Hoy', destacado: true, emoji: '⚡', titulo: ult ? '¡Último día de Cyber!' : '¡Arrancó el Cyber Monday!', sub: (maxPct ? 'Hasta ' + maxPct + '% OFF' : ky.titulo) + ' · hasta el ' + fechaAR(ky.hasta), chips: ky.chips,
+        piezas.push({ tipo: 'cyber', dia: 'Hoy', destacado: true, emoji: kyE, titulo: ult ? '¡Último día de ' + kyN + '!' : '¡Arrancó el ' + kyN + '!', sub: (maxPct ? 'Hasta ' + maxPct + '% OFF' : ky.titulo) + ' · hasta el ' + fechaAR(ky.hasta), chips: ky.chips,
           productos: top.map(({ p, pct }) => ({ ...corto(p), precio_oferta: Math.round(p.precio * (1 - pct / 100)), pct })),
-          texto: `⚡ *${ult ? '¡ÚLTIMO DÍA DE CYBER MONDAY!' : '¡ARRANCÓ EL CYBER MONDAY!'}* ⚡\n\n${maxPct ? '*Hasta ' + maxPct + '% OFF*' : '*' + ky.titulo + '*'} hasta el ${fechaAR(ky.hasta)}.\n${ky.subtitulo}${top.length ? '\n\nAlgunas joyitas:\n' + top.map(({ p, pct }) => '• ' + p.nombre + ' — ~' + plata(p.precio) + '~ *' + plata(p.precio * (1 - pct / 100)) + '*').join('\n') : ''}${ky.chips.length ? '\n\n' + ky.chips.map(x => '✅ ' + x).join('\n') : ''}\n\n${ult ? '¡Se termina hoy! ⏰' : '¡Hasta agotar stock! 🏃‍♀️'}${linkTienda ? '\n\n🛍️ ' + linkTienda : ''}` });
+          texto: `${kyE} *${ult ? '¡ÚLTIMO DÍA DE ' + kyN.toUpperCase() + '!' : '¡ARRANCÓ EL ' + kyN.toUpperCase() + '!'}* ${kyE}\n\n${maxPct ? '*Hasta ' + maxPct + '% OFF*' : '*' + ky.titulo + '*'} hasta el ${fechaAR(ky.hasta)}.\n${ky.subtitulo}${top.length ? '\n\nAlgunas joyitas:\n' + top.map(({ p, pct }) => '• ' + p.nombre + ' — ~' + plata(p.precio) + '~ *' + plata(p.precio * (1 - pct / 100)) + '*').join('\n') : ''}${ky.chips.length ? '\n\n' + ky.chips.map(x => '✅ ' + x).join('\n') : ''}\n\n${ult ? '¡Se termina hoy! ⏰' : '¡Hasta agotar stock! 🏃‍♀️'}${linkTienda ? '\n\n🛍️ ' + linkTienda : ''}` });
       }
     }
     const adv = tienda.advientoDe(c), advHoy = tienda.advientoHoy(adv);

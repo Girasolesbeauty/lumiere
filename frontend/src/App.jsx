@@ -3473,10 +3473,10 @@ function ContadorEventoPOS() {
   useEffect(() => { API.get("/promociones/cyber-tienda").then(r => { if (r.data && r.data.en_curso) setCy(r.data.cyber); }).catch(() => {}); }, []);
   const t = useCuentaRegresiva(cy ? twCyHasta(cy.hasta) : null);
   if (!cy || !t.ms) return null;
-  const bf = twCyBF(cy);
+  const bf = twCyBF(cy), xm = twCyXM(cy);
   return (
-    <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12, padding: "10px 16px", borderRadius: 10, background: bf ? "#000" : "linear-gradient(90deg,#12002e,#3b0a8f)", color: bf ? "#ff2a2a" : "#e9d5ff", border: "1px solid " + (bf ? "#b30000" : "#7c3aed") }}>
-      <b style={{ letterSpacing: ".12em", fontSize: 13 }}>{bf ? "🖤" : "⚡"} {twCyNombre(cy).toUpperCase()}</b>
+    <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12, padding: "10px 16px", borderRadius: 10, background: bf ? "#000" : xm ? "linear-gradient(90deg,#0f3d2e,#7a0f1c)" : "linear-gradient(90deg,#12002e,#3b0a8f)", color: bf ? "#ff2a2a" : xm ? "#fdf3d7" : "#e9d5ff", border: "1px solid " + (bf ? "#b30000" : xm ? "#c9a227" : "#7c3aed") }}>
+      <b style={{ letterSpacing: ".12em", fontSize: 13 }}>{twCyEmoji(cy)} {twCyNombre(cy).toUpperCase()}</b>
       <span style={{ fontSize: 12.5, opacity: .9 }}>termina en</span>
       <span style={{ display: "flex", gap: 6, fontVariantNumeric: "tabular-nums" }}>{[[t.d, "días"], [t.h, "hs"], [t.m, "min"], [t.s, "seg"]].map(([v, u]) => <span key={u} style={{ background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, padding: "3px 8px", fontWeight: 900, fontSize: 15 }}>{twDos(v)}<small style={{ fontSize: 9.5, fontWeight: 600, marginLeft: 3, opacity: .75 }}>{u}</small></span>)}</span>
       <span style={{ fontSize: 12, opacity: .85, marginLeft: "auto" }}>Las ofertas ya se aplican solas al cobrar</span>
@@ -29059,13 +29059,14 @@ function CyberTienda({ temaPal }) {
         <div className="ct" style={{ margin: 0 }}>🛍️ Diseño del evento en la tienda online ({f.nombre || "Cyber Monday"})</div>
         {slug && <button className="btn btn-p" onClick={verComoQueda} title="Abre la tienda con el diseño Cyber, solo para vos">👀 Ver cómo va a quedar la tienda</button>}
       </div>
-      <div style={{ fontSize: 12, color: temaPal.textMuted, marginBottom: 12 }}>Portada violeta con cuenta regresiva, botón CYBER en el menú y los productos con descuento marcados con su %. Los clientes solo lo ven entre las fechas que pongas.</div>
+      <div style={{ fontSize: 12, color: temaPal.textMuted, marginBottom: 12 }}>Portada con cuenta regresiva (las dos se pueden apagar), botón con el nombre del evento en el menú y los productos con descuento marcados con su %. Los clientes solo lo ven entre las fechas que pongas.</div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}><Sw on={!!f.activo} toggle={() => set("activo", !f.activo)} /><b style={{ fontSize: 13 }}>Programar en la tienda</b></div>
       <div style={{ fontSize: 12, fontWeight: 700, color: estado[1], marginBottom: 14 }}>{estado[0]}{f.activo !== k.activo ? " · (guardá para aplicar)" : ""}</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         <span style={{ fontSize: 12, color: temaPal.textMuted, alignSelf: "center" }}>Atajos:</span>
         <button className="chip-btn" onClick={() => { const h = new Date(), dom = new Date(h); dom.setDate(h.getDate() + ((7 - h.getDay()) % 7)); const f2 = (x) => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); const dd = String(dom.getDate()); setF(x => ({ ...x, activo: true, nombre: "Black Friday", desde: f2(h) + "T00:00", hasta: f2(dom) + "T23:59", ceja: "Black Friday · hasta el domingo " + dd, titulo: /cyber/i.test(x.titulo || "") || !x.titulo ? "Hasta 50% OFF" : x.titulo })); }}>🖤 Black Friday (desde hoy hasta el domingo)</button>
         <button className="chip-btn" onClick={() => setF(x => ({ ...x, nombre: "Cyber Monday" }))}>⚡ Cyber Monday</button>
+        <button className="chip-btn" title="Diseño navideño, sin cuenta regresiva y sin portada grande: queda una fila en el inicio y su sector en el menú" onClick={() => { const h = new Date(), f2 = (x) => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); let fin = new Date(h.getFullYear(), 11, 24); if (fin < new Date(h.getFullYear(), h.getMonth(), h.getDate())) fin = new Date(h.getFullYear() + 1, 11, 24); setF(x => ({ ...x, nombre: "Oferta Navideña", desde: f2(h) + "T00:00", hasta: f2(fin) + "T23:59", ceja: "Oferta Navideña · hasta el 24 de diciembre", titulo: "Regalos con descuento", subtitulo: "Elegí tus regalos de Navidad con precios especiales.", boton: "Ver los regalos", chips: "Kits de regalo, Retiro en el local", contador: false, portada: false })); }}>🎄 Oferta Navideña</button>
       </div>
       <div className="g2">
         <div><label style={lbl}>Nombre del evento</label><input className="inp" value={f.nombre || ""} maxLength={30} placeholder="Cyber Monday, Black Friday, Hot Sale…" onChange={e => set("nombre", e.target.value)} /><div style={{ fontSize: 11, opacity: .7, marginTop: 3 }}>Sale en la barra de arriba y en el botón del menú.{/black/i.test(f.nombre || "") ? " Con «Black» la tienda se pone negra y dorada." : ""}</div></div>
@@ -29079,6 +29080,11 @@ function CyberTienda({ temaPal }) {
         <div><label style={lbl}>Etiquetas (separadas por coma, hasta 4)</label><input className="inp" value={f.chips} onChange={e => set("chips", e.target.value)} /></div>
         <div><label style={lbl}>Marcas que van primero (separadas por coma)</label><input className="inp" placeholder="Ej: BEK" value={f.marcas_primero || ""} onChange={e => set("marcas_primero", e.target.value)} /><div style={{ fontSize: 11, opacity: .7, marginTop: 3 }}>Sus ofertas y sus combos se ven primero en la tienda durante el Cyber.</div></div>
       </div>
+      <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginTop: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Sw on={f.contador !== false} toggle={() => set("contador", f.contador === false)} /><span style={{ fontSize: 13 }}><b>Cuenta regresiva</b><br /><span style={{ fontSize: 11.5, color: temaPal.textMuted }}>"Termina en…" en la barra de arriba y en la portada</span></span></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Sw on={f.portada !== false} toggle={() => set("portada", f.portada === false)} /><span style={{ fontSize: 13 }}><b>Portada grande en el inicio</b><br /><span style={{ fontSize: 11.5, color: temaPal.textMuted }}>Apagada: en el inicio va una fila con los productos del evento</span></span></div>
+      </div>
+      <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 8 }}>💡 Si el nombre tiene "Navideña", "Navidad" o "Christmas", la tienda se viste de rojo, verde y dorado. Con "Black" se viste de negro.</div>
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 14 }}>
         <button className="btn btn-p" disabled={guardando} onClick={guardar}>{guardando ? "Guardando..." : "Guardar"}</button>
         {aviso && <span style={{ fontSize: 12, color: aviso.startsWith("Error") ? "#c0392b" : temaPal.green }}>{aviso}</span>}
@@ -33472,6 +33478,31 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-cy-hero.bf .tw-cy-chips span{border-color:rgba(255,42,42,.45);color:#ff6b6b}
 .tw .tw-cy-hero.bf .tw-cy-btn{background:#e10600;color:#fff}
 .tw-cy-hero.bf .tw-cy-rayo{fill:#ff2a2a}
+/* Oferta Navideña: rojo, verde pino y dorado, nieve que cae en vez de chispas neón */
+.tw-cy-barra.xm{background:linear-gradient(90deg,#0f3d2e,#7a0f1c,#0f3d2e)!important;color:#fdf3d7!important}
+.tw .tw-nav .tw-cy-nav.xm{background:linear-gradient(135deg,#b3122e,#7a0f1c);color:#fff4d6;border:1px solid #c9a227;box-shadow:0 0 0 0 rgba(201,162,39,.5);animation:twXmBrillo 2.6s ease-in-out infinite}
+@keyframes twXmBrillo{50%{box-shadow:0 0 12px 1px rgba(201,162,39,.55)}}
+.tw-xm .tw-etq.tw-cy-badge{background:linear-gradient(135deg,#c8102e,#8f0c22);color:#fff;border:0}
+.tw-xm .tw-cy-ico{display:none}
+.tw-xm .tw-cy-cinta em,.tw-xm .tw-cy-flot em{background:linear-gradient(135deg,#c8102e,#8f0c22)}
+.tw-cy-fila .tw-sec-t h3{color:#9b1026}
+.tw-cy-fila .tw-sec-t button{color:#0f3d2e}
+.tw-cy-hero.xm{background:radial-gradient(120% 120% at 0% 0%,#1d5c43 0%,#0f3d2e 45%,#08251b 100%)}
+.tw-cy-hero.xm .tw-cy-fondo .o1{background:#c8102e;opacity:.4}.tw-cy-hero.xm .tw-cy-fondo .o2{background:#c9a227;opacity:.3}
+.tw-cy-hero.xm .tw-cy-piso,.tw-cy-hero.xm .tw-cy-rayo{display:none}
+.tw-cy-hero.xm .tw-cy-fondo b{width:5px;height:5px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.9);animation:twXmNieve 7s linear var(--d) infinite;top:-6px}
+@keyframes twXmNieve{0%{transform:translate(0,0);opacity:0}10%{opacity:.9}100%{transform:translate(18px,420px);opacity:0}}
+.tw-cy-hero.xm .tw-cy-ceja{color:#f3d27a;border-color:rgba(243,210,122,.5)}
+.tw-cy-hero.xm .tw-cy-vivo{background:#f3d27a;box-shadow:0 0 0 0 rgba(243,210,122,.7)}
+.tw .tw-cy-hero.xm .tw-cy-tit{background:linear-gradient(90deg,#f3d27a,#fff4d6,#c9a227,#f3d27a);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent}
+.tw-cy-hero.xm .tw-cy-hasta{background:#c8102e;color:#fff;animation-name:twXmLate}
+@keyframes twXmLate{0%,100%{box-shadow:0 0 0 0 rgba(243,210,122,.55)}50%{box-shadow:0 0 0 7px rgba(243,210,122,0)}}
+.tw-cy-hero.xm .tw-cy-reloj div{border-color:rgba(243,210,122,.45);color:#fff4d6}
+.tw-cy-hero.xm .tw-cy-chips span{border-color:rgba(243,210,122,.45);color:#fdf3d7}
+.tw .tw-cy-hero.xm .tw-cy-btn{background:#c8102e;color:#fff;box-shadow:0 0 22px rgba(243,210,122,.4)}
+.tw-cy-hero.xm .tw-cy-pack{border-color:#c9a227;background:rgba(201,162,39,.12)}
+.tw-cy-hero.xm .tw-cy-pack b{background:#c8102e;color:#fff}
+.tw-cy-hero.xm .tw-cy-pack strong{color:#f3d27a}
 .tw-cy-vista{position:fixed;left:12px;right:12px;bottom:12px;z-index:400;background:#12002e;color:#e9d5ff;border:1px solid #7c3aed;border-radius:14px;padding:10px 14px;font-size:12.5px;line-height:1.4;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 @media (min-width:700px){.tw-cy-vista{left:auto;max-width:420px}}
 @media (prefers-reduced-motion:reduce){.tw-cy-hero::after,.tw-cy-hero *{animation:none!important}}
@@ -35547,10 +35578,13 @@ const twMejorPct = (promos, p) => (promos || []).reduce((m, x) => { const ok = x
 // Nombre del evento (Cyber Monday, Black Friday…) y si va con el diseño negro con letras rojas
 const twCyNombre = (cy) => String((cy && cy.nombre) || "Cyber Monday");
 const twCyBF = (cy) => /black/i.test(twCyNombre(cy));
-const twCyCorto = (cy) => { const n = twCyNombre(cy).toUpperCase(); return n.length <= 12 ? n : n.split(" ")[0]; };
+// Diseño navideño (Oferta Navideña, Navidad, Christmas Sale…): rojo, verde y dorado, con nieve en vez de rayos
+const twCyXM = (cy) => /navid|christmas|xmas/i.test(twCyNombre(cy));
+const twCyEmoji = (cy) => twCyXM(cy) ? "🎄" : twCyBF(cy) ? "🖤" : "⚡";
+const twCyCorto = (cy) => { const n = twCyNombre(cy).toUpperCase(); return n.length <= 16 ? n : n.split(" ")[0]; };
 function TwCyberBarra({ cy }) {
-  const t = useCuentaRegresiva(twCyHasta(cy.hasta));
-  return <div className={"tw-anuncio tw-cy-barra" + (twCyBF(cy) ? " bf" : "")} aria-live="off"><div><span>{twCyBF(cy) ? "🖤 " : "⚡ "}<span className="tw-cy-bl">{twCyNombre(cy).toUpperCase()}</span><span className="tw-cy-bc">{twCyCorto(cy).split(" ")[0]}</span>{" · "}{String(cy.titulo || "").toUpperCase()}{t.ms ? <>{" · "}<span className="tw-cy-bl">TERMINA EN </span>{t.d ? t.d + "D " : ""}{twDos(t.h)}:{twDos(t.m)}:{twDos(t.s)}</> : null}</span></div></div>;
+  const t = useCuentaRegresiva(cy.contador === false ? null : twCyHasta(cy.hasta));
+  return <div className={"tw-anuncio tw-cy-barra" + (twCyBF(cy) ? " bf" : "") + (twCyXM(cy) ? " xm" : "")} aria-live="off"><div><span>{twCyEmoji(cy) + " "}<span className="tw-cy-bl">{twCyNombre(cy).toUpperCase()}</span><span className="tw-cy-bc">{twCyXM(cy) ? twCyCorto(cy) : twCyCorto(cy).split(" ")[0]}</span>{" · "}{String(cy.titulo || "").toUpperCase()}{t.ms ? <>{" · "}<span className="tw-cy-bl">TERMINA EN </span>{t.d ? t.d + "D " : ""}{twDos(t.h)}:{twDos(t.m)}:{twDos(t.s)}</> : null}</span></div></div>;
 }
 // ── Halloween en la tienda ──
 // ── Calendario de Adviento "Navidad en Nueva York": la fachada de un edificio clásico de la Quinta Avenida, toda
@@ -36737,7 +36771,7 @@ function TwCyberHero({ cy, onVer, prods = [], foto, maxPct = 0, packs = [], onPa
   const t = useCuentaRegresiva(twCyHasta(cy.hasta));
   const flot = prods.slice(0, 5), cinta = prods.length >= 4 ? [...prods, ...prods] : [];
   return (
-    <section className={"tw-cy-hero" + (flot.length >= 3 ? " con-fotos" : "") + (twCyBF(cy) ? " bf" : "")} aria-label={twCyNombre(cy)}>
+    <section className={"tw-cy-hero" + (flot.length >= 3 ? " con-fotos" : "") + (twCyBF(cy) ? " bf" : "") + (twCyXM(cy) ? " xm" : "")} aria-label={twCyNombre(cy)}>
       <div className="tw-cy-fondo" aria-hidden="true"><i className="o1" /><i className="o2" /><div className="tw-cy-piso" />
         {Array.from({ length: 14 }, (_, k) => <b key={k} style={{ "--x": ((k * 37) % 100) + "%", "--y": ((k * 53) % 70) + "%", "--d": (k % 5) * .7 + "s" }} />)}
       </div>
@@ -36746,7 +36780,7 @@ function TwCyberHero({ cy, onVer, prods = [], foto, maxPct = 0, packs = [], onPa
         <h2 className="tw-cy-tit">{cy.titulo}</h2>
         {maxPct >= 10 && !/%/.test(cy.titulo || "") && <div className="tw-cy-hasta"><small>hasta</small><b>{Math.round(maxPct)}%</b><small>OFF</small></div>}
         {cy.subtitulo && <p className="tw-cy-sub">{cy.subtitulo}</p>}
-        {t.ms > 0 && <div className="tw-cy-reloj" role="timer" aria-label="Tiempo que queda">{[[t.d, "días"], [t.h, "horas"], [t.m, "min"], [t.s, "seg"]].map(([n, l]) => <div key={l}><b key={n}>{twDos(n)}</b><small>{l}</small></div>)}</div>}
+        {t.ms > 0 && cy.contador !== false && <div className="tw-cy-reloj" role="timer" aria-label="Tiempo que queda">{[[t.d, "días"], [t.h, "horas"], [t.m, "min"], [t.s, "seg"]].map(([n, l]) => <div key={l}><b key={n}>{twDos(n)}</b><small>{l}</small></div>)}</div>}
         <button className="tw-cy-btn" onClick={onVer}>{cy.boton || "Ver ofertas"} <span aria-hidden="true">→</span></button>
         {packs.map(pk => <button key={pk.id} className="tw-cy-pack" onClick={() => onPack(pk)}><b>{pk.cantidad}x{pk.paga}</b><span><strong>{pk.nombre.replace(/^\d+x\d+\s*(en\s*)?/i, "") || "Promo " + pk.cantidad + "x" + pk.paga}</strong><small>{twPackPremio(pk)} · elegí las que quieras</small></span><i aria-hidden="true">→</i></button>)}
         {(cy.chips || []).length > 0 && <div className="tw-cy-chips">{cy.chips.map(c => <span key={c}>{c}</span>)}</div>}
@@ -38806,6 +38840,8 @@ function TiendaPublica({ slug }) {
   const cyHeroTodos = tienda.cyber ? visibles.map(p => ({ ...p, cyPct: twMejorPct(promosLid, p) })).filter(p => p.cyPct > 0) : [];
   const cyHeroProds = cyHeroTodos.filter(p => p.foto && !agotado(p)).sort((a, b) => cyMarca(a) - cyMarca(b) || (a.rk || 1e9) - (b.rk || 1e9) || b.cyPct - a.cyPct).slice(0, 10);
   const cyHeroMax = cyHeroTodos.reduce((m, p) => Math.max(m, p.cyPct), 0);
+  // Sin portada grande: una fila con los productos del evento en el inicio (los que tienen stock, mismo orden)
+  const cyFila = cyHeroTodos.filter(p => !agotado(p)).sort((a, b) => cyMarca(a) - cyMarca(b) || (a.rk || 1e9) - (b.rk || 1e9) || b.cyPct - a.cyPct).slice(0, 16);
   const filasPortada = (tienda.filas || []).map(f => ({ ...f, items: f.productos.map(id => lista0.find(p => p.id === id)).filter(p => p && !agotado(p)) })).filter(f => f.items.length);
   // Cuotas sin interes de GoCuotas en cada tarjeta (con su descuento si tiene)
   const tarjeta = (p) => <TwTarjeta key={p.id} cyPct={tienda.cyber ? twMejorPct(promosLid, p) : 0} cyGral={tienda.cyber ? twMejorPct(promosLid.filter(x => !x.pago), p) : 0} cyTransf={tienda.cyber ? twPctCon(promosLid, p, "transferencia") : 0} cyEfec={tienda.cyber ? twPctCon(promosLid, p, "retiro") : 0} goc={tienda.pagos && tienda.pagos.gocuotas && !twSinGoCuotas(promosLid, p) && !(tienda.packs || []).some(pk => pk.tipo === "nxm" && pk.productos.includes(p.id)) ? { min: tienda.pagos.gocuotas_minimo || 0 } : null} pack={twPackDe(tienda.packs, p)} adv={advEn(p) && !(tienda.cyber && twMejorPct(promosLid, p) > 0) ? { pct: advHoyD.pct, txt: advTxt } : null} p={p} base={base} sin={agotado(p)} preventa={esPreventa(p)} llega={esPreventa(p) ? llegaDe(p) : null} fav={favs.includes(p.id)} onFav={toggleFav} onAbrir={abrir} onAgregar={(x, el) => agregar(x, null, 1, el)} />;
@@ -39415,7 +39451,7 @@ function TiendaPublica({ slug }) {
   })();
 
   return (
-    <div className={"tw" + (vistaTk ? " en-vista" : "") + (tienda.cyber && twCyBF(tienda.cyber) ? " tw-bf" : "")} style={{ "--c": color }}><style>{CSS_TIENDA}</style>
+    <div className={"tw" + (vistaTk ? " en-vista" : "") + (tienda.cyber && twCyBF(tienda.cyber) ? " tw-bf" : "") + (tienda.cyber && twCyXM(tienda.cyber) ? " tw-xm" : "")} style={{ "--c": color }}><style>{CSS_TIENDA}</style>
       {vistaTk && <div className="tw-vista-barra" role="status"><span>👁️ Viendo la tienda como <b>{miCuenta ? String(miCuenta.nombre || "el cliente") : "el cliente"}</b> · solo para mirar</span><button onClick={salirVista}>Salir</button></div>}
       {cabecera}
       {!amigaInfo && twMultHoy(tienda.puntos_dia) && (() => {
@@ -39438,7 +39474,7 @@ function TiendaPublica({ slug }) {
             <button className={!enLista ? "on" : ""} onClick={irInicio}>Inicio</button>
             {tienda.adviento && <button className="tw-hw-nav tw-adv-nav" onClick={() => { irCat(""); setTimeout(() => { const el = document.getElementById("tw-adviento"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); }}>🎄 ADVIENTO</button>}
             {tienda.halloween && hwLook.length > 0 && <button className={"tw-hw-nav" + (cat === "halloween" && !q ? " on" : "")} onClick={() => irCat("halloween")}>🎃 HALLOWEEN</button>}
-            {tienda.cyber && <button className={"tw-cy-nav" + (cat === "cyber" && !q ? " on" : "") + (twCyBF(tienda.cyber) ? " bf" : "")} onClick={() => irCat("cyber")}>{twCyCorto(tienda.cyber)}</button>}
+            {tienda.cyber && <button className={"tw-cy-nav" + (cat === "cyber" && !q ? " on" : "") + (twCyBF(tienda.cyber) ? " bf" : "") + (twCyXM(tienda.cyber) ? " xm" : "")} onClick={() => irCat("cyber")}>{twCyXM(tienda.cyber) ? "🎄 " : ""}{twCyCorto(tienda.cyber)}</button>}
             {(tienda.packs || []).filter(pk => pk.tipo === "nxm").map(pk => <button key={pk.id} className={"tw-cy-nav" + (cat === "pack:" + pk.id && !q ? " on" : "") + (tienda.cyber && twCyBF(tienda.cyber) ? " bf" : "")} onClick={() => irCat("pack:" + pk.id)}>🎁 {pk.cantidad}x{pk.paga}</button>)}
             <button className={cat === "*" && !q ? "on" : ""} onClick={() => irCat("*")}>Todo</button>
             {tienda.regalos && (tienda.regalos.giftcards
@@ -39480,7 +39516,7 @@ function TiendaPublica({ slug }) {
         ) : enLista ? (
           <>
             <div className="tw-lista-cab">
-              <div><h1>{q ? "“" + busca.trim() + "”" : cat === "*" && filtros.ingrediente && !filtros.tipo && !filtros.piel && !filtros.necesidad ? "Con " + ((TW_ING_OP.find(o => o[0] === filtros.ingrediente) || ["", ""])[1]) : cat === "*" && filtros.piel && !filtros.tipo && !filtros.necesidad ? "Piel " + (TW_FILTROS[1].op.find(o => o[0] === filtros.piel) || ["", ""])[1].toLowerCase() : cat === "*" && filtros.necesidad && !filtros.tipo && !filtros.piel ? (TW_FILTROS[2].op.find(o => o[0] === filtros.necesidad) || ["", ""])[1] : cat === "*" ? "Todos los productos" : packCat ? "🎁 " + (packCat.tipo === "nxm" ? (/^\d+x\d+/.test(packCat.nombre) ? packCat.nombre : packCat.cantidad + "x" + packCat.paga + " · " + packCat.nombre) + ": elegí " + packCat.cantidad + " y " + twPackPremio(packCat) : packCat.nombre + ": " + packCat.cantidad + " o más = " + packCat.pct + "% OFF") : cat === "preventa" ? "⏳ " + tienda.preventa.titulo : cat === "favoritos" ? "❤️ Tus favoritos" : bannerCat ? (bannerCat.titulo || "Elegidos para vos") : cat === "halloween" ? "🎃 Tu look de Halloween" : cat === "cyber" ? (twCyBF(tienda.cyber) ? "🖤 Ofertas " : "⚡ Ofertas ") + twCyNombre(tienda.cyber) : cat === "ofertas" ? "Ofertas" : cat === "adviento" ? "🎄 Oferta del día " + (advHoyD ? advHoyD.dia : "") + " · " + (advHoyD ? advHoyD.pct : "") + "% OFF" : cat === "mini" ? "Mini size" : cat === "reingreso" ? reingreso.nombre : sector ? sector.nombre : cat.startsWith("m:") ? cat.slice(2) : cat}</h1><div style={{ color: "#666", fontSize: 14, marginTop: 4, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{sector && !q && lista.length === 0 && combosSector(sector).length > 0 ? combosSector(sector).length + (combosSector(sector).length === 1 ? " kit" : " kits") : lista.length + " " + (lista.length === 1 ? "producto" : "productos")}
+              <div><h1>{q ? "“" + busca.trim() + "”" : cat === "*" && filtros.ingrediente && !filtros.tipo && !filtros.piel && !filtros.necesidad ? "Con " + ((TW_ING_OP.find(o => o[0] === filtros.ingrediente) || ["", ""])[1]) : cat === "*" && filtros.piel && !filtros.tipo && !filtros.necesidad ? "Piel " + (TW_FILTROS[1].op.find(o => o[0] === filtros.piel) || ["", ""])[1].toLowerCase() : cat === "*" && filtros.necesidad && !filtros.tipo && !filtros.piel ? (TW_FILTROS[2].op.find(o => o[0] === filtros.necesidad) || ["", ""])[1] : cat === "*" ? "Todos los productos" : packCat ? "🎁 " + (packCat.tipo === "nxm" ? (/^\d+x\d+/.test(packCat.nombre) ? packCat.nombre : packCat.cantidad + "x" + packCat.paga + " · " + packCat.nombre) + ": elegí " + packCat.cantidad + " y " + twPackPremio(packCat) : packCat.nombre + ": " + packCat.cantidad + " o más = " + packCat.pct + "% OFF") : cat === "preventa" ? "⏳ " + tienda.preventa.titulo : cat === "favoritos" ? "❤️ Tus favoritos" : bannerCat ? (bannerCat.titulo || "Elegidos para vos") : cat === "halloween" ? "🎃 Tu look de Halloween" : cat === "cyber" ? twCyEmoji(tienda.cyber) + (twCyXM(tienda.cyber) ? " " : " Ofertas ") + twCyNombre(tienda.cyber) : cat === "ofertas" ? "Ofertas" : cat === "adviento" ? "🎄 Oferta del día " + (advHoyD ? advHoyD.dia : "") + " · " + (advHoyD ? advHoyD.pct : "") + "% OFF" : cat === "mini" ? "Mini size" : cat === "reingreso" ? reingreso.nombre : sector ? sector.nombre : cat.startsWith("m:") ? cat.slice(2) : cat}</h1><div style={{ color: "#666", fontSize: 14, marginTop: 4, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{sector && !q && lista.length === 0 && combosSector(sector).length > 0 ? combosSector(sector).length + (combosSector(sector).length === 1 ? " kit" : " kits") : lista.length + " " + (lista.length === 1 ? "producto" : "productos")}
                 {q && <button className="tw-compartir-sec" onClick={() => compartirSeccion("“" + busca.trim() + "”")}>{seccionCopiada ? "✓ Link copiado" : "🔗 Compartir"}</button>}
                 {!q && cat && cat !== "favoritos" && <button className="tw-compartir-sec" onClick={() => compartirSeccion(cat === "preventa" ? tienda.preventa.titulo : sector ? sector.nombre : cat === "*" ? "Todos los productos" : cat === "ofertas" ? "Ofertas" : cat === "adviento" ? "Oferta del día del Calendario de Adviento" : cat === "mini" ? "Mini size" : cat === "reingreso" ? reingreso.nombre : cat.startsWith("m:") ? cat.slice(2) : cat)}>{seccionCopiada ? "✓ Link copiado" : "🔗 Compartir"}</button>}</div></div>
               {!(sector && !q && lista.length === 0 && combosSector(sector).length > 0) && <select value={orden} onChange={e => setOrden(e.target.value)} aria-label="Ordenar">{TW_ORDEN.map(([k, t]) => <option key={k} value={k}>Ordenar: {t}</option>)}</select>}
@@ -39532,7 +39568,8 @@ function TiendaPublica({ slug }) {
               </div>
             </div>, document.body)}
             {advLista.length > 0 && <TwFila clase="tw-adv-fila" titulo={"🎄 En oferta hoy · " + advHoyD.pct + "% OFF"} sub={<div className="tw-pre-txt">La sorpresa del día {advHoyD.dia} del Calendario de Adviento · solo hoy</div>} items={advLista} onVerTodo={() => { irCat("adviento"); try { window.scrollTo({ top: 0 }); } catch (x) {} }} render={tarjeta} />}
-            {tienda.cyber && <TwCyberHero cy={tienda.cyber} onVer={() => irCat("cyber")} foto={foto} prods={cyHeroProds} maxPct={cyHeroMax} packs={(tienda.packs || []).filter(pk => pk.tipo === "nxm")} onPack={(pk) => irCat("pack:" + pk.id)} />}
+            {tienda.cyber && tienda.cyber.portada === false && <TwFila clase="tw-cy-fila" titulo={twCyEmoji(tienda.cyber) + " " + twCyNombre(tienda.cyber)} sub={(tienda.cyber.titulo || tienda.cyber.subtitulo) ? <div className="tw-pre-txt">{[tienda.cyber.titulo, tienda.cyber.subtitulo].filter(Boolean).join(" · ")}</div> : null} items={cyFila} onVerTodo={() => { irCat("cyber"); try { window.scrollTo({ top: 0 }); } catch (x) {} }} render={tarjeta} />}
+            {tienda.cyber && tienda.cyber.portada !== false && <TwCyberHero cy={tienda.cyber} onVer={() => irCat("cyber")} foto={foto} prods={cyHeroProds} maxPct={cyHeroMax} packs={(tienda.packs || []).filter(pk => pk.tipo === "nxm")} onPack={(pk) => irCat("pack:" + pk.id)} />}
             {tienda.halloween && !tienda.cyber && <TwHwHero hw={tienda.halloween} hayLook={hwLook.length > 0} onJugar={() => setHwJuego(true)} onVer={() => irCat("halloween")} />}
             {tienda.halloween && <TwFila clase="tw-hw-fila" titulo="🎃 Para tu disfraz" items={hwDisfraz} onVerTodo={() => irCat("halloween")} render={tarjeta} />}
             {tienda.halloween && <TwFila clase="tw-hw-fila" titulo="🧖 Después de la fiesta" sub={<div className="tw-pre-txt">Para sacarte todo el maquillaje y cuidar tu piel</div>} items={hwDespues} onVerTodo={() => irCat("halloween")} render={tarjeta} />}
