@@ -440,6 +440,7 @@ router.get('/', async (req, res) => {
   try {
     const { activas, vigentes } = req.query;
     if (req.query.con_dia === '1') await asegurarPlan().catch(() => {});
+    await require('../lib/tienda').repararAdviento();
     let q = 'SELECT * FROM promociones WHERE 1=1';
     // Punto de Venta y Buscar precio: sin las ofertas que son solo de la tienda online (ej. Black Friday con Mercado Pago)
     if (req.query.con_dia === '1') q += ' AND solo_tienda IS NOT TRUE';
