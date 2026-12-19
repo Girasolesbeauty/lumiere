@@ -23356,15 +23356,24 @@ function CierreCaja({ localId, usuario, paletaActual }) {
   const descargarImagen = async (ref = resumenRef, nombreArchivo = "cierre-" + fecha) => {
     if (!ref.current) return;
     try {
-      const { default: html2canvas } = await import("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.esm.js");
+      const { default: html2canvas } = await import("html2canvas");
+      // En el celular el lienzo tiene un tope de tamaño (si se pasa, sale vacío): la escala se ajusta a lo que entra
+      const el = ref.current, w = el.offsetWidth || 1, h = el.scrollHeight || 1;
+      const scale = Math.max(1, Math.min(2, Math.sqrt(15000000 / (w * h)), 16000 / Math.max(w, h)));
       // En la copia que arma html2canvas las animaciones de entrada vuelven a arrancar y las tarjetas salen a medio
       // aparecer (transparentes): se apagan para que la imagen salga como se ve en pantalla
-      const canvas = await html2canvas(ref.current, { backgroundColor: temaPal.bg, scale: 2, ignoreElements: el => el.classList && el.classList.contains("no-captura"),
+      const canvas = await html2canvas(el, { backgroundColor: temaPal.bg, scale, logging: false, ignoreElements: x => x.classList && x.classList.contains("no-captura"),
         onclone: (doc) => { const st = doc.createElement("style"); st.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; }"; doc.head.appendChild(st); } });
-      const link = document.createElement("a");
-      link.download = nombreArchivo + ".png";
-      link.href = canvas.toDataURL("image/png");
-      link.click();
+      const blob = await new Promise((ok, mal) => canvas.toBlob(b => b ? ok(b) : mal(new Error("no se pudo armar la imagen")), "image/png"));
+      const nombre = nombreArchivo + ".png";
+      // Celular: se abre el menú de compartir (ahí está "Guardar imagen" o mandarlo por WhatsApp). En la compu se descarga
+      const f = new File([blob], nombre, { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [f] }) && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+        try { await navigator.share({ files: [f], title: nombre }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+      }
+      const url = URL.createObjectURL(blob), link = document.createElement("a");
+      link.href = url; link.download = nombre; document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) {
       alert("Error al generar imagen: " + e.message);
     }
