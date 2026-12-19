@@ -4633,6 +4633,15 @@ function POS({ localId, usuario, paletaActual }) {
       if (!yaPago) { setCobroMP({ monto: Math.round(restaPagar * 100) / 100 }); return; }
       if (Math.abs(yaPago.monto - restaPagar) >= 0.01) return setMensaje("⚠️ El cliente ya pagó " + fmt(yaPago.monto) + " por Mercado Pago (pago N° " + yaPago.payment_id + ") y el total ahora es " + fmt(restaPagar) + ". Dejá el ticket como estaba para registrar la venta.");
     }
+    // Pedido web cargado en la caja pero en el carrito ya no queda ninguno de sus productos (ej: se los sacaron y
+    // se cobra otra compra del mismo cliente): se pregunta antes de dar el pedido por entregado con esta venta
+    let refVenta = referenciaVenta;
+    let pedidoVinc = pedidoWeb && referenciaVenta === "Tienda web " + pedidoWeb.codigo ? pedidoWeb : null;
+    if (pedidoVinc && !preventa && !cart.some(i => i.tienda_pedido)) {
+      if (!confirm("⚠️ En el carrito ya no está ninguno de los productos del pedido web N° " + nroPedido(pedidoVinc) + " de " + pedidoVinc.nombre + ".\n\n¿Esta venta es el cobro de ese pedido?\n\nAceptar: el pedido queda entregado con esta venta.\nCancelar: se cobra como una venta aparte y el pedido sigue en la caja para cobrarlo después.")) {
+        pedidoVinc = null; refVenta = ""; setPedidoWeb(null); setReferenciaVenta("");
+      }
+    }
     const mpPago = medioPagoSel?.mp_qr && !pagoMixto ? mpPagoRef.current : null;
     const conPagoAhora = preventa && (tipoReserva === "sena" || pagoPreventa > 0);
     setLoading(true);
@@ -4658,13 +4667,13 @@ function POS({ localId, usuario, paletaActual }) {
         gift_card_id: giftCardAplicada && montoAplicadoGC > 0 ? giftCardAplicada.id : null,
         gift_card_ya_canjeada: !!(giftCardAplicada && giftCardAplicada.ya_canjeada),
         insumos_usados: (!preventa && insumosPosActivo) ? Object.values(insumosSel).filter(v => v && v !== "ninguna").map(v => parseInt(v)) : [],
-        referencia: (mpPago ? "Mercado Pago " + mpPago.payment_id : referenciaVenta) || null,
+        referencia: (mpPago ? "Mercado Pago " + mpPago.payment_id : refVenta) || null,
         usuario_id: usuario?.id || null, usuario_nombre: usuario?.nombre || null,
         justificaciones_stock: justificacionesStock
       });
       if (mpPago) mpPagoRef.current = null;
       // Si la venta salio de un pedido de la tienda web, queda entregado
-      const tiendaId = (pedidoWeb && referenciaVenta === "Tienda web " + pedidoWeb.codigo ? pedidoWeb.id : null) || (cart.find(i => i.tienda_pedido) || {}).tienda_pedido;
+      const tiendaId = (pedidoVinc ? pedidoVinc.id : null) || (cart.find(i => i.tienda_pedido) || {}).tienda_pedido;
       if (tiendaId) API.put("/tienda/pedidos/" + tiendaId + "/vendido", { venta_id: ventaRes.data.id }).catch(() => {});
       setPedidoWeb(null);
       // Si la venta salio de un turno de la agenda, el turno queda cobrado (y atendido)
