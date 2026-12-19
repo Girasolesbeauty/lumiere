@@ -233,6 +233,17 @@ let PERMISOS_ACTUALES = [];
 let ES_JEFE_ACTUAL = false;
 // El estilo Girasoles (colores y collage) es solo del negocio original; los negocios clientes no lo ven
 let ES_NEGOCIO_ORIGINAL = false;
+// Bip del lector al traspasar: agudo y corto si entró, grave si no (código desconocido o sin stock)
+let bipTrCtx = null;
+function bipTraspaso(ok) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
+    bipTrCtx = bipTrCtx || new Ctx(); const c = bipTrCtx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+    o.type = ok ? "sine" : "square"; o.frequency.value = ok ? 1320 : 220;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(ok ? 0.18 : 0.08, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + (ok ? 0.12 : 0.28));
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.3);
+  } catch (e) { /* sin audio */ }
+}
 const puedeHacer = (clave) => ES_JEFE_ACTUAL || PERMISOS_ACTUALES.includes(clave);
 const nombreLocal = (id) => NOMBRES_LOCALES[Number(id)] || NOMBRES_LOCALES[1];
 // Un color fuerte por local (para que en los pedidos se note a simple vista de que local es cada uno)
@@ -9263,8 +9274,13 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
   const [cargandoTraspasos, setCargandoTraspasos] = useState(false);
   const [showNuevoTraspaso, setShowNuevoTraspaso] = useState(false);
   const [buscarProdTraspaso, setBuscarProdTraspaso] = useState("");
-  const [prodTraspaso, setProdTraspaso] = useState(null);
-  const [cantidadTraspaso, setCantidadTraspaso] = useState(1);
+  // Traspaso por escaneo: se escanean (o buscan) los productos uno atrás del otro y se mandan todos juntos
+  const [itemsTr, setItemsTr] = useState([]); // [{ pr, qty }]
+  const [detalleTr, setDetalleTr] = useState(null); // id del producto que se muestra en la ficha
+  const [avisoTr, setAvisoTr] = useState(null); // { ok, txt }
+  const [fotosTr, setFotosTr] = useState({}); // id -> imagen (o null si no tiene)
+  const [enviandoTr, setEnviandoTr] = useState(false);
+  const scanTrRef = useRef(null);
   const [notasTraspaso, setNotasTraspaso] = useState("");
   const [recibiendoTraspaso, setRecibiendoTraspaso] = useState(null);
   const [cantidadRecibidaInput, setCantidadRecibidaInput] = useState("");
@@ -9306,19 +9322,68 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
 
   const localDestinoTraspaso = Number(localId) === 2 ? 1 : 2;
 
+  const stockOrigenTr = (pr) => Number((Number(localId) === 2 ? pr.stock_ush : pr.stock_rg) || 0);
+  const cerrarNuevoTr = () => { setShowNuevoTraspaso(false); setItemsTr([]); setDetalleTr(null); setAvisoTr(null); setBuscarProdTraspaso(""); setNotasTraspaso(""); };
+  const verFotoTr = (id) => {
+    if (fotosTr[id] !== undefined) return;
+    setFotosTr(m => ({ ...m, [id]: null }));
+    API.get("/productos/" + id + "/imagen").then(r => setFotosTr(m => ({ ...m, [id]: r.data?.imagen || null }))).catch(() => {});
+  };
+  // Suma un producto a la lista (si ya estaba, una unidad más). Avisa si no alcanza el stock de este local.
+  const agregarTr = (pr) => {
+    const ya = itemsTr.find(i => i.pr.id === pr.id), stock = stockOrigenTr(pr), qty = (ya ? ya.qty : 0) + 1;
+    setBuscarProdTraspaso(""); setDetalleTr(pr.id); verFotoTr(pr.id);
+    if (qty > stock) { bipTraspaso(false); setAvisoTr({ ok: false, txt: stock > 0 ? "Acá solo hay " + stock + " de " + pr.nombre : "No hay stock de " + pr.nombre + " en " + nombreLocal(localId) }); }
+    else {
+      bipTraspaso(true); setAvisoTr({ ok: true, txt: "✓ " + pr.nombre + (qty > 1 ? " · van " + qty : "") });
+      setItemsTr(prev => ya ? prev.map(i => i.pr.id === pr.id ? { ...i, qty } : i) : [{ pr, qty: 1 }, ...prev]);
+    }
+    setTimeout(() => scanTrRef.current?.focus(), 0);
+  };
+  const sugerenciasTr = (() => {
+    const q = buscarProdTraspaso.trim().toLowerCase(); if (!q) return [];
+    return productos.filter(pr => (pr.nombre || "").toLowerCase().includes(q) || (pr.marca || "").toLowerCase().includes(q) || String(pr.codigo_barras || "").includes(q)).slice(0, 8);
+  })();
+  // Enter (lo manda solo el lector de códigos): código exacto, o el único que coincide
+  const onScanTr = (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const cod = buscarProdTraspaso.trim(); if (!cod) return;
+    const exacto = productos.find(pr => String(pr.codigo_barras || "").trim() === cod);
+    if (exacto) return agregarTr(exacto);
+    if (sugerenciasTr.length === 1) return agregarTr(sugerenciasTr[0]);
+    bipTraspaso(false);
+    setAvisoTr({ ok: false, txt: /^\d{6,}$/.test(cod) ? "No encontramos ningún producto con el código " + cod : "Elegí el producto de la lista" });
+    if (/^\d{6,}$/.test(cod)) setBuscarProdTraspaso("");
+  };
+  const cambiarQtyTr = (id, v) => setItemsTr(prev => prev.map(i => i.pr.id === id ? { ...i, qty: Math.max(1, parseInt(v) || 1) } : i));
+  const quitarTr = (id) => { setItemsTr(prev => prev.filter(i => i.pr.id !== id)); if (detalleTr === id) setDetalleTr(null); };
+
+  // Manda cada producto de la lista como un traspaso. Lo que sale bien se saca de la lista; lo que falla queda con el motivo.
   const crearTraspaso = async () => {
-    if (!prodTraspaso) return setMensaje("Elegi el producto a mandar");
-    try {
-      await API.post("/traspasos", {
-        producto_id: prodTraspaso.id, cantidad: cantidadTraspaso,
-        local_origen: localId || 1, local_destino: localDestinoTraspaso,
-        usuario_id: usuario?.id, usuario_nombre: usuario?.nombre, notas: notasTraspaso || null
-      });
-      setMensaje("Traspaso enviado!");
-      setShowNuevoTraspaso(false); setProdTraspaso(null); setBuscarProdTraspaso(""); setCantidadTraspaso(1); setNotasTraspaso("");
-      cargarTraspasos();
-      setTimeout(() => setMensaje(""), 3000);
-    } catch (e) { setMensaje(e.response?.data?.error || "Error al crear el traspaso"); }
+    if (!itemsTr.length) return setAvisoTr({ ok: false, txt: "Escaneá o elegí al menos un producto" });
+    const pasado = itemsTr.find(i => i.qty > stockOrigenTr(i.pr));
+    if (pasado) return setAvisoTr({ ok: false, txt: "De " + pasado.pr.nombre + " acá solo hay " + stockOrigenTr(pasado.pr) + ": bajá la cantidad" });
+    setEnviandoTr(true);
+    const fallas = [];
+    let ok = 0;
+    for (const it of [...itemsTr].reverse()) {
+      try {
+        await API.post("/traspasos", {
+          producto_id: it.pr.id, cantidad: it.qty,
+          local_origen: localId || 1, local_destino: localDestinoTraspaso,
+          usuario_id: usuario?.id, usuario_nombre: usuario?.nombre, notas: notasTraspaso || null
+        });
+        ok++;
+        setItemsTr(prev => prev.filter(i => i.pr.id !== it.pr.id));
+      } catch (e) { fallas.push(it.pr.nombre + ": " + (e.response?.data?.error || "no se pudo mandar")); }
+    }
+    setEnviandoTr(false);
+    cargarTraspasos(); cargar();
+    if (!fallas.length) {
+      cerrarNuevoTr();
+      setMensaje("✓ " + (ok === 1 ? "Traspaso enviado" : ok + " traspasos enviados")); setTimeout(() => setMensaje(""), 4000);
+    } else setAvisoTr({ ok: false, txt: (ok ? "Se mandaron " + ok + ". " : "") + "No se pudieron mandar: " + fallas.join(" · ") });
   };
 
   // Eliminar un traspaso devolviendo el stock (solo jefe)
@@ -10533,42 +10598,82 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
             );
           })()}
 
-          {showNuevoTraspaso && (
-            <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }} onClick={() => setShowNuevoTraspaso(false)}>
-              <div className="card fade" style={{ maxWidth: 440, width: "90vw", background: temaPal.card }} onClick={e => e.stopPropagation()}>
-                <div className="ct">Nuevo traspaso: {nombreLocal(localId)} → {nombreLocal(localDestinoTraspaso)}</div>
-                <div className="fg"><div className="fl">Producto</div>
-                  {prodTraspaso ? (
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 10px", background: temaPal.bg, borderRadius: 6 }}>
-                      <span style={{ fontSize: 12 }}>{prodTraspaso.nombre} <span style={{ color: temaPal.textMuted }}>(stock actual: {Number(localId) === 2 ? prodTraspaso.stock_ush : prodTraspaso.stock_rg})</span></span>
-                      <span onClick={() => setProdTraspaso(null)} style={{ cursor: "pointer", color: "var(--acento-texto)", fontSize: 11 }}>cambiar</span>
-                    </div>
-                  ) : (
-                    <div>
-                      <input className="inp" placeholder="Buscar producto..." value={buscarProdTraspaso} onChange={e => setBuscarProdTraspaso(e.target.value)} />
-                      {buscarProdTraspaso.trim().length > 0 && (
-                        <div style={{ border: "1px solid " + temaPal.border, borderRadius: 6, marginTop: 4, maxHeight: 200, overflowY: "auto" }}>
-                          {productos.filter(pr => (pr.nombre || "").toLowerCase().includes(buscarProdTraspaso.toLowerCase())).slice(0, 8).map(pr => (
-                            <div key={pr.id} onClick={() => { setProdTraspaso(pr); setBuscarProdTraspaso(""); }} style={{ padding: "8px 10px", cursor: "pointer", borderBottom: "1px solid " + temaPal.border, fontSize: 12 }}>{pr.nombre}</div>
-                          ))}
+          {showNuevoTraspaso && (() => {
+            const otroLocal = localDestinoTraspaso;
+            const det = detalleTr != null ? (productos.find(x => x.id === detalleTr) || itemsTr.find(i => i.pr.id === detalleTr)?.pr) : null;
+            const detItem = det ? itemsTr.find(i => i.pr.id === det.id) : null;
+            const totalU = itemsTr.reduce((t, i) => t + i.qty, 0);
+            const stockDe = (pr, loc) => Number((loc === 2 ? pr.stock_ush : pr.stock_rg) || 0);
+            const camino = (pr, loc) => Number((loc === 2 ? pr.stock_transito_ush : pr.stock_transito_rg) || 0);
+            return (
+            <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }} onClick={() => !enviandoTr && cerrarNuevoTr()}>
+              <div className="card fade" style={{ maxWidth: 640, width: "94vw", maxHeight: "92vh", overflowY: "auto", background: temaPal.card }} onClick={e => e.stopPropagation()}>
+                <div className="ct">Nuevo traspaso: {nombreLocal(localId)} → {nombreLocal(otroLocal)}</div>
+                <div className="fg" style={{ position: "relative" }}><div className="fl">Productos</div>
+                  <input ref={scanTrRef} autoFocus className="inp" placeholder="📷 Escaneá el código de barras o buscá por nombre…" value={buscarProdTraspaso}
+                    onChange={e => { setBuscarProdTraspaso(e.target.value); setAvisoTr(null); }} onKeyDown={onScanTr} style={{ fontSize: 15 }} />
+                  {sugerenciasTr.length > 0 && !/^\d{6,}$/.test(buscarProdTraspaso.trim()) && (
+                    <div style={{ border: "1px solid " + temaPal.border, borderRadius: 6, marginTop: 4, maxHeight: 220, overflowY: "auto", background: temaPal.card }}>
+                      {sugerenciasTr.map(pr => (
+                        <div key={pr.id} onClick={() => agregarTr(pr)} style={{ padding: "8px 10px", cursor: "pointer", borderBottom: "1px solid " + temaPal.border, fontSize: 12, display: "flex", justifyContent: "space-between", gap: 8 }}>
+                          <span>{pr.nombre}{pr.marca ? <span style={{ color: temaPal.textMuted }}> · {pr.marca}</span> : null}</span>
+                          <span style={{ color: stockOrigenTr(pr) > 0 ? temaPal.textMuted : "#c0392b", whiteSpace: "nowrap" }}>acá: {stockOrigenTr(pr)}</span>
                         </div>
-                      )}
+                      ))}
                     </div>
                   )}
+                  <div style={{ fontSize: 11, color: temaPal.textMuted, marginTop: 4 }}>Con el lector: escaneá uno atrás del otro. Si escaneás dos veces el mismo, suma una unidad.</div>
+                  {avisoTr && <div style={{ marginTop: 8, padding: "7px 10px", borderRadius: 8, fontSize: 12.5, fontWeight: 600, background: avisoTr.ok ? "#1e9e5714" : "#c0392b12", border: "1px solid " + (avisoTr.ok ? "#1e9e57" : "#c0392b"), color: avisoTr.ok ? "#1e7d47" : "#c0392b" }}>{avisoTr.txt}</div>}
                 </div>
-                <div className="fg"><div className="fl">Cantidad</div>
-                  <input className="inp" type="number" min="1" value={cantidadTraspaso} onChange={e => setCantidadTraspaso(Math.max(1, parseInt(e.target.value) || 1))} />
-                </div>
+                {det && (
+                  <div style={{ display: "flex", gap: 14, padding: 12, borderRadius: 12, background: temaPal.bg, border: "1px solid " + temaPal.border, marginBottom: 12 }}>
+                    <div style={{ width: 92, height: 92, borderRadius: 10, overflow: "hidden", flexShrink: 0, background: temaPal.card, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30 }}>
+                      {fotosTr[det.id] ? <img src={fotosTr[det.id]} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : "📦"}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {det.marca && <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".06em", color: temaPal.accentText }}>{String(det.marca).toUpperCase()}</div>}
+                      <div style={{ fontSize: 15, fontWeight: 700, color: temaPal.text, lineHeight: 1.25 }}>{det.nombre}</div>
+                      <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 2 }}>{[det.categoria, det.codigo_barras ? "Código " + det.codigo_barras : null, Number(det.precio) > 0 ? fmt(det.precio) : null].filter(Boolean).join(" · ")}</div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, fontSize: 11.5 }}>
+                        <span style={{ padding: "3px 8px", borderRadius: 20, background: temaPal.card, border: "1px solid " + temaPal.border }}>📍 {nombreLocal(localId)}: <b style={{ color: stockOrigenTr(det) > 0 ? temaPal.text : "#c0392b" }}>{stockOrigenTr(det)}</b>{detItem ? " → quedan " + Math.max(0, stockOrigenTr(det) - detItem.qty) : ""}</span>
+                        <span style={{ padding: "3px 8px", borderRadius: 20, background: temaPal.card, border: "1px solid " + temaPal.border }}>📍 {nombreLocal(otroLocal)}: <b>{stockDe(det, otroLocal)}</b>{camino(det, otroLocal) > 0 ? " (+" + camino(det, otroLocal) + " en camino)" : ""}</span>
+                        {detItem && <span style={{ padding: "3px 8px", borderRadius: 20, background: "#1e9e5718", border: "1px solid #1e9e57", color: "#1e7d47", fontWeight: 700 }}>Mandás {detItem.qty}</span>}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {itemsTr.length > 0 && (
+                  <div style={{ border: "1px solid " + temaPal.border, borderRadius: 10, marginBottom: 12 }}>
+                    <div style={{ padding: "7px 10px", fontSize: 11, fontWeight: 700, letterSpacing: ".05em", color: temaPal.textMuted, borderBottom: "1px solid " + temaPal.border }}>PARA MANDAR · {itemsTr.length} {itemsTr.length === 1 ? "producto" : "productos"} · {totalU} u.</div>
+                    <div style={{ maxHeight: 230, overflowY: "auto" }}>
+                      {itemsTr.map(({ pr, qty }) => { const pasa = qty > stockOrigenTr(pr); return (
+                        <div key={pr.id} onClick={() => { setDetalleTr(pr.id); verFotoTr(pr.id); }} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderBottom: "1px solid " + temaPal.border, cursor: "pointer", background: detalleTr === pr.id ? temaPal.bg : "transparent" }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 600, color: temaPal.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pr.nombre}</div>
+                            <div style={{ fontSize: 11, color: pasa ? "#c0392b" : temaPal.textMuted }}>{pr.marca ? pr.marca + " · " : ""}acá hay {stockOrigenTr(pr)}{pasa ? " · no alcanza" : ""}</div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 4 }} onClick={e => e.stopPropagation()}>
+                            <button className="btn btn-g btn-sm" onClick={() => cambiarQtyTr(pr.id, qty - 1)}>−</button>
+                            <input className="inp" type="number" min="1" value={qty} onChange={e => cambiarQtyTr(pr.id, e.target.value)} style={{ width: 56, textAlign: "center", padding: "4px 6px", borderColor: pasa ? "#c0392b" : undefined }} />
+                            <button className="btn btn-g btn-sm" onClick={() => cambiarQtyTr(pr.id, qty + 1)}>+</button>
+                            <button className="btn btn-g btn-sm" title="Sacar de la lista" onClick={() => quitarTr(pr.id)}>✕</button>
+                          </div>
+                        </div>
+                      ); })}
+                    </div>
+                  </div>
+                )}
                 <div className="fg"><div className="fl">Notas (opcional)</div>
                   <input className="inp" placeholder="Ej: para reponer stock bajo" value={notasTraspaso} onChange={e => setNotasTraspaso(e.target.value)} />
                 </div>
                 <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                  <button className="btn btn-g" style={{ flex: 1 }} onClick={() => setShowNuevoTraspaso(false)}>Cancelar</button>
-                  <button className="btn btn-p" style={{ flex: 1 }} onClick={crearTraspaso}>Enviar traspaso</button>
+                  <button className="btn btn-g" style={{ flex: 1 }} disabled={enviandoTr} onClick={cerrarNuevoTr}>Cancelar</button>
+                  <button className="btn btn-p" style={{ flex: 1 }} disabled={enviandoTr || !itemsTr.length} onClick={crearTraspaso}>{enviandoTr ? "Enviando…" : "Enviar traspaso" + (totalU ? " (" + totalU + " u.)" : "")}</button>
                 </div>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {recibiendoTraspaso && (
             <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }} onClick={() => setRecibiendoTraspaso(null)}>
