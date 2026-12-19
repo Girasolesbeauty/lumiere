@@ -4959,7 +4959,7 @@ function POS({ localId, usuario, paletaActual }) {
       if (pe.costo_envio > 0) lineas.push({ id: "ajuste-envio-" + pe.id, es_ajuste: true, tienda_pedido: pe.id, nombre: "Envío" + (pe.zona ? " (" + pe.zona + ")" : ""), precio: pe.costo_envio, qty: 1, disponible: 9999 });
       setCart(lineas);
       setReferenciaVenta("Tienda web " + pe.codigo);
-      setPedidoWeb({ id: pe.id, codigo: pe.codigo, nombre: pe.nombre, pagado: !!pe.pagado, pago: pe.pago, total: pe.total, cupon: pe.cupon, ruleta: pe.ruleta || null, gc: parseFloat(pe.gc_usado_monto) > 0 ? { codigo: pe.gc_usado_codigo, monto: parseFloat(pe.gc_usado_monto) } : null });
+      setPedidoWeb({ id: pe.id, codigo: pe.codigo, numero: pe.numero, nombre: pe.nombre, pagado: !!pe.pagado, pago: pe.pago, total: pe.total, monto_online: pe.monto_online, pagos_extra: Array.isArray(pe.pagos_extra) ? pe.pagos_extra : [], cupon: pe.cupon, ruleta: pe.ruleta || null, gc: parseFloat(pe.gc_usado_monto) > 0 ? { codigo: pe.gc_usado_codigo, monto: parseFloat(pe.gc_usado_monto) } : null });
       // Lo que pago con gift card en la tienda: entra como pago con gift card (ya descontada: no se vuelve a canjear)
       if (parseFloat(pe.gc_usado_monto) > 0) setGiftCardAplicada({ id: pe.gc_usado_id, codigo: pe.gc_usado_codigo, saldo: parseFloat(pe.gc_usado_monto), estado: "activa", ya_canjeada: true });
       // Codigo de descuento usado en la tienda (ej: premio 10% off): entra como descuento general de la venta
@@ -4969,7 +4969,15 @@ function POS({ localId, usuario, paletaActual }) {
       if (pe.cliente_id) API.get("/clientes").then(rc => { const c = (rc.data || []).find(x => x.id === pe.cliente_id); if (c) { setClienteSeleccionado(c); setDniInput(c.cuit_dni || ""); cargarFicha(c.id, false); } }).catch(() => {});
       const medios = (rm.data || []).filter(m => m.activo !== false);
       const medio = pe.pagado && pe.pago === "mp" ? medios.find(m => m.nombre === "Mercado Pago (tienda web)") : pe.pagado && pe.pago === "gocuotas" ? medios.find(m => m.nombre === "GoCuotas (tienda web)") : pe.pagado && pe.pago === "transferencia" ? medios.find(m => m.tipo === "transferencia") : null;
-      if (medio) { setMedioPagoSel(medio); setTipoPagoAbierto(medio.tipo); }
+      // Si le cambiaron productos y el total nuevo es mayor a lo que pagó online (y la diferencia no se cobró aparte),
+      // queda el pago dividido: lo pagado online con su medio + lo que falta, para elegir con qué lo paga
+      const pagOnline = pe.monto_online !== null && pe.monto_online !== undefined ? parseFloat(pe.monto_online) || 0 : null;
+      const pagExtra = (Array.isArray(pe.pagos_extra) ? pe.pagos_extra : []).reduce((t, x) => t + (parseFloat(x.importe) || 0), 0);
+      const faltaWeb = pagOnline === null ? 0 : Math.round((parseFloat(pe.total) - pagOnline - pagExtra - (parseFloat(pe.gc_usado_monto) || 0)) * 100) / 100;
+      if (medio && pe.pago !== "giftcard" && faltaWeb >= 1) {
+        setPagoMixto(true);
+        setPagosMixtos([{ medio_pago_id: medio.id, medio_pago_nombre: medio.nombre, importe: String(pagOnline + pagExtra) }, { medio_pago_id: null, medio_pago_nombre: "", importe: String(faltaWeb) }]);
+      } else if (medio) { setMedioPagoSel(medio); setTipoPagoAbierto(medio.tipo); }
       const conGc = parseFloat(pe.gc_usado_monto) > 0 ? " · pagó " + fmt(parseFloat(pe.gc_usado_monto)) + " con gift card" : "";
       setMensaje("🛍️ Pedido web " + pe.codigo + " de " + pe.nombre + (pe.pagado && pe.pago !== "giftcard" ? " · ya pagó con " + (pe.pago === "mp" ? "Mercado Pago" : pe.pago === "gocuotas" ? "GoCuotas" : "transferencia") : "") + conGc + ". Revisá y registrá la venta.");
       setTimeout(() => setMensaje(""), 8000);
