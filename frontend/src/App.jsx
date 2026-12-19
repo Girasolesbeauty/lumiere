@@ -23357,7 +23357,10 @@ function CierreCaja({ localId, usuario, paletaActual }) {
     if (!ref.current) return;
     try {
       const { default: html2canvas } = await import("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.esm.js");
-      const canvas = await html2canvas(ref.current, { backgroundColor: temaPal.bg, scale: 2, ignoreElements: el => el.classList && el.classList.contains("no-captura") });
+      // En la copia que arma html2canvas las animaciones de entrada vuelven a arrancar y las tarjetas salen a medio
+      // aparecer (transparentes): se apagan para que la imagen salga como se ve en pantalla
+      const canvas = await html2canvas(ref.current, { backgroundColor: temaPal.bg, scale: 2, ignoreElements: el => el.classList && el.classList.contains("no-captura"),
+        onclone: (doc) => { const st = doc.createElement("style"); st.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; }"; doc.head.appendChild(st); } });
       const link = document.createElement("a");
       link.download = nombreArchivo + ".png";
       link.href = canvas.toDataURL("image/png");
