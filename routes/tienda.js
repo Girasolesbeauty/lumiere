@@ -921,7 +921,8 @@ async function parteDeItem(client, p, items, it) {
     // Las promos del día en que se hizo el pedido (el día del calendario ya pasó, pero el pedido lo tuvo)
     const fecha = (await client.query(`SELECT to_char((($1::timestamp AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD') AS f`, [p.creado_en])).rows[0].f;
     const promos = (await tienda.promosTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
-    const con = tienda.descuentoPromos(promos, lin, {}, p.pago, []), sin = tienda.descuentoPromos(promos, lin.filter(x => x.id !== it.id), {}, p.pago, []);
+    const cross = (await tienda.crossTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+    const con = tienda.descuentoPromos(promos, lin, {}, p.pago, [], cross), sin = tienda.descuentoPromos(promos, lin.filter(x => x.id !== it.id), {}, p.pago, [], cross);
     promo = Math.min(Math.max(0, con.descuento - sin.descuento), num(p.descuento_promo));
     enPromo = Math.max(0, con.monto - sin.monto);
   }

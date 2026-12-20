@@ -113,6 +113,7 @@ router.get('/:slug', async (req, res) => {
       halloween: hwEnCurso || hwVista ? { ceja: hw.ceja, titulo: hw.titulo, musica: hw.musica, subtitulo: hw.subtitulo, juego: hw.juego && hw.premios.some(x => x.chance > 0),
         premios: hw.premios.filter(x => x.chance > 0 && x.tipo !== 'nada').map(x => x.texto + (x.contado ? '*' : '')), tope: hw.tope, disfraz: hw.disfraz, despues: hw.despues, desde: hw.desde, hasta: hw.hasta, vista_previa: hwVista } : null,
       cyber: cyEnCurso || cyVista ? { nombre: ky.nombre, ceja: ky.ceja, titulo: ky.titulo, subtitulo: ky.subtitulo, boton: ky.boton, chips: ky.chips, marcas_primero: ky.marcas_primero, contador: ky.contador, portada: ky.portada, desde: ky.desde, hasta: ky.hasta, vista_previa: cyVista } : null,
+      cross: (await tienda.crossTienda(pool, cyVista ? ky.desde.slice(0, 10) : null)).map(({ id, ...x }) => x),
       promos: promosT.map(x => ({ nombre: x.nombre, pct: x.pct, aplica_a: x.aplica_a, productos: x.productos, categorias: x.categorias, pago: x.pago, local: x.local })),
       titulo: c.titulo || neg.nombre_negocio || 'Tienda', mensaje: c.mensaje || '', logo: c.logo || neg.logo_url || null, color: c.color || '#c9a84c', whatsapp: c.whatsapp || null,
       retiro: c.retiro_activo ? locales : [], ciudades,
@@ -572,7 +573,7 @@ router.post('/:slug/pedidos', async (req, res) => {
     // Descuento por la forma de pago elegida (sobre los productos, despues del cupon; no sobre el envio)
     // Promociones de Lumiere marcadas para la tienda: esos productos llevan la promo en lugar del descuento por forma de pago
     // Las promos de un solo local valen solo para los pedidos de ese local
-    const promo = tienda.descuentoPromos(promosPedido, lineas, combo.enCombos, pago, [...await tienda.packsPromos(client), ...tienda.packsDe(c)]);
+    const promo = tienda.descuentoPromos(promosPedido, lineas, combo.enCombos, pago, [...await tienda.packsPromos(client), ...tienda.packsDe(c)], (await tienda.crossTienda(client)).filter(x => !x.local || x.local === Number(localId)));
     const descPromo = promo.descuento;
     // Los combos de un evento (Cyber) ya tienen su precio por forma de pago: no suman el descuento general
     const montoSinPago = combo.combos.filter(x => x.sin_pago).reduce((t, x) => t + (x.monto || 0), 0)
