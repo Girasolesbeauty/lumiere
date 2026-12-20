@@ -2248,6 +2248,7 @@ function VentasOnline({ localId, usuario, permisosActivos, paletaActual }) {
   const [mensaje, setMensaje] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [duplicado, setDuplicado] = useState(null); // { numero_factura, creado_en } si el pedido ya estaba cargado
+  const [promosVO, setPromosVO] = useState([]); // promos de Descuento % vigentes (ej. Feria Navideña), igual que en la caja
 
   // ---- formulario de nueva venta ----
   const [plataforma, setPlataforma] = useState("");
@@ -2301,6 +2302,7 @@ function VentasOnline({ localId, usuario, permisosActivos, paletaActual }) {
     cargarProductos();
     API.get("/clientes").then(res => setClientes(res.data || [])).catch(() => {});
     API.get("/medios-pago").then(res => setMediosPago((res.data || []).filter(m => m.activo !== false))).catch(() => {});
+    API.get("/promociones?activas=true&vigentes=true&con_dia=1").then(res => setPromosVO(res.data || [])).catch(() => {});
   }, [localId]);
   useEffect(() => { cargarVentasOnline(); }, [localId, mesLista, anioLista]);
 
@@ -2325,10 +2327,48 @@ function VentasOnline({ localId, usuario, permisosActivos, paletaActual }) {
     if (filtrados.length === 1) add(filtrados[0]);
   };
   const cambiarQty = (id, d) => setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(1, i.qty + d) } : i));
-  const cambiarPrecio = (id, v) => setCart(prev => prev.map(i => i.id === id ? { ...i, precio: v, price: v } : i));
+  // Precio escrito a mano: es el que se cobró (ya no se le aplica la promo)
+  const cambiarPrecio = (id, v) => setCart(prev => prev.map(i => i.id === id ? { ...i, precio: v, price: v, precio_manual: true } : i));
   const remove = (id) => setCart(prev => prev.filter(i => i.id !== id));
 
-  const subtotalProductos = cart.reduce((s, i) => s + (i.precio || i.price || 0) * i.qty, 0);
+  // Promos de Descuento % vigentes (ej. "Feria Navideña · 40% con transferencia"): mismo criterio que la caja
+  // (por medio de pago, cuotas, local y fechas). Cada producto toma su mejor promo.
+  const tipoMedio = (m) => {
+    if (!m) return null;
+    const n = (m.nombre || "").toLowerCase();
+    if (/go\s*cuotas/.test(n)) return "gocuotas";
+    if (n.includes("efectivo")) return "efectivo";
+    if (n.includes("transfer")) return "transferencia";
+    if (n.includes("debito") || n.includes("débito")) return "debito";
+    if (n.includes("credito") || n.includes("crédito") || n.includes("cuota")) return "credito";
+    return ["efectivo", "debito", "credito"].includes(m.tipo) ? m.tipo : null;
+  };
+  const mediosVO = pagoMixto ? pagosMixtos.map(x => mediosPago.find(m => String(m.id) === String(x.medio_pago_id))).filter(Boolean) : [mediosPago.find(m => String(m.id) === String(medioPagoId))].filter(Boolean);
+  const tiposVO = mediosVO.map(tipoMedio);
+  const tipoVO = tiposVO.length && tiposVO.every(t => t && t === tiposVO[0]) ? tiposVO[0] : null;
+  const cuotasVO = mediosVO.length === 1 ? (parseInt(mediosVO[0].cuotas) > 1 ? parseInt(mediosVO[0].cuotas) : parseInt((String(mediosVO[0].nombre || "").match(/(\d+)\s*cuotas/i) || [])[1]) || 1) : 0;
+  const hoyVO = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  const promoDeItem = (i) => {
+    if (i.precio_manual) return null;
+    let mejor = null;
+    promosVO.forEach(pr => {
+      const pct = parseFloat(pr.valor) || 0;
+      if (pr.tipo !== "descuento" || pct <= 0 || pct >= 100 || pr.activo === false) return;
+      if ((pr.fecha_inicio && String(pr.fecha_inicio).slice(0, 10) > hoyVO) || (pr.fecha_fin && String(pr.fecha_fin).slice(0, 10) < hoyVO)) return;
+      if (pr.hasta && new Date(pr.hasta) < new Date()) return;
+      if (pr.local_id && Number(pr.local_id) !== (esUsh ? 2 : 1)) return;
+      if (pr.medio_pago_tipo && pr.medio_pago_tipo !== tipoVO) return;
+      if (tiposVO.includes("gocuotas") && pr.medio_pago_tipo !== "gocuotas") return;
+      if (pr.sin_medio_pago && tiposVO.includes(pr.sin_medio_pago)) return;
+      if (pr.medio_pago_tipo === "credito") { const n = parseInt((String(pr.nombre || "").match(/(\d+)\s*cuotas/i) || [])[1]) || 0; if (!cuotasVO || (n > 1 && cuotasVO !== n) || (n <= 1 && /1 pago/i.test(pr.nombre || "") && cuotasVO > 1)) return; }
+      const aplica = pr.aplica_a === "todo" || (pr.aplica_a === "categorias" && (pr.categorias || []).includes(i.categoria)) || (pr.aplica_a === "productos" && (pr.productos_ids || []).map(Number).includes(Number(i.id)));
+      if (aplica && (!mejor || pct > mejor.pct)) mejor = { nombre: pr.nombre, pct };
+    });
+    return mejor;
+  };
+  const precioVO = (i) => { const b = i.precio || i.price || 0, pr = promoDeItem(i); return pr ? Math.round(b * (1 - pr.pct / 100) * 100) / 100 : b; };
+
+  const subtotalProductos = cart.reduce((s, i) => s + precioVO(i) * i.qty, 0);
   const envioNum = Math.max(parseFloat(envio) || 0, 0);
   const total = subtotalProductos + envioNum;
   const plataformaFinal = plataforma === "Otro" ? plataformaOtra.trim() : plataforma;
@@ -2361,7 +2401,7 @@ function VentasOnline({ localId, usuario, permisosActivos, paletaActual }) {
     }
     setGuardando(true);
     try {
-      const items = cart.map(i => ({ producto_id: i.id, cantidad: i.qty, precio_unitario: i.precio || i.price || 0 }));
+      const items = cart.map(i => ({ producto_id: i.id, cantidad: i.qty, precio_unitario: precioVO(i) }));
       const r = await API.post("/ventas/online", {
         items, total, costo_envio: envioNum,
         medio_pago_id: medioPagoIdFinal, medio_pago_nombre: medioPagoNombreFinal, pagos: pagosFinal,
@@ -2557,9 +2597,10 @@ function VentasOnline({ localId, usuario, permisosActivos, paletaActual }) {
                     <span style={{ minWidth: 22, textAlign: "center", fontSize: 13, fontWeight: 600 }}>{i.qty}</span>
                     <button onClick={() => cambiarQty(i.id, 1)} aria-label="Sumar" style={{ width: 26, height: 26, borderRadius: 4, border: "1px solid " + p.border, background: p.bg, color: p.text, cursor: "pointer", fontWeight: 700 }}>+</button>
                     <span style={{ fontSize: 10, color: p.textMuted, marginLeft: 6 }}>{MONEDA.simbolo}</span>
-                    <input type="number" value={i.precio || i.price || ""} onChange={e => cambiarPrecio(i.id, parseFloat(e.target.value) || 0)} title="Precio al que se vendió en la plataforma" style={{ width: 90, fontSize: 12, padding: "4px 6px", border: "1px solid " + p.border, borderRadius: 4, textAlign: "right", background: p.inpBg, color: p.text }} />
-                    <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{fmt((i.precio || i.price || 0) * i.qty)}</span>
+                    <input type="number" value={precioVO(i) || ""} onChange={e => cambiarPrecio(i.id, parseFloat(e.target.value) || 0)} title="Precio al que se vendió en la plataforma" style={{ width: 90, fontSize: 12, padding: "4px 6px", border: "1px solid " + p.border, borderRadius: 4, textAlign: "right", background: p.inpBg, color: p.text }} />
+                    <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{fmt(precioVO(i) * i.qty)}</span>
                   </div>
+                  {(() => { const pr = promoDeItem(i); return pr ? <div style={{ marginTop: 6, fontSize: 11, color: p.success || "#1e7a46", fontWeight: 600 }}>🏷️ {pr.nombre} · {pr.pct}% OFF <span style={{ color: p.textMuted, fontWeight: 400 }}>(antes <s>{fmt((i.precio || i.price || 0) * i.qty)}</s>)</span></div> : null; })()}
                 </div>
               );
             })}
