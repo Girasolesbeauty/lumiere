@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
 const { porNegocio } = require('../lib/contexto');
-// "También en la tienda online" (solo para promos de tipo Descuento %; ver lib/tienda.js promosTienda)
+// "También en la tienda online" (promos de tipo Descuento % y Cross-selling; ver lib/tienda.js promosTienda y crossTienda)
 const enTiendaLista = porNegocio(false);
 router.use(async (req, res, next) => {
   if (!enTiendaLista.get()) {
@@ -495,7 +495,7 @@ router.post('/', async (req, res) => {
         b.producto_descuento_id || null, b.cross_producto_id || null, b.cross_producto_regalo_id || null,
         b.monto_minimo || null, b.medio_pago_tipo || null,
         b.combinable === true, b.fecha_inicio || null, b.fecha_fin || null,
-        b.activo !== false, b.en_tienda === true && b.tipo === 'descuento'
+        b.activo !== false, b.en_tienda === true && (b.tipo === 'descuento' || b.tipo === 'cross')
       ]
     );
     res.status(201).json(r.rows[0]);
@@ -520,7 +520,7 @@ router.put('/:id', async (req, res) => {
         b.producto_descuento_id || null, b.cross_producto_id || null, b.cross_producto_regalo_id || null,
         b.monto_minimo || null, b.medio_pago_tipo || null,
         b.combinable === true, b.fecha_inicio || null, b.fecha_fin || null,
-        b.activo !== false, req.params.id, b.en_tienda === true && b.tipo === 'descuento'
+        b.activo !== false, req.params.id, b.en_tienda === true && (b.tipo === 'descuento' || b.tipo === 'cross')
       ]
     );
     if (!r.rows.length) return res.status(404).json({ error: 'Promocion no encontrada' });

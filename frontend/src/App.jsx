@@ -30601,10 +30601,10 @@ function Promociones({ paletaActual }) {
                   </div>
                 </div>
               )}
-              {form.tipo === "descuento" && (
+              {(form.tipo === "descuento" || form.tipo === "cross") && (
                 <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", textAlign: "left", margin: "4px 0 12px", padding: "10px 12px", border: "1px solid " + temaPal.border, borderRadius: 10, background: form.en_tienda ? temaPal.accentDim : "transparent" }}>
                   <input type="checkbox" checked={!!form.en_tienda} onChange={e => setForm(f => ({ ...f, en_tienda: e.target.checked }))} style={{ marginTop: 3 }} />
-                  <span><b>🛍️ También en la tienda online</b><span style={{ display: "block", fontSize: 11.5, color: temaPal.textMuted, marginTop: 2 }}>En la tienda vale con: cualquier medio, transferencia o efectivo (= paga al retirar). Esos productos llevan la promo en lugar del descuento por forma de pago (no se suman).</span></span>
+                  <span><b>🛍️ También en la tienda online</b><span style={{ display: "block", fontSize: 11.5, color: temaPal.textMuted, marginTop: 2 }}>{form.tipo === "cross" ? "Si en el carrito está el primer producto, el segundo lleva el descuento (al 100% se suma solo al carrito, de regalo). Vale con cualquier medio, transferencia o efectivo (= paga al retirar). El segundo producto tiene que estar publicado en la tienda." : "En la tienda vale con: cualquier medio, transferencia o efectivo (= paga al retirar). Esos productos llevan la promo en lugar del descuento por forma de pago (no se suman)."}</span></span>
                 </label>
               )}
               <div className="fg"><div className="fl">Solo con este medio de pago (opcional)</div>
@@ -35668,15 +35668,30 @@ function twBaseCupon(promos, carrito, usados, combos, catDe) {
   });
   return Math.round(base * 100) / 100;
 }
-function twDescPromos(promos, carrito, usados, combos, pago, catDe, packs, marcaDe) {
-  if ((!promos || !promos.length) && (!packs || !packs.length)) return { descuento: 0, monto: 0, nombres: [] };
+// Cross-selling (igual que el servidor, lib/tienda.js unidadesCross): una unidad del regalo por cada una del que la dispara
+function twUnidadesCross(cross, carrito, pago) {
+  const tot = {}; (carrito || []).forEach(l => { tot[l.producto_id] = (tot[l.producto_id] || 0) + l.cantidad; });
+  const res = {}, usadas = {};
+  [...(cross || [])].filter(x => !x.pago || x.pago === pago).sort((a, b) => b.pct - a.pct).forEach(x => {
+    const hay = (tot[x.regalo] || 0) - (usadas[x.regalo] || 0);
+    const u = Math.min(hay, x.disparador === x.regalo ? Math.floor((tot[x.regalo] || 0) / 2) : tot[x.disparador] || 0);
+    if (u <= 0) return;
+    usadas[x.regalo] = (usadas[x.regalo] || 0) + u;
+    (res[x.regalo] = res[x.regalo] || []).push({ u, pct: x.pct, nombre: x.nombre });
+  });
+  return res;
+}
+function twDescPromos(promos, carrito, usados, combos, pago, catDe, packs, marcaDe, cross) {
+  if ((!promos || !promos.length) && (!packs || !packs.length) && (!cross || !cross.length)) return { descuento: 0, monto: 0, nombres: [] };
+  const cr = twUnidadesCross(cross, carrito, pago);
   const enCombos = {}; // (en oferta sin descuento para este pago: suma al monto, asi no lleva el general)
   (usados || []).forEach(u => { const cb = (combos || []).find(x => x.id === u.id); if (cb) cb.productos.forEach(id => { enCombos[id] = (enCombos[id] || 0) + u.veces * twCantCombo(cb, id); }); });
   let descuento = 0, monto = 0; const nombres = new Set(), resto = [];
   (carrito || []).forEach(l => {
     const enCombo = Math.min(enCombos[l.producto_id] || 0, l.cantidad);
     enCombos[l.producto_id] = (enCombos[l.producto_id] || 0) - enCombo;
-    const u = l.cantidad - enCombo;
+    let u = l.cantidad - enCombo;
+    (cr[l.producto_id] || []).forEach(x => { const k = Math.min(u, x.u); if (k <= 0) return; x.u -= k; u -= k; monto += k * l.precio; descuento += k * l.precio * x.pct / 100; nombres.add(x.nombre); });
     if (u <= 0) return;
     const prod = { id: l.producto_id, categoria: l.categoria || (catDe ? catDe(l.producto_id) : null) };
     const pr = twPromoDe(promos, prod, pago);
@@ -38471,6 +38486,8 @@ function TiendaPublica({ slug }) {
   const lid = ciudad ? ciudad.id : null;
   // Promos de Lumiere: las de un solo local valen solo en esa ciudad
   const promosLid = (tienda && tienda.promos || []).filter(x => !x.local || x.local === lid);
+  // Cross-selling de Lumiere para la tienda (llevando X, Y con % off; al 100% es un regalo)
+  const crossLid = (tienda && tienda.cross || []).filter(x => !x.local || x.local === lid);
   // Promos del evento de la tienda (Cyber, Oferta Navideña…): las creadas como "<evento> · …". Así su sector no muestra
   // los productos con descuento de otro evento que todavía sigue (ej. el Calendario de Adviento el último día).
   // Si ninguna tiene ese nombre (promos armadas a mano), valen todas, como antes.
@@ -38517,8 +38534,14 @@ function TiendaPublica({ slug }) {
     twVolarABolsa(desde, p.foto ? foto(p) : null, () => {
       setCarrito(c => {
         const ya = c.find(i => i.producto_id === p.id && (i.variante_id || null) === (v ? v.id : null) && !!i.preventa === pre);
-        if (ya) return c.map(i => i === ya ? { ...i, cantidad: Math.min(max, i.cantidad + n) } : i);
-        return [...c, { producto_id: p.id, variante_id: v ? v.id : null, nombre: p.nombre, variante: v ? v.valor : null, precio: p.precio, cantidad: Math.min(max, n), foto: !!p.foto, preventa: pre }];
+        const c2 = ya ? c.map(i => i === ya ? { ...i, cantidad: Math.min(max, i.cantidad + n) } : i)
+          : [...c, { producto_id: p.id, variante_id: v ? v.id : null, nombre: p.nombre, variante: v ? v.valor : null, precio: p.precio, cantidad: Math.min(max, n), foto: !!p.foto, preventa: pre }];
+        // Cross-selling al 100%: el regalo se suma solo (si hay stock y no tiene variantes para elegir)
+        return ya ? c2 : crossLid.filter(x => x.pct >= 100 && x.disparador === p.id && x.regalo !== p.id).reduce((l, x) => {
+          const g = (productos || []).find(y => y.id === x.regalo);
+          if (!g || (g.variantes && g.variantes.length) || l.some(i => i.producto_id === g.id) || !(dispo(g) > 0)) return l;
+          return [...l, { producto_id: g.id, variante_id: null, nombre: g.nombre, variante: null, precio: g.precio, cantidad: 1, foto: !!g.foto, preventa: false }];
+        }, c2);
       });
       setSalto(s => s + 1);
     });
@@ -38579,7 +38602,9 @@ function TiendaPublica({ slug }) {
     const k = claveIt(i);
     if (i.cantidad + d <= 0) {
       setSaliendo(s => [...s, k]);
-      setTimeout(() => { setCarrito(c => c.filter(x => claveIt(x) !== k)); setSaliendo(s => s.filter(x => x !== k)); }, 280);
+      // Sin el producto que lo dispara, el regalo del cross-selling (al 100%) también sale
+      const sinReg = crossLid.filter(x => x.pct >= 100 && x.disparador === i.producto_id && x.regalo !== i.producto_id && !carrito.some(y => y !== i && y.producto_id === i.producto_id)).map(x => x.regalo);
+      setTimeout(() => { setCarrito(c => c.filter(x => claveIt(x) !== k && !(sinReg.includes(x.producto_id) && !x.preventa))); setSaliendo(s => s.filter(x => x !== k)); }, 280);
       return;
     }
     setCarrito(c => c.map(x => claveIt(x) === k ? { ...x, cantidad: x.cantidad + d } : x));
@@ -38629,8 +38654,9 @@ function TiendaPublica({ slug }) {
   const algoSinOferta = carritoCalc.some(l => !l.preventa && !(diaT && !diaNoVale && l.producto_id === diaT.producto_id) && !twEnOferta(promosLid, { id: l.producto_id, categoria: l.categoria || ((productos || []).find(x => x.id === l.producto_id) || {}).categoria })) && subtotal - descCombo - montoKits - montoSinPago - montoDia > 0;
   const pctKitsPago = pagoElegido && !gcCubre && !sinDescPago && montoKits > 0 ? (descPagosKits[pagoElegido] || 0) : 0;
   // Promociones de Lumiere para la tienda: esos productos llevan la promo en lugar del descuento por forma de pago (igual que el servidor)
-  const promoCalc = twDescPromos(promosLid, carritoCalc, comboCalc.combos, tienda.ofertas && tienda.ofertas.combos, pagoElegido && !gcCubre ? pagoElegido : null, (id) => ((productos || []).find(x => x.id === id) || {}).categoria, tienda.packs, (id) => ((productos || []).find(x => x.id === id) || {}).marca);
+  const promoCalc = twDescPromos(promosLid, carritoCalc, comboCalc.combos, tienda.ofertas && tienda.ofertas.combos, pagoElegido && !gcCubre ? pagoElegido : null, (id) => ((productos || []).find(x => x.id === id) || {}).categoria, tienda.packs, (id) => ((productos || []).find(x => x.id === id) || {}).marca, crossLid);
   const descPromo = promoCalc.descuento;
+  const crossVista = twUnidadesCross(crossLid, carritoCalc, pagoElegido && !gcCubre ? pagoElegido : null); // para mostrar el precio con el regalo en cada producto
   // La oferta del día no suma el descuento general por forma de pago (igual que el servidor)
   const basePago = Math.max(0, subtotal - descCombo - descuentoCupon - descAmiga - promoCalc.monto - montoSinPago - montoDia);
   // Los combos no llevan el descuento general: solo su % de kits (si se configuró). Mismo cálculo que el servidor.
@@ -40023,6 +40049,7 @@ function TiendaPublica({ slug }) {
                     if (gmin && ver.precio < gmin) return <div className="tw-cuotas" title="Con tu tarjeta de débito">💜 <b>4 cuotas sin interés</b> en compras desde <b>{fmtTienda(gmin)}</b> <span>· GoCuotas</span></div>;
                     return <div className="tw-cuotas" title="Con tu tarjeta de débito">💜 <b>4 cuotas sin interés</b> de <b>{fmtTienda(Math.ceil(base / 4))}</b> <span>· GoCuotas</span></div>;
                   })()}
+                  {!preVer && crossLid.filter(x => x.disparador === ver.id && x.regalo !== ver.id).map(x => { const g = lista0.find(y => y.id === x.regalo); return g ? <div key={"cr" + x.regalo} className="tw-ficha-pack">🎁 <b>Llevando este</b>, {x.pct >= 100 ? <>te llevás <b>{g.nombre}</b> de regalo (se suma solo al carrito)</> : <><b>{g.nombre}</b> tiene <b>{x.pct}% OFF</b></>}{x.pago ? " (" + ({ transferencia: "pagando con transferencia", retiro: "pagando al retirar", mp: "con Mercado Pago en 1 pago" })[x.pago] + ")" : ""}</div> : null; })}
                   {(() => { const pk = !preVer && twPackDe(tienda.packs, ver); return pk ? <div className="tw-ficha-pack">🎁 <b>{pk.nombre}:</b> {pk.tipo === "nxm" ? "llevando " + pk.cantidad + " (combinalos como quieras), " + twPackPremio(pk) : "llevando " + pk.cantidad + " o más, " + pk.pct + "% OFF en todos"} <button className="tw-link" onClick={() => { setVer(null); pk.marcas.length === 1 && !pk.productos.length ? irCat("m:" + pk.marcas[0]) : irCat("pack:" + pk.id); }}>Ver el pack ›</button></div> : null; })()}
                   {(ver._et && (ver._et.ingrediente || []).length > 0) && <div className="tw-ficha-ing"><span>Con</span>{ver._et.ingrediente.map(k => { const o = TW_ING_OP.find(x => x[0] === k); return o ? <button key={k} onClick={() => { setVer(null); irCat("*", { ingrediente: k }); }} title={"Ver todo con " + o[1]}>{o[1]}</button> : null; })}</div>}
                   {preVer && (
@@ -40115,6 +40142,16 @@ function TiendaPublica({ slug }) {
                       <div className="tw-muestras-ops">{muAca.map(({ nombre: o, producto_id }) => { const pr = producto_id && lista0.find(x => x.id === producto_id); return <button key={o} className={muestraOk === o ? "on" : ""} aria-pressed={muestraOk === o} onClick={() => { setMuestra(m => m === o ? "" : o); if (muestraOk !== o) twSonar.pop(); }}>{pr && pr.foto ? <img src={foto(pr)} alt="" /> : null}{muestraOk === o ? "✓ " : ""}{o}</button>; })}</div>
                     </div>
                   ) : <div className="tw-muestras falta">🎁 Sumá <b>{fmtTienda(mu.desde - subtotal)}</b> más y elegí una <b>muestra gratis</b></div>)}
+                  {/* Cross-selling: llevando X, sumá Y con descuento (o gratis) */}
+                  {carrito.length > 0 && crossLid.map(x => {
+                    if (x.disparador === x.regalo) return null;
+                    const t = carrito.filter(i => i.producto_id === x.disparador).reduce((a, i) => a + i.cantidad, 0), g = carrito.filter(i => i.producto_id === x.regalo).reduce((a, i) => a + i.cantidad, 0);
+                    const pr = lista0.find(y => y.id === x.regalo), d = lista0.find(y => y.id === x.disparador);
+                    if (!t || g >= t || !pr || !d) return null;
+                    const v = pr.variantes && pr.variantes.length ? pr.variantes.find(w => dispo(pr, w) > 0) : null;
+                    if (!(v ? dispo(pr, v) : dispo(pr)) || g >= (v ? dispo(pr, v) : dispo(pr))) return null;
+                    return <div key={"cr" + x.disparador + "-" + x.regalo} className="tw-pack-avance">🎁 Llevando <b>{d.nombre}</b>, {x.pct >= 100 ? <>te llevás <b>{pr.nombre}</b> de regalo</> : <><b>{pr.nombre}</b> tiene <b>{x.pct}% OFF</b></>}{x.pago ? " (" + ({ transferencia: "pagando con transferencia", retiro: "pagando al retirar", mp: "con Mercado Pago en 1 pago" })[x.pago] + ")" : ""} <button className="tw-link" onClick={e => pr.variantes && pr.variantes.length > 1 ? (setPaso(null), abrir(pr)) : agregar(pr, v, 1, e.currentTarget)}>{g ? "Sumar otro" : "Agregar"}</button></div>;
+                  })}
                   {(tienda.packs || []).map(pk => {
                     const u = carrito.filter(i => !i.preventa && twEnPack(pk, i.producto_id, ((productos || []).find(x => x.id === i.producto_id) || {}).marca)).reduce((t, i) => t + i.cantidad, 0);
                     if (!u) return null;
@@ -40128,10 +40165,14 @@ function TiendaPublica({ slug }) {
                         <div style={{ fontSize: 14.5, fontWeight: 700 }}>{i.nombre}</div>
                         {i.variante && <div style={{ fontSize: 13, color: "#666" }}>{i.variante}</div>}
                         {i.preventa && <div className="tw-item-pre">⏳ PREVENTA · {(() => { const t = llegaDe(lista0.find(x => x.id === i.producto_id)); return t ? "llega aprox. " + t : "todavía no llegó"; })()}</div>}
+                        {(() => { const x = crossLid.filter(x => x.regalo === i.producto_id && (x.disparador === x.regalo ? i.cantidad >= 2 : carrito.some(y => y.producto_id === x.disparador))).sort((a, b) => b.pct - a.pct)[0]; if (!x) return null;
+                          const d = x.disparador === x.regalo ? null : (lista0.find(y => y.id === x.disparador) || {}).nombre;
+                          return <div className="tw-item-reg" style={{ whiteSpace: "normal", borderRadius: 10 }}>🎁 {x.pct >= 100 ? "GRATIS" : x.pct + "% OFF"}{d ? " llevando " + d : " la 2ª unidad"}{x.pago ? " (" + ({ transferencia: "pagando con transferencia", retiro: "pagando al retirar", mp: "con Mercado Pago en 1 pago" })[x.pago] + ")" : ""}</div>; })()}
                         <div className="tw-cant"><button onClick={() => cambiarCant(i, -1)} aria-label="Uno menos">−</button><b><TwNum v={i.cantidad} /></b><button onClick={() => cambiarCant(i, +1)} disabled={i.cantidad >= maxDeItem(i)} aria-label="Uno más">+</button></div>
                         {i.cantidad > maxDeItem(i) && <div style={{ color: "#c0392b", fontSize: 12.5, fontWeight: 700, marginTop: 4 }}>{maxDeItem(i) <= 0 ? "No hay" + (ciudad ? " en " + ciudad.nombre : "") : "Solo quedan " + maxDeItem(i) + (ciudad ? " en " + ciudad.nombre : "")}</div>}
                       </div>
-                      <div style={{ fontWeight: 800, fontSize: 15 }}>{fmtTienda(i.precio * i.cantidad)}</div>
+                      {(() => { const dc = (crossVista[i.producto_id] || []).reduce((t, x) => t + Math.min(i.cantidad, x.u) * i.precio * x.pct / 100, 0), br = i.precio * i.cantidad;
+                        return dc > 0 ? <div style={{ textAlign: "right" }}><s style={{ fontSize: 12.5, color: "#888" }}>{fmtTienda(br)}</s><div style={{ fontWeight: 900, fontSize: 15, color: "#1e7a46" }}>{br - dc <= 0 ? "GRATIS" : fmtTienda(Math.round(br - dc))}</div></div> : <div style={{ fontWeight: 800, fontSize: 15 }}>{fmtTienda(br)}</div>; })()}
                     </div>
                   ))}
                   {(() => { const a = tienda.adviento, dh = a && !a.vista_previa && a.hoy >= 1 && a.hoy <= 25 ? a.dias[a.hoy - 1] : null; if (!advConRegalo(dh) || subtotal < advMinRegalo(dh)) return null;
