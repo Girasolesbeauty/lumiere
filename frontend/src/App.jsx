@@ -32294,6 +32294,40 @@ button.tw-puntosdia-barra{cursor:pointer}
 .tw-rut-nota{font-size:12.5px;color:#999;margin-top:14px}
 .tw-diag-banner{background:radial-gradient(90% 120% at 100% 0%,#e3f1ff 0%,transparent 60%),linear-gradient(135deg,#f6fbff,#eef4fb);border-color:#dde8f3}
 .tw-diag{max-width:760px;margin:0 auto 50px;--r1:#b9785a;--r2:#d99a7c;--r3:#fbeee6}
+.tw-ai{--r1:#c0392b;--r2:#e67e73}
+.tw-ai-cab{text-align:center;background:radial-gradient(120% 140% at 50% 0%,#fdecea 0%,#fff 70%);border:1px solid #f3d6d2;border-radius:22px;padding:22px 18px 18px}
+.tw-ai-cab h1{margin:4px 0 8px;font-size:clamp(24px,4vw,34px);line-height:1.1}.tw-ai-cab-ic{font-size:40px;animation:twAiBote 2.4s ease-in-out infinite}
+@keyframes twAiBote{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-6px) rotate(-6deg)}}
+.tw-ai-datos{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.tw-ai-datos span{background:#fff;border:1px solid #f0d9d5;border-radius:99px;padding:5px 12px;font-size:13px;font-weight:700;color:#6b3a33;text-transform:capitalize}
+.tw-ai-mios{display:flex;flex-direction:column;gap:8px}
+.tw .tw-ai-mios button{font:inherit;cursor:pointer;display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;border:1.5px solid #eee;background:#fff;border-radius:14px;padding:11px 14px;color:#222}
+.tw-ai-mios button b{font-size:15px}.tw-ai-mios button small{grid-column:1;color:#888;font-size:12.5px}.tw-ai-mios button span{grid-row:1/3;grid-column:2;font-size:22px;color:#bbb}
+.tw-ai-sobre{margin-top:14px;border-radius:22px;background:linear-gradient(135deg,#b03a2e,#e0665a);color:#fff;text-align:center;padding:26px 18px;box-shadow:0 18px 40px -24px rgba(176,58,46,.7)}
+.tw .tw-ai-sobre-btn{font:inherit;cursor:pointer;background:none;border:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%}
+.tw-ai-sobre-btn b{font-size:18px}.tw-ai-sobre-btn small{font-size:14px;opacity:.9}.tw-ai-sobre-ic{font-size:54px;animation:twAiBote 1.8s ease-in-out infinite}
+.tw-ai-sobre.abierto{animation:twAiAbre .6s cubic-bezier(.2,.9,.3,1.3)}
+@keyframes twAiAbre{0%{transform:scale(.85) rotate(-2deg);opacity:.4}100%{transform:scale(1) rotate(0);opacity:1}}
+.tw-ai-sobre-ceja{font-size:13px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;opacity:.9}.tw-ai-sobre-nombre{font-size:clamp(34px,8vw,52px);font-weight:900;line-height:1.1;margin:6px 0}.tw-ai-sobre-pie{font-size:13.5px;opacity:.9}
+.tw-ai-nota{background:#fdf6f2;border-radius:12px;padding:10px 12px;color:#6b4a3c;margin-bottom:10px;font-size:14px}
+.tw-ai-prods{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.tw-ai-prod{display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:center;border:1px solid #eee;border-radius:14px;padding:7px 9px;background:#fff}
+.tw .tw-ai-prod-img{border:none;padding:0;background:#f6f6f6;border-radius:10px;width:56px;height:56px;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:24px}.tw-ai-prod-img img{width:100%;height:100%;object-fit:cover}
+.tw-ai-prod-txt{display:flex;flex-direction:column;min-width:0}.tw-ai-prod-txt small{font-size:11px;color:#999;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.tw-ai-prod-txt b{font-size:13.5px;line-height:1.25}.tw-ai-prod-txt span{font-size:13px;color:#555;font-weight:700}
+.tw .tw-ai-add{font:inherit;cursor:pointer;border:none;background:var(--n);color:#fff;border-radius:99px;padding:8px 14px;font-weight:800;font-size:12.5px}
+.tw .tw-ai-x{font:inherit;cursor:pointer;border:none;background:#f3f3f3;color:#888;border-radius:50%;width:30px;height:30px}
+.tw-ai-busca{display:flex;flex-direction:column;gap:6px;margin:-4px 0 12px}
+.tw .tw-ai-busca button{font:inherit;cursor:pointer;display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;text-align:left;border:1px solid #eee;background:#fff;border-radius:12px;padding:6px 10px;color:#222}
+.tw-ai-busca img,.tw-ai-busca button>span:first-child{width:40px;height:40px;border-radius:8px;object-fit:cover;background:#f6f6f6;display:flex;align-items:center;justify-content:center}
+.tw-ai-busca b{display:block;font-size:13px}.tw-ai-busca small{color:#888;font-size:12px}.tw-ai-busca em{font-style:normal;font-weight:800;font-size:12.5px;color:#b03a2e}
+.tw-ai-ok{color:#2d7a4f;font-weight:700;margin-left:6px}
+.tw-ai-gente{display:flex;flex-wrap:wrap;gap:6px}.tw-ai-gente>span{display:inline-flex;align-items:center;gap:4px;background:#f7f2ef;border-radius:99px;padding:6px 12px;font-size:13.5px;font-weight:700;color:#5a4038}
+.tw-ai-gente>span.yo{background:linear-gradient(135deg,#b03a2e,#e0665a);color:#fff}
+.tw .tw-ai-gente button{font:inherit;cursor:pointer;border:none;background:rgba(0,0,0,.08);color:inherit;border-radius:50%;width:20px;height:20px;font-size:11px;margin-left:2px}
+.tw-ai-compartir{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.tw-ai-compartir .tw-rg-comprar{flex:1;margin-top:0;min-width:200px}
+.tw .tw-ai-sortear{font:inherit;cursor:pointer;width:100%;margin-top:10px;border:none;border-radius:99px;padding:15px;font-weight:900;font-size:15px;color:#fff;background:linear-gradient(135deg,#1e7a46,#2fa865)}.tw .tw-ai-sortear:disabled{background:#ccc;cursor:default}
+.tw-ai-espera{margin-top:14px;text-align:center;background:#fff8e6;border:1px dashed #f1c40f;border-radius:14px;padding:12px;font-weight:700;color:#7a5a00;font-size:14px}
+.tw-ai-mio{margin-top:14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;background:#f6f7fb;border-radius:16px;padding:14px 16px;font-size:13.5px;color:#555}.tw-ai-mio b{color:#222}
+.tw-nav-ai{color:#b03a2e !important}
 .tw-diag .tw-lista-cab h1{line-height:1.15}
 .tw-diag-como{margin-top:14px}
 .tw-diag-dias{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}.tw-diag-dias::-webkit-scrollbar{display:none}
@@ -35523,7 +35557,7 @@ function twSlugs(lista) {
 // Producto que pide la direccion: /nombre-del-producto (dominio propio) o ?producto=... (link de Lumiere)
 // Direccion de cada seccion: /preventa, /regalos, /videos, /favoritos, /todo, /nuevamente-en-stock y, con una
 // letra adelante para no chocar con los productos, /c/categoria, /s/sector, /m/marca (sin dominio: ?seccion=...)
-const TW_SECC_FIJAS = { halloween: "halloween", cyber: "cyber", preventa: "preventa", regalos: "regalos", rutina: "rutina", diagnostico: "diagnostico", videos: "videos", favoritos: "favoritos", "*": "todo", reingreso: "nuevamente-en-stock", ofertas: "ofertas", adviento: "oferta-adviento", mini: "mini-size" };
+const TW_SECC_FIJAS = { halloween: "halloween", cyber: "cyber", preventa: "preventa", regalos: "regalos", rutina: "rutina", diagnostico: "diagnostico", amigo: "amigo-invisible", videos: "videos", favoritos: "favoritos", "*": "todo", reingreso: "nuevamente-en-stock", ofertas: "ofertas", adviento: "oferta-adviento", mini: "mini-size" };
 const TW_SECC_RUTAS = Object.fromEntries(Object.entries(TW_SECC_FIJAS).map(([k, v]) => [v, k]));
 const twSeccionDeUrl = () => {
   try {
@@ -37509,6 +37543,233 @@ function TwDiagnostico({ d, pedir, datos, setDatos, perfil, lid, logueada, whats
     </div>
   );
 }
+// ---- Amigo invisible (ver routes/tiendaPublica.js) ----
+// Los grupos de este celular (código, link privado y, si lo armó, la llave para sortear) quedan guardados acá
+const twAmigoMios = (slug) => { try { const l = JSON.parse(localStorage.getItem("tw_amigo_" + slug) || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+const twAmigoGuardar = (slug, g) => { try { const l = twAmigoMios(slug), y = l.find(x => x.codigo === g.codigo) || {}; localStorage.setItem("tw_amigo_" + slug, JSON.stringify([{ ...y, ...g }, ...l.filter(x => x.codigo !== g.codigo)].slice(0, 12))); } catch (e) {} };
+const twFechaAmigo = (f) => f ? new Date(f + "T12:00:00").toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" }) : "";
+function TwAmigo({ a, pedir, productos, dispo, foto, slug, linkSeccion, onAgregar, onAbrir }) {
+  // Links: ?ai=CODIGO (invitación), &yo=TOKEN (su link privado), &adm=LLAVE (la que organiza)
+  const ini = useRef(null);
+  if (!ini.current) { const q = new URLSearchParams(window.location.search); ini.current = { codigo: String(q.get("ai") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), t: q.get("yo") || "", adm: q.get("adm") || "" }; }
+  const [mios, setMios] = useState(() => twAmigoMios(slug));
+  const [codigo, setCodigo] = useState(ini.current.codigo);
+  const [g, setG] = useState(null);
+  const [aviso, setAviso] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [form, setForm] = useState({ nombre: "", organiza: "", presupuesto: "", fecha: "" });
+  const [miNombre, setMiNombre] = useState("");
+  const [busca, setBusca] = useState("");
+  const [nota, setNota] = useState("");
+  const [revelado, setRevelado] = useState(false);
+  const [copiado, setCopiado] = useState("");
+  const [guardado, setGuardado] = useState(false);
+  const cred = (c) => { const m = twAmigoMios(slug).find(x => x.codigo === c) || {}; const i = ini.current; return { t: (c === i.codigo && i.t) || m.token || "", a: (c === i.codigo && i.adm) || m.admin || "" }; };
+  const recordar = (c, v, extra) => { twAmigoGuardar(slug, { codigo: c, nombre: v.nombre, yo: v.yo ? v.yo.nombre : undefined, ...cred(c).t && { token: cred(c).t }, ...cred(c).a && { admin: cred(c).a }, ...(extra || {}) }); setMios(twAmigoMios(slug)); };
+  const cargar = async (c, visto) => {
+    setAviso(""); if (!visto) setG(null);
+    const k = cred(c);
+    try {
+      const v = await pedir("/amigo/" + c + "?t=" + encodeURIComponent(k.t) + "&a=" + encodeURIComponent(k.a) + (visto ? "&visto=1" : ""));
+      setG(v); setNota(v.yo ? v.yo.nota : "");
+      if (v.yo || v.admin) recordar(c, v);
+    } catch (e) { setAviso(e.message); }
+  };
+  useEffect(() => {
+    // El link privado no queda en la barra (que no salga en una captura): ya quedó guardado en este celular
+    const i = ini.current;
+    if (i.codigo && (i.t || i.adm)) twAmigoGuardar(slug, { codigo: i.codigo, ...(i.t ? { token: i.t } : {}), ...(i.adm ? { admin: i.adm } : {}) });
+    try { const q = new URLSearchParams(window.location.search); if (q.has("yo") || q.has("adm")) { ["yo", "adm"].forEach(k => q.delete(k)); const r = q.toString(); window.history.replaceState(window.history.state, "", window.location.pathname + (r ? "?" + r : "")); } } catch (e) {}
+    if (i.codigo) cargar(i.codigo);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const urlGrupo = (c) => { try { const q = new URLSearchParams(window.location.search); if (c) q.set("ai", c); else q.delete("ai"); const r = q.toString(); window.history.replaceState(window.history.state, "", window.location.pathname + (r ? "?" + r : "")); } catch (e) {} };
+  const abrirGrupo = (c) => { urlGrupo(c); setCodigo(c); setRevelado(false); setBusca(""); cargar(c); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const volver = () => { urlGrupo(""); setCodigo(""); setG(null); setAviso(""); setMios(twAmigoMios(slug)); };
+  const base = () => { const l = linkSeccion(); return l + (l.includes("?") ? "&" : "?"); };
+  const linkInvitar = () => base() + "ai=" + g.codigo;
+  const linkMio = () => { const k = cred(g.codigo); return base() + "ai=" + g.codigo + (k.t ? "&yo=" + k.t : "") + (k.a ? "&adm=" + k.a : ""); };
+  const copiar = async (txt, cual) => { try { await navigator.clipboard.writeText(txt); setCopiado(cual); setTimeout(() => setCopiado(""), 2200); } catch (e) { window.prompt("Copiá el link:", txt); } };
+  const compartir = async (txt, url) => {
+    if (navigator.share) { try { await navigator.share({ text: txt, url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt + " " + url), "_blank");
+  };
+  const crear = async () => {
+    setAviso("");
+    if (form.nombre.trim().length < 2) return setAviso("Ponele un nombre al grupo");
+    if (form.organiza.trim().length < 2) return setAviso("Escribí tu nombre");
+    setEnviando(true);
+    try {
+      const r = await pedir("/amigo", { method: "POST", body: JSON.stringify({ nombre: form.nombre, organiza: form.organiza, presupuesto: parseInt(String(form.presupuesto).replace(/[^\d]/g, "")) || null, fecha: form.fecha || null }) });
+      twAmigoGuardar(slug, { codigo: r.codigo, token: r.token, admin: r.admin, nombre: form.nombre.trim(), yo: form.organiza.trim() });
+      twSonar.brillo(); twVibrar([8, 30, 8]);
+      setForm({ nombre: "", organiza: "", presupuesto: "", fecha: "" });
+      abrirGrupo(r.codigo);
+    } catch (e) { setAviso(e.message); }
+    setEnviando(false);
+  };
+  const unirse = async () => {
+    setAviso("");
+    if (miNombre.trim().length < 2) return setAviso("Escribí tu nombre");
+    setEnviando(true);
+    try {
+      const r = await pedir("/amigo/" + g.codigo + "/unirse", { method: "POST", body: JSON.stringify({ nombre: miNombre }) });
+      twAmigoGuardar(slug, { codigo: g.codigo, token: r.token, nombre: r.nombre, yo: r.yo.nombre });
+      setMios(twAmigoMios(slug)); setG(r); setNota(""); twSonar.brillo(); twVibrar([8, 30, 8]);
+    } catch (e) { setAviso(e.message); }
+    setEnviando(false);
+  };
+  const guardarLista = async (deseos, notaN) => {
+    const k = cred(g.codigo);
+    try {
+      const v = await pedir("/amigo/" + g.codigo + "/yo", { method: "PUT", body: JSON.stringify({ t: k.t, a: k.a, deseos, nota: notaN !== undefined ? notaN : nota }) });
+      setG(x => ({ ...v, amiga: x && x.amiga ? x.amiga : v.amiga })); setGuardado(true); setTimeout(() => setGuardado(false), 1800);
+    } catch (e) { setAviso(e.message); }
+  };
+  const sortear = async () => {
+    if (!confirm("¿Hacemos el sorteo con las " + g.participantes.length + " personas del grupo?\n\nDespués ya no se puede sumar nadie más ni volver a sortear. Cada una va a ver a quién le regala con su link.")) return;
+    setEnviando(true); setAviso("");
+    try { const k = cred(g.codigo); const v = await pedir("/amigo/" + g.codigo + "/sortear", { method: "POST", body: JSON.stringify({ a: k.a, t: k.t }) }); setG(v); setRevelado(false); twSonar.brillo(); twVibrar([10, 40, 10, 40, 10]); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    catch (e) { setAviso(e.message); }
+    setEnviando(false);
+  };
+  const sacar = async (pt) => {
+    if (!confirm("¿Sacás a " + pt.nombre + " del grupo?")) return;
+    try { const k = cred(g.codigo); const v = await pedir("/amigo/" + g.codigo + "/part/" + pt.id + "?a=" + encodeURIComponent(k.a) + "&t=" + encodeURIComponent(k.t), { method: "DELETE" }); setG(v); }
+    catch (e) { setAviso(e.message); }
+  };
+  const revelar = () => { setRevelado(true); twSonar.brillo(); twVibrar([10, 40, 10]); cargar(g.codigo, true).then(() => setRevelado(true)); };
+  const prod = (id) => (productos || []).find(x => x.id === id);
+  const hay = (p) => p.variantes && p.variantes.length ? p.variantes.some(v => dispo(p, v) > 0) : dispo(p) > 0;
+  const tarjeta = (p, quitar) => (
+    <div key={p.id} className="tw-ai-prod">
+      <button className="tw-ai-prod-img" onClick={() => onAbrir(p)} aria-label={"Ver " + p.nombre}>{p.foto ? <img src={foto(p)} alt="" loading="lazy" /> : <span>🎁</span>}</button>
+      <div className="tw-ai-prod-txt"><small>{p.marca}</small><b>{p.nombre}</b><span>{fmtTienda(p.precio)}{!hay(p) ? " · sin stock" : ""}</span></div>
+      {quitar ? <button className="tw-ai-x" onClick={quitar} aria-label={"Sacar " + p.nombre}>✕</button>
+        : hay(p) ? <button className="tw-ai-add" onClick={() => onAgregar(p)}>Agregar</button> : null}
+    </div>
+  );
+  const cab = <div className="tw-lista-cab"><div><h1>🎁 {a.titulo}</h1><div className="tw-pre-txt" style={{ marginTop: 6, maxWidth: 560 }}>{a.texto}</div></div></div>;
+
+  // ---- Inicio: sus grupos y armar uno nuevo ----
+  if (!codigo) return (
+    <div className="tw-diag tw-ai">
+      {cab}
+      <ul className="tw-rg-como tw-diag-como">
+        <li><span>👯‍♀️</span>Armás el grupo y les pasás el link a tus amigas</li>
+        <li><span>📝</span>Cada una arma su lista de deseos con productos de la tienda</li>
+        <li><span>🎲</span>Hacés el sorteo y cada una ve, en secreto, a quién le regala</li>
+      </ul>
+      {mios.length > 0 && <div className="tw-rg-form" style={{ marginTop: 18 }}>
+        <div className="tw-rg-paso">Tus grupos</div>
+        <div className="tw-ai-mios">{mios.map(m => <button key={m.codigo} onClick={() => abrirGrupo(m.codigo)}><b>🎁 {m.nombre || m.codigo}</b><small>{m.yo ? "Sos " + m.yo : "Abrir"}{m.admin ? " · lo armaste vos" : ""}</small><span>›</span></button>)}</div>
+      </div>}
+      <div className="tw-rg-form" style={{ marginTop: 18 }}>
+        <div className="tw-rg-paso"><b>1</b> Armá tu grupo</div>
+        <label className="tw-rg-campo"><span>Nombre del grupo</span><input value={form.nombre} maxLength={60} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} placeholder="Ej: Las chicas del trabajo" /></label>
+        <label className="tw-rg-campo"><span>Tu nombre</span><input value={form.organiza} maxLength={40} onChange={e => setForm(f => ({ ...f, organiza: e.target.value }))} autoComplete="given-name" placeholder="Así te ven tus amigas" /></label>
+        <div className="tw-rg-fila2">
+          <label className="tw-rg-campo"><span>Presupuesto por regalo (opcional)</span><input value={form.presupuesto} inputMode="numeric" onChange={e => setForm(f => ({ ...f, presupuesto: e.target.value.replace(/[^\d]/g, "") }))} placeholder="Ej: 30000" /></label>
+          <label className="tw-rg-campo"><span>Día del intercambio (opcional)</span><input type="date" value={form.fecha} onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))} /></label>
+        </div>
+        {aviso && <div className="tw-rg-aviso" role="alert">{aviso}</div>}
+        <button className="tw-rg-comprar" disabled={enviando} onClick={crear}>{enviando ? "Un segundo…" : "Crear el grupo"}</button>
+        <div className="tw-pre-txt" style={{ marginTop: 10, textAlign: "center" }}>Solo se pide el nombre de cada una. Nadie ve el sorteo de las demás, ni siquiera quien lo arma.</div>
+      </div>
+    </div>
+  );
+  if (!g) return (
+    <div className="tw-diag tw-ai">{cab}<div className="tw-rg-form" style={{ marginTop: 18 }}>
+      {aviso ? <><div className="tw-rg-aviso" role="alert">{aviso}</div><button className="tw-btn2" style={{ marginTop: 12 }} onClick={volver}>← Volver</button></> : <div className="tw-skel" style={{ height: 160 }} />}
+    </div></div>
+  );
+  const organiza = (g.participantes.find(x => x.organiza) || {}).nombre || "quien armó el grupo";
+  const deseos = g.yo ? g.yo.deseos : [];
+  const res = busca.trim().length >= 2 ? (productos || []).filter(p => !deseos.includes(p.id) && busca.toLowerCase().split(/\s+/).every(w => (p.nombre + " " + (p.marca || "")).toLowerCase().includes(w))).slice(0, 6) : [];
+  const ideas = g.amiga && !g.amiga.deseos.length ? (productos || []).filter(p => hay(p) && (!g.presupuesto || p.precio <= g.presupuesto)).sort((x, y) => y.precio - x.precio).slice(0, 6) : [];
+  return (
+    <div className="tw-diag tw-ai">
+      <button className="tw-link" style={{ marginBottom: 8 }} onClick={volver}>← Mis grupos</button>
+      <div className="tw-ai-cab">
+        <div className="tw-ai-cab-ic" aria-hidden="true">🎁</div>
+        <h1>{g.nombre}</h1>
+        <div className="tw-ai-datos">
+          {g.presupuesto ? <span>💰 Hasta {fmtTienda(g.presupuesto)}</span> : null}
+          {g.fecha ? <span>📅 {twFechaAmigo(g.fecha)}</span> : null}
+          <span>👯‍♀️ {g.participantes.length} {g.participantes.length === 1 ? "persona" : "personas"}</span>
+        </div>
+      </div>
+
+      {/* Después del sorteo: a quién le regala */}
+      {g.sorteado && g.yo && (
+        <div className={"tw-ai-sobre" + (revelado && g.amiga ? " abierto" : "")}>
+          {!(revelado && g.amiga) ? <button className="tw-ai-sobre-btn" onClick={revelar}><span className="tw-ai-sobre-ic" aria-hidden="true">✉️</span><b>{g.yo.nombre}, ya se hizo el sorteo</b><small>Tocá para ver a quién le regalás 🤫</small></button>
+            : <><div className="tw-ai-sobre-ceja">Te toca regalarle a</div><div className="tw-ai-sobre-nombre">{g.amiga.nombre}</div><div className="tw-ai-sobre-pie">🤫 Es secreto: no se lo cuentes a nadie</div></>}
+        </div>
+      )}
+      {g.sorteado && g.yo && revelado && g.amiga && (
+        <div className="tw-rg-form" style={{ marginTop: 14 }}>
+          <div className="tw-rg-paso">📝 La lista de {g.amiga.nombre}</div>
+          {g.amiga.nota && <div className="tw-ai-nota">💬 “{g.amiga.nota}”</div>}
+          {g.amiga.deseos.length ? <div className="tw-ai-prods">{g.amiga.deseos.map(prod).filter(Boolean).map(p => tarjeta(p))}</div>
+            : <><div className="tw-pre-txt">Todavía no armó su lista. Mirá de nuevo en unos días{ideas.length ? ", o elegí una de estas ideas" + (g.presupuesto ? " dentro del presupuesto" : "") : ""}:</div>
+              {ideas.length > 0 && <div className="tw-ai-prods">{ideas.map(p => tarjeta(p))}</div>}</>}
+        </div>
+      )}
+      {g.sorteado && !g.yo && <div className="tw-rg-form" style={{ marginTop: 14 }}><div className="tw-rg-aviso">Este grupo ya hizo el sorteo. Para ver a quién le regalás, abrí tu link personal (el que guardaste cuando te sumaste) en este celular.</div></div>}
+
+      {/* Sumarse */}
+      {!g.yo && !g.sorteado && (
+        <div className="tw-rg-form" style={{ marginTop: 14 }}>
+          <div className="tw-rg-paso">🎉 {organiza} te invitó al amigo invisible</div>
+          <label className="tw-rg-campo"><span>Tu nombre</span><input value={miNombre} maxLength={40} onChange={e => setMiNombre(e.target.value)} autoComplete="given-name" placeholder="Así te ven en el grupo" onKeyDown={e => { if (e.key === "Enter") unirse(); }} /></label>
+          {aviso && <div className="tw-rg-aviso" role="alert">{aviso}</div>}
+          <button className="tw-rg-comprar" disabled={enviando} onClick={unirse}>{enviando ? "Un segundo…" : "Sumarme al grupo"}</button>
+        </div>
+      )}
+
+      {/* Antes del sorteo */}
+      {!g.sorteado && g.yo && <div className="tw-ai-espera">⏳ {g.admin ? "Cuando estén todas, hacé el sorteo desde acá abajo." : "Cuando " + organiza + " haga el sorteo, vas a ver acá a quién le regalás."}</div>}
+
+      {/* Su lista de deseos */}
+      {g.yo && (
+        <div className="tw-rg-form" style={{ marginTop: 14 }}>
+          <div className="tw-rg-paso">💝 Tu lista de deseos {guardado && <small className="tw-ai-ok">✓ Guardada</small>}</div>
+          <div className="tw-pre-txt" style={{ marginBottom: 8 }}>Sumá lo que te gustaría recibir (hasta 12). La ve solo quien te toque en el sorteo.</div>
+          {deseos.length > 0 && <div className="tw-ai-prods">{deseos.map(prod).filter(Boolean).map(p => tarjeta(p, () => guardarLista(deseos.filter(x => x !== p.id))))}</div>}
+          {deseos.length < 12 && <>
+            <label className="tw-rg-campo"><span>Buscá un producto</span><input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Ej: sérum, protector, Anua…" /></label>
+            {res.length > 0 && <div className="tw-ai-busca">{res.map(p => <button key={p.id} onClick={() => { guardarLista([...deseos, p.id]); setBusca(""); }}>{p.foto ? <img src={foto(p)} alt="" /> : <span>🎁</span>}<span><b>{p.nombre}</b><small>{p.marca} · {fmtTienda(p.precio)}</small></span><em>+ Sumar</em></button>)}</div>}
+            {busca.trim().length >= 2 && !res.length && <div className="tw-pre-txt">No encontré productos con eso.</div>}
+          </>}
+          <label className="tw-rg-campo"><span>Algo más que quieras contar (opcional)</span><textarea rows={2} maxLength={300} value={nota} onChange={e => setNota(e.target.value)} onBlur={() => { if (nota !== (g.yo.nota || "")) guardarLista(deseos, nota); }} placeholder="Ej: tengo piel grasa, no me gustan los perfumes" /></label>
+        </div>
+      )}
+
+      {/* Quiénes están */}
+      <div className="tw-rg-form" style={{ marginTop: 14 }}>
+        <div className="tw-rg-paso">👯‍♀️ En el grupo</div>
+        <div className="tw-ai-gente">{g.participantes.map(pt => <span key={pt.id} className={pt.es_yo ? "yo" : ""}>{pt.nombre}{pt.organiza ? " ⭐" : ""}{pt.con_lista ? " 📝" : ""}{pt.vio ? " 👀" : ""}
+          {g.admin && !g.sorteado && !pt.organiza && <button onClick={() => sacar(pt)} aria-label={"Sacar a " + pt.nombre}>✕</button>}</span>)}</div>
+        <div className="tw-pre-txt" style={{ marginTop: 6, fontSize: 12 }}>⭐ armó el grupo · 📝 ya tiene su lista{g.admin && g.sorteado ? " · 👀 ya vio a quién le regala" : ""}</div>
+        {!g.sorteado && <>
+          <div className="tw-ai-compartir">
+            <button className="tw-rg-comprar" onClick={() => compartir("🎁 ¡Sumate a nuestro amigo invisible \"" + g.nombre + "\"! Entrá, poné tu nombre y armá tu lista de deseos 👇", linkInvitar())}>📲 Invitar por WhatsApp</button>
+            <button className="tw-btn2" onClick={() => copiar(linkInvitar(), "inv")}>{copiado === "inv" ? "✓ Copiado" : "Copiar link"}</button>
+          </div>
+          {g.admin && <button className="tw-ai-sortear" disabled={enviando || g.participantes.length < 3} onClick={sortear}>🎲 {g.participantes.length < 3 ? "Faltan " + (3 - g.participantes.length) + " para poder sortear" : "Hacer el sorteo"}</button>}
+        </>}
+        {aviso && g.yo && <div className="tw-rg-aviso" role="alert" style={{ marginTop: 10 }}>{aviso}</div>}
+      </div>
+
+      {/* Su link personal, por si cambia de celular */}
+      {g.yo && <div className="tw-ai-mio">
+        <b>🔑 Tu link personal</b>
+        <span>Guardalo: con este link entrás desde cualquier celular{g.admin ? " (y podés hacer el sorteo)" : ""}. No se lo pases a nadie.</span>
+        <button className="tw-btn2" onClick={() => copiar(linkMio(), "mio")}>{copiado === "mio" ? "✓ Copiado" : "Copiar mi link"}</button>
+      </div>}
+    </div>
+  );
+}
 function TwRutinaBanner({ onIr }) {
   return (
     <section className="tw-rut-banner tw-rv" onClick={onIr} role="link" tabIndex={0} onKeyDown={e => { if (e.key === "Enter") onIr(); }}>
@@ -39012,7 +39273,7 @@ function TiendaPublica({ slug }) {
   // Banner que lleva a varios productos: se muestran esos (en el orden elegido)
   const idsBanner = (bn) => String(bn.valor || "").split(",").map(Number).filter(Boolean);
   const bannerCat = cat.startsWith("b:") ? (tienda.banners_img || []).find(bn => bn.id === cat.slice(2) && bn.destino === "productos") : null;
-  if (productos !== null && ((cat === "cyber" && !tienda.cyber) || (cat === "halloween" && !tienda.halloween) || (cat.startsWith("b:") && (!bannerCat || !visibles.some(p => idsBanner(bannerCat).includes(p.id)))) || (cat === "preventa" && !preventas.length) || (cat.startsWith("s:") && !sector) || (cat === "reingreso" && !reingresados.length) || (cat === "ofertas" && !ofertasLista.length) || (cat === "adviento" && !advLista.length) || (cat === "mini" && !miniLista.length) || (cat === "videos" && !reels.length) || (cat === "regalos" && !tienda.regalos) || (cat === "diagnostico" && !tienda.diagnostico) || (cat.startsWith("pack:") && !packCat) || (cat && cat !== "*" && cat !== "cyber" && cat !== "halloween" && !cat.startsWith("s:") && !cat.startsWith("m:") && !cat.startsWith("pack:") && !cat.startsWith("b:") && cat !== "reingreso" && cat !== "ofertas" && cat !== "adviento" && cat !== "mini" && cat !== "videos" && cat !== "regalos" && cat !== "rutina" && cat !== "diagnostico" && cat !== "preventa" && cat !== "favoritos" && !cats.includes(cat)) || (cat.startsWith("m:") && !visibles.some(p => (p.marca || "") === cat.slice(2))))) { setTimeout(() => setCat(""), 0); }
+  if (productos !== null && ((cat === "cyber" && !tienda.cyber) || (cat === "halloween" && !tienda.halloween) || (cat.startsWith("b:") && (!bannerCat || !visibles.some(p => idsBanner(bannerCat).includes(p.id)))) || (cat === "preventa" && !preventas.length) || (cat.startsWith("s:") && !sector) || (cat === "reingreso" && !reingresados.length) || (cat === "ofertas" && !ofertasLista.length) || (cat === "adviento" && !advLista.length) || (cat === "mini" && !miniLista.length) || (cat === "videos" && !reels.length) || (cat === "regalos" && !tienda.regalos) || (cat === "amigo" && !tienda.amigo_invisible) || (cat === "diagnostico" && !tienda.diagnostico) || (cat.startsWith("pack:") && !packCat) || (cat && cat !== "*" && cat !== "cyber" && cat !== "halloween" && !cat.startsWith("s:") && !cat.startsWith("m:") && !cat.startsWith("pack:") && !cat.startsWith("b:") && cat !== "reingreso" && cat !== "ofertas" && cat !== "adviento" && cat !== "mini" && cat !== "videos" && cat !== "regalos" && cat !== "rutina" && cat !== "diagnostico" && cat !== "amigo" && cat !== "preventa" && cat !== "favoritos" && !cats.includes(cat)) || (cat.startsWith("m:") && !visibles.some(p => (p.marca || "") === cat.slice(2))))) { setTimeout(() => setCat(""), 0); }
   const enSector = (sc, p) => sc.productos.includes(p.id) || sc.categorias.includes(p.categoria);
   const delSector = sector ? visibles.filter(p => enSector(sector, p)) : [];
   const catsSector = sector ? [...new Set(delSector.map(p => p.categoria).filter(Boolean))].sort() : [];
@@ -39728,6 +39989,7 @@ function TiendaPublica({ slug }) {
             {ofertasLista.length > 0 && <button className={"tw-nav-ofertas" + (cat === "ofertas" && !q ? " on" : "")} onClick={() => irCat("ofertas")}>Ofertas</button>}
             {preventas.length > 0 && <button className={"tw-nav-pre" + (cat === "preventa" && !q ? " on" : "")} onClick={() => irCat("preventa")}>⏳ {tienda.preventa.titulo}</button>}
             {tienda.diagnostico && <button className={cat === "diagnostico" && !q ? "on" : ""} onClick={() => irCat("diagnostico")}>🗓️ Turno de piel gratis</button>}
+            {tienda.amigo_invisible && <button className={"tw-nav-ai" + (cat === "amigo" && !q ? " on" : "")} onClick={() => irCat("amigo")}>🎁 {tienda.amigo_invisible.titulo}</button>}
           </nav>
         </div>
       )}
@@ -39737,6 +39999,9 @@ function TiendaPublica({ slug }) {
         ) : cat === "regalos" && !q && tienda.regalos ? (
           <TwRegalos r={tienda.regalos} tienda={tienda} modo={regModo} setModo={setRegModo} productos={visibles} dispo={dispo} foto={foto} ciudades={ciudades.length ? ciudades : tienda.retiro} lid={lid}
             datos={datos} setDatos={setDatos} pedir={pedir} slug={slug} modoRuta={modoRuta} onAgregar={agregarRegalo} onAbrir={abrir} onCompartir={compartirSeccion} copiado={seccionCopiada} />
+        ) : cat === "amigo" && !q && tienda.amigo_invisible ? (
+          <TwAmigo a={tienda.amigo_invisible} pedir={pedir} productos={visibles} dispo={dispo} foto={foto} slug={slug} linkSeccion={linkSeccion}
+            onAgregar={(p) => agregarRegalo([{ p, v: p.variantes && p.variantes.length ? p.variantes.find(v => dispo(p, v) > 0) : null }])} onAbrir={abrir} />
         ) : cat === "diagnostico" && !q && tienda.diagnostico ? (
           <TwDiagnostico d={tienda.diagnostico} pedir={pedir} datos={datos} setDatos={setDatos} perfil={perfilPiel} lid={lid} logueada={logueada} whatsapp={tienda.whatsapp}
             onCuenta={() => { setPaso("cuenta"); cargarCuenta(); }} />
@@ -40897,6 +41162,44 @@ function RetiroExpress({ cfg, locs, temaPal, avisar, onGuardado, it }) {
   );
 }
 // Diagnóstico de piel: horarios en que se dan turnos (mismo editor de franjas que el retiro express), duración y cupo
+// Lumiere > Tienda online > Configuración > Amigo invisible: prenderlo, su texto y cuántos grupos se armaron
+function ConfigAmigo({ cfg, temaPal, avisar, onGuardado, it, urlTienda }) {
+  const tp = temaPal || PALETA_CLARA;
+  const ini = cfg.amigo_invisible || {};
+  const [k, setK] = useState({ activo: !!ini.activo, titulo: ini.titulo === "Amigo invisible" ? "" : ini.titulo || "", texto: ini.texto && !String(ini.texto).startsWith("Armá el amigo invisible con tus amigas: cada una arma su lista de deseos y el sorteo es secreto. ¡") ? ini.texto : "" });
+  const [res, setRes] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+  useEffect(() => { API.get("/tienda/amigo-invisible/resumen").then(r => setRes(r.data)).catch(() => {}); }, []);
+  const link = urlTienda ? (urlTienda.includes("?tienda=") ? urlTienda + "&seccion=amigo-invisible" : urlTienda + "/amigo-invisible") : "";
+  const guardar = async () => {
+    setGuardando(true);
+    try { await API.put("/tienda/amigo-invisible", k); avisar(true, "✓ Guardado"); onGuardado && onGuardado(); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+    setGuardando(false);
+  };
+  return (
+    <CajaSeccion it={it} temaPal={tp}>
+      <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 800, fontSize: 15, cursor: "pointer" }}>
+        <input type="checkbox" checked={k.activo} onChange={e => setK(x => ({ ...x, activo: e.target.checked }))} style={{ width: 20, height: 20 }} /> Mostrar "Amigo invisible" en la tienda
+      </label>
+      <div style={{ fontSize: 12.5, color: tp.textMuted, marginTop: 6, lineHeight: 1.45 }}>Una clienta arma el grupo y les pasa el link a sus amigas. Cada una se suma con su nombre y arma su lista de deseos con tus productos. Cuando están todas, la que lo armó hace el sorteo y cada una ve, en secreto, a quién le regala y qué quiere. Nadie más ve el resultado del sorteo (tampoco vos). No se pide teléfono ni mail.</div>
+      {res && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8, marginTop: 12 }}>
+        {[["Grupos", res.grupos], ["Ya sortearon", res.sorteados], ["Personas", res.personas], ["Con lista de deseos", res.con_lista]].map(([t, v]) => <div key={t} style={{ border: "1px solid " + tp.border, borderRadius: 12, padding: "10px 12px" }}><div style={{ fontSize: 22, fontWeight: 900 }}>{v || 0}</div><div style={{ fontSize: 12, color: tp.textMuted }}>{t}</div></div>)}
+      </div>}
+      <div className="fl" style={{ marginTop: 14 }}>Título (opcional)</div>
+      <input className="inp" maxLength={60} placeholder="Amigo invisible" value={k.titulo} onChange={e => setK(x => ({ ...x, titulo: e.target.value }))} />
+      <div className="fl" style={{ marginTop: 8 }}>Texto (opcional)</div>
+      <textarea className="inp" rows={2} maxLength={300} placeholder="Armá el amigo invisible con tus amigas: cada una arma su lista de deseos y el sorteo es secreto." value={k.texto} onChange={e => setK(x => ({ ...x, texto: e.target.value }))} />
+      {link && ini.activo && <>
+        <div className="fl" style={{ marginTop: 12 }}>Link para compartir (Instagram, WhatsApp)</div>
+        <div style={{ display: "flex", gap: 6 }}><input className="inp" readOnly value={link} onFocus={e => e.target.select()} aria-label="Link del amigo invisible" />
+          <button className="btn btn-g btn-sm" onClick={() => { try { navigator.clipboard.writeText(link); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch (e) {} }}>{copiado ? "✓ Copiado" : "Copiar"}</button></div>
+      </>}
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}><button className="btn btn-p" disabled={guardando} onClick={guardar}>{guardando ? "Guardando…" : "Guardar"}</button></div>
+    </CajaSeccion>
+  );
+}
 function ConfigDiagnostico({ cfg, locs, temaPal, avisar, onGuardado, it, urlTienda }) {
   const tp = temaPal || PALETA_CLARA;
   const ini = cfg.diagnostico || {};
@@ -45951,6 +46254,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
           { k: "links", icono: "🔗", titulo: "Link para Instagram", color: "#d6246e", sub: Object.values((cfg.links && cfg.links.locales) || {}).some(x => x.whatsapp) ? "Listo" : "WhatsApp, horarios y ubicación", ayuda: "Una página para poner en la bio de Instagram: tienda online, gift cards y, por cada local, su WhatsApp, horarios y cómo llegar." },
           { k: "express", icono: "⚡", titulo: "Retiro express", color: "#d68910", sub: cfg.express && cfg.express.activo ? "Listo en " + cfg.express.minutos + " min" : "Apagado", ayuda: "Pedidos para retirar listos en pocos minutos." },
           { k: "diagnostico", icono: "🗓️", titulo: "Diagnóstico de piel", color: "#2471a3", sub: cfg.diagnostico && cfg.diagnostico.activo ? "Turnos de " + cfg.diagnostico.minutos + " min" : "Apagado", ayuda: "Turnos gratis en el local: el vendedor le mira la piel, le arma la rutina y le vende ahí mismo." },
+          { k: "amigo", icono: "🎁", titulo: "Amigo invisible", color: "#c0392b", sub: cfg.amigo_invisible && cfg.amigo_invisible.activo ? "Activado" : "Apagado", ayuda: "Tus clientas arman el amigo invisible con sus amigas: cada una hace su lista de deseos con tus productos." },
           { k: "cumple", icono: "🎂", titulo: "Regalo de cumpleaños", color: "#e84393", sub: cfg.cumple && cfg.cumple.activo ? (cfg.cumple.tipo === "%" ? cfg.cumple.valor + "% OFF" : fmt(cfg.cumple.valor)) : "Apagado", ayuda: "Un cupón personal para cada cliente en su cumple." },
           { k: "google", icono: "📣", titulo: "Google e Instagram", color: "#4285f4", sub: "Catálogo de productos", ayuda: "Tus productos en Google Shopping (gratis) y en la tienda de Instagram y Facebook." },
           { k: "muestras", icono: "🎁", titulo: "Muestras gratis", color: "#e67e22", sub: cfg.muestras && cfg.muestras.activo ? "Desde " + fmt(cfg.muestras.desde) + " · " + Object.values(cfg.muestras.envases || {}).reduce((t, v) => t + (parseInt(v) || 0), 0) + " envases" : "Apagadas", alerta: !!(cfg.muestras && cfg.muestras.activo && Object.values(cfg.muestras.envases || {}).some(v => parseInt(v) <= 5)), ayuda: "En compras grandes el cliente elige una muestra de regalo." },
@@ -45965,6 +46269,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
           {it.k === "express" && <RetiroExpress cfg={cfg} locs={locs} temaPal={temaPal} avisar={avisar} onGuardado={cargarCfg} it={it} />}
           {it.k === "diagnostico" && <ConfigDiagnostico cfg={cfg} locs={locs} temaPal={temaPal} avisar={avisar} onGuardado={cargarCfg} it={it} urlTienda={url} />}
           {it.k === "legales" && <LegalesTienda cfg={cfg} locs={locs} temaPal={temaPal} avisar={avisar} onGuardado={cargarCfg} it={it} />}
+          {it.k === "amigo" && <ConfigAmigo cfg={cfg} temaPal={temaPal} avisar={avisar} onGuardado={cargarCfg} it={it} urlTienda={url} />}
           {it.k === "cumple" && <RegaloCumple cfg={cfg} temaPal={temaPal} avisar={avisar} onGuardado={cargarCfg} it={it} />}
           {it.k === "google" && <CatalogoGoogle cfg={cfg} temaPal={temaPal} avisar={avisar} it={it} />}
           {it.k === "muestras" && <MuestrasGratis key={JSON.stringify((cfg.muestras || {}).envases || {})} cfg={cfg} locs={locs} productos={productos} temaPal={temaPal} avisar={avisar} onGuardado={cargarCfg} it={it} />}

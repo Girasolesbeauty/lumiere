@@ -51,7 +51,7 @@ router.get('/config', async (req, res) => {
     const neg = (await pool.query('SELECT nombre_negocio FROM configuracion_negocio LIMIT 1').catch(() => ({ rows: [] }))).rows[0] || {};
     const sugerido = String(neg.nombre_negocio || 'mi-tienda').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'mi-tienda';
     const dominio = await tienda.dominioDe(req.negocio ? req.negocio.id : 1).catch(() => null);
-    res.json({ ...c, logo_original: Number(req.negocio ? req.negocio.id : 1) === 1 ? '/logos/girasoles-logo.svg' : null, ayuda_pago: tienda.ayudaPagoDe(c), ruleta: tienda.ruletaDe(c), preventa: tienda.preventaDe(c), misiones: misiones.misionesDe(c), misiones_tipos: misiones.TIPOS, rutinas: tienda.rutinasDe(c), referidos: tienda.referidosDe(c), puntos_dia: tienda.puntosDiaDe(c), legales: tienda.legalesDe(c), ofertas: tienda.ofertasDe(c), regalos: tienda.regalosDe(c), links: tienda.linksDe(c), muestras: tienda.muestrasDe(c), cumple: tienda.cumpleDe(c), express: tienda.expressDe(c), diagnostico: tienda.diagnosticoDe(c), packs: tienda.packsDe(c), regalos_hoy: tienda.temaRegaloHoy(tienda.regalosDe(c)), mp_conectado: mp, slug_sugerido: sugerido, dominio: dominio || '' });
+    res.json({ ...c, logo_original: Number(req.negocio ? req.negocio.id : 1) === 1 ? '/logos/girasoles-logo.svg' : null, ayuda_pago: tienda.ayudaPagoDe(c), ruleta: tienda.ruletaDe(c), amigo_invisible: tienda.amigoDe(c), preventa: tienda.preventaDe(c), misiones: misiones.misionesDe(c), misiones_tipos: misiones.TIPOS, rutinas: tienda.rutinasDe(c), referidos: tienda.referidosDe(c), puntos_dia: tienda.puntosDiaDe(c), legales: tienda.legalesDe(c), ofertas: tienda.ofertasDe(c), regalos: tienda.regalosDe(c), links: tienda.linksDe(c), muestras: tienda.muestrasDe(c), cumple: tienda.cumpleDe(c), express: tienda.expressDe(c), diagnostico: tienda.diagnosticoDe(c), packs: tienda.packsDe(c), regalos_hoy: tienda.temaRegaloHoy(tienda.regalosDe(c)), mp_conectado: mp, slug_sugerido: sugerido, dominio: dominio || '' });
   } catch (e) { res.status(500).json({ error: 'No se pudo cargar la configuración' }); }
 });
 
@@ -1325,6 +1325,24 @@ router.put('/diagnostico', async (req, res) => {
     await pool.query('UPDATE tienda_config SET diagnostico = $1 WHERE id = 1', [JSON.stringify(k)]);
     res.json({ diagnostico: k });
   } catch (e) { res.status(500).json({ error: 'No se pudo guardar' }); }
+});
+// Amigo invisible en la tienda: prenderlo/apagarlo y su texto. Cuántos grupos se armaron (sin datos de nadie)
+router.put('/amigo-invisible', async (req, res) => {
+  try {
+    if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o encargado' });
+    const b = req.body || {};
+    const k = tienda.amigoDe({ amigo_invisible: { activo: !!b.activo, titulo: b.titulo, texto: b.texto } });
+    await pool.query('UPDATE tienda_config SET amigo_invisible = $1 WHERE id = 1', [JSON.stringify({ activo: k.activo, titulo: String(b.titulo || '').trim().slice(0, 60), texto: String(b.texto || '').trim().slice(0, 300) })]);
+    res.json({ amigo_invisible: k });
+  } catch (e) { res.status(500).json({ error: 'No se pudo guardar' }); }
+});
+router.get('/amigo-invisible/resumen', async (req, res) => {
+  try {
+    await tienda.asegurar();
+    const r = (await pool.query(`SELECT COUNT(*)::int AS grupos, COUNT(*) FILTER (WHERE sorteado_en IS NOT NULL)::int AS sorteados,
+      (SELECT COUNT(*)::int FROM tienda_amigos_part) AS personas, (SELECT COUNT(*)::int FROM tienda_amigos_part WHERE cardinality(deseos) > 0) AS con_lista FROM tienda_amigos`)).rows[0];
+    res.json(r);
+  } catch (e) { res.json({ grupos: 0, sorteados: 0, personas: 0, con_lista: 0 }); }
 });
 const ESTADOS_TURNO = ['reservado', 'confirmado', 'atendido', 'ausente', 'cancelado'];
 const PIELES_T = ['grasa', 'seca', 'mixta', 'sensible', 'normal'];
