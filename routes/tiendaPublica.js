@@ -114,6 +114,7 @@ router.get('/:slug', async (req, res) => {
         premios: hw.premios.filter(x => x.chance > 0 && x.tipo !== 'nada').map(x => x.texto + (x.contado ? '*' : '')), tope: hw.tope, disfraz: hw.disfraz, despues: hw.despues, desde: hw.desde, hasta: hw.hasta, vista_previa: hwVista } : null,
       cyber: cyEnCurso || cyVista ? { nombre: ky.nombre, ceja: ky.ceja, titulo: ky.titulo, subtitulo: ky.subtitulo, boton: ky.boton, chips: ky.chips, marcas_primero: ky.marcas_primero, contador: ky.contador, portada: ky.portada, desde: ky.desde, hasta: ky.hasta, vista_previa: cyVista } : null,
       cross: (await tienda.crossTienda(pool, cyVista ? ky.desde.slice(0, 10) : null)).map(({ id, ...x }) => x),
+      amigo_invisible: (() => { const k = tienda.amigoDe(c); return k.activo ? { titulo: k.titulo, texto: k.texto } : null; })(),
       promos: promosT.map(x => ({ nombre: x.nombre, pct: x.pct, aplica_a: x.aplica_a, productos: x.productos, categorias: x.categorias, pago: x.pago, local: x.local })),
       titulo: c.titulo || neg.nombre_negocio || 'Tienda', mensaje: c.mensaje || '', logo: c.logo || neg.logo_url || null, color: c.color || '#c9a84c', whatsapp: c.whatsapp || null,
       retiro: c.retiro_activo ? locales : [], ciudades,
@@ -1573,6 +1574,152 @@ router.get('/:slug/recomendados', async (req, res) => {
     cacheRec.set(clave, { t: Date.now(), d: r.rows });
     res.json(r.rows);
   } catch (e) { console.error('[tienda] recomendados:', e.message); res.json([]); }
+});
+
+// ---- Amigo invisible ----
+// Una clienta arma el grupo (nombre, presupuesto y fecha), lo comparte con un link y cada amiga se suma solo con su nombre.
+// Cada una tiene su link privado (token) para armar su lista de deseos con productos de la tienda y, después del sorteo,
+// ver a quién le tocó. El sorteo es una ronda (cada una le regala a la siguiente de una lista mezclada): nadie se toca a
+// sí misma y nadie (ni la que organiza) ve el resultado de las demás. No se pide teléfono ni mail.
+const intentosAmigo = new Map();
+const demasiadosAmigo = (ip) => {
+  const ahora = Date.now();
+  const lista = (intentosAmigo.get(ip) || []).filter(t => ahora - t < 10 * 60 * 1000);
+  lista.push(ahora); intentosAmigo.set(ip, lista);
+  return lista.length > 30;
+};
+const ipDe = (req) => req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.ip;
+const AMIGO_MAX = 40;
+const tokenAmigo = () => crypto.randomBytes(12).toString('hex');
+const codigoAmigo = () => { const l = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from(crypto.randomBytes(6), x => l[x % l.length]).join(''); };
+const nombreAmigo = (x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+const amigoActivo = (req, res) => { if (!tienda.amigoDe(req.tienda).activo) { res.status(404).json({ error: 'El amigo invisible no está disponible en esta tienda' }); return false; } return true; };
+async function grupoAmigo(codigo) {
+  return (await pool.query('SELECT * FROM tienda_amigos WHERE codigo = $1', [String(codigo || '').toUpperCase().slice(0, 12)])).rows[0] || null;
+}
+// Lo que ve cada una: el grupo, quiénes están, su propia lista y (después del sorteo) a quién le tocó con su lista
+async function vistaAmigo(g, token, admin) {
+  const parts = (await pool.query('SELECT id, nombre, token, deseos, nota, asignado_id, organiza, visto_en FROM tienda_amigos_part WHERE grupo_id = $1 ORDER BY id', [g.id])).rows;
+  const yo = token ? parts.find(x => x.token === String(token)) : null;
+  const esAdmin = !!admin && String(admin) === g.admin_token;
+  const amiga = g.sorteado_en && yo && yo.asignado_id ? parts.find(x => x.id === yo.asignado_id) : null;
+  return {
+    codigo: g.codigo, nombre: g.nombre, presupuesto: g.presupuesto !== null ? num(g.presupuesto) : null, fecha: g.fecha ? new Date(g.fecha).toISOString().slice(0, 10) : null,
+    sorteado: !!g.sorteado_en, admin: esAdmin,
+    participantes: parts.map(x => ({ id: x.id, nombre: x.nombre, organiza: x.organiza, es_yo: !!yo && x.id === yo.id, con_lista: (x.deseos || []).length > 0 || !!x.nota, ...(esAdmin && g.sorteado_en ? { vio: !!x.visto_en } : {}) })),
+    yo: yo ? { id: yo.id, nombre: yo.nombre, deseos: (yo.deseos || []).map(Number), nota: yo.nota || '' } : null,
+    amiga: amiga ? { nombre: amiga.nombre, deseos: (amiga.deseos || []).map(Number), nota: amiga.nota || '' } : null,
+  };
+}
+router.post('/:slug/amigo', async (req, res) => {
+  if (!amigoActivo(req, res)) return;
+  if (demasiadosAmigo(ipDe(req))) return res.status(429).json({ error: 'Probaste muchas veces seguidas. Esperá unos minutos.' });
+  const b = req.body || {};
+  const nombre = String(b.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 60), yo = nombreAmigo(b.organiza);
+  if (nombre.length < 2) return res.status(400).json({ error: 'Ponele un nombre al grupo (ej: Las chicas del trabajo)' });
+  if (yo.length < 2) return res.status(400).json({ error: 'Escribí tu nombre' });
+  const pres = num(b.presupuesto) > 0 ? Math.min(Math.round(num(b.presupuesto)), 100000000) : null;
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(b.fecha || '')) ? b.fecha : null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    let g = null;
+    for (let i = 0; i < 8 && !g; i++) g = (await client.query(`INSERT INTO tienda_amigos (codigo, admin_token, nombre, presupuesto, fecha) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (codigo) DO NOTHING RETURNING *`,
+      [codigoAmigo(), tokenAmigo(), nombre, pres, fecha])).rows[0];
+    if (!g) throw new Error('sin codigo');
+    const token = tokenAmigo();
+    await client.query('INSERT INTO tienda_amigos_part (grupo_id, nombre, token, organiza) VALUES ($1, $2, $3, TRUE)', [g.id, yo, token]);
+    await client.query('COMMIT');
+    res.json({ codigo: g.codigo, admin: g.admin_token, token });
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (x) {}
+    console.error('[tienda] amigo crear:', e.message);
+    res.status(500).json({ error: 'No se pudo crear el grupo. Probá de nuevo.' });
+  } finally { client.release(); }
+});
+router.get('/:slug/amigo/:codigo', async (req, res) => {
+  if (!amigoActivo(req, res)) return;
+  try {
+    const g = await grupoAmigo(req.params.codigo);
+    if (!g) return res.status(404).json({ error: 'No encontramos ese grupo. Revisá el link.' });
+    const v = await vistaAmigo(g, req.query.t, req.query.a);
+    // La primera vez que ve a quién le tocó queda anotado (la que organiza ve quiénes ya lo vieron, no a quién)
+    if (v.amiga && req.query.visto) await pool.query('UPDATE tienda_amigos_part SET visto_en = COALESCE(visto_en, NOW()) WHERE token = $1', [String(req.query.t)]);
+    res.json(v);
+  } catch (e) { console.error('[tienda] amigo ver:', e.message); res.status(500).json({ error: 'No se pudo abrir el grupo' }); }
+});
+router.post('/:slug/amigo/:codigo/unirse', async (req, res) => {
+  if (!amigoActivo(req, res)) return;
+  if (demasiadosAmigo(ipDe(req))) return res.status(429).json({ error: 'Probaste muchas veces seguidas. Esperá unos minutos.' });
+  const nombre = nombreAmigo((req.body || {}).nombre);
+  if (nombre.length < 2) return res.status(400).json({ error: 'Escribí tu nombre' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const g = (await client.query('SELECT * FROM tienda_amigos WHERE codigo = $1 FOR UPDATE', [String(req.params.codigo || '').toUpperCase().slice(0, 12)])).rows[0];
+    if (!g) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontramos ese grupo. Revisá el link.' }); }
+    if (g.sorteado_en) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Este grupo ya hizo el sorteo: pedile a quien lo armó que te sume en otro.' }); }
+    const parts = (await client.query('SELECT nombre FROM tienda_amigos_part WHERE grupo_id = $1', [g.id])).rows;
+    if (parts.length >= AMIGO_MAX) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'El grupo ya está completo (' + AMIGO_MAX + ' personas)' }); }
+    if (parts.some(x => x.nombre.toLowerCase() === nombre.toLowerCase())) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Ya hay una "' + nombre + '" en el grupo. Sumá tu apellido o un apodo así no se confunden.' }); }
+    const token = tokenAmigo();
+    await client.query('INSERT INTO tienda_amigos_part (grupo_id, nombre, token) VALUES ($1, $2, $3)', [g.id, nombre, token]);
+    await client.query('COMMIT');
+    res.json({ token, ...(await vistaAmigo(g, token)) });
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (x) {}
+    console.error('[tienda] amigo unirse:', e.message);
+    res.status(500).json({ error: 'No se pudo sumar. Probá de nuevo.' });
+  } finally { client.release(); }
+});
+// Su lista de deseos: productos publicados de la tienda (hasta 12) y una nota (ej: "piel grasa, nada con perfume")
+router.put('/:slug/amigo/:codigo/yo', async (req, res) => {
+  if (!amigoActivo(req, res)) return;
+  try {
+    const b = req.body || {};
+    const g = await grupoAmigo(req.params.codigo);
+    if (!g) return res.status(404).json({ error: 'No encontramos ese grupo' });
+    const ids = [...new Set((Array.isArray(b.deseos) ? b.deseos : []).map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 12);
+    const ok = ids.length ? (await pool.query('SELECT producto_id FROM tienda_productos WHERE publicado AND producto_id = ANY($1::int[])', [ids])).rows.map(x => Number(x.producto_id)) : [];
+    const r = await pool.query('UPDATE tienda_amigos_part SET deseos = $3, nota = $4 WHERE grupo_id = $1 AND token = $2 RETURNING id',
+      [g.id, String(b.t || ''), ids.filter(x => ok.includes(x)), String(b.nota || '').trim().slice(0, 300) || null]);
+    if (!r.rows.length) return res.status(403).json({ error: 'Tu link no es de este grupo' });
+    res.json(await vistaAmigo(g, b.t, b.a));
+  } catch (e) { console.error('[tienda] amigo lista:', e.message); res.status(500).json({ error: 'No se pudo guardar tu lista' }); }
+});
+// Solo la que lo armó: sacar a alguien (antes del sorteo) y hacer el sorteo
+router.delete('/:slug/amigo/:codigo/part/:id', async (req, res) => {
+  if (!amigoActivo(req, res)) return;
+  try {
+    const g = await grupoAmigo(req.params.codigo);
+    if (!g || String((req.body || {}).a || req.query.a || '') !== g.admin_token) return res.status(403).json({ error: 'Solo quien armó el grupo puede sacar gente' });
+    if (g.sorteado_en) return res.status(400).json({ error: 'El sorteo ya se hizo' });
+    await pool.query('DELETE FROM tienda_amigos_part WHERE id = $1 AND grupo_id = $2 AND NOT organiza', [Number(req.params.id), g.id]);
+    res.json(await vistaAmigo(g, req.query.t, g.admin_token));
+  } catch (e) { console.error('[tienda] amigo sacar:', e.message); res.status(500).json({ error: 'No se pudo' }); }
+});
+router.post('/:slug/amigo/:codigo/sortear', async (req, res) => {
+  if (!amigoActivo(req, res)) return;
+  const b = req.body || {};
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const g = (await client.query('SELECT * FROM tienda_amigos WHERE codigo = $1 FOR UPDATE', [String(req.params.codigo || '').toUpperCase().slice(0, 12)])).rows[0];
+    if (!g || String(b.a || '') !== g.admin_token) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Solo quien armó el grupo puede hacer el sorteo' }); }
+    if (g.sorteado_en) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'El sorteo ya se hizo' }); }
+    const ids = (await client.query('SELECT id FROM tienda_amigos_part WHERE grupo_id = $1', [g.id])).rows.map(x => x.id);
+    if (ids.length < 3) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Tienen que ser al menos 3 para sortear' }); }
+    // Mezcla (Fisher-Yates con números al azar seguros) y ronda: cada una le regala a la siguiente
+    for (let i = ids.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    for (let i = 0; i < ids.length; i++) await client.query('UPDATE tienda_amigos_part SET asignado_id = $2 WHERE id = $1', [ids[i], ids[(i + 1) % ids.length]]);
+    await client.query('UPDATE tienda_amigos SET sorteado_en = NOW() WHERE id = $1', [g.id]);
+    await client.query('COMMIT');
+    res.json(await vistaAmigo({ ...g, sorteado_en: new Date() }, b.t, b.a));
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (x) {}
+    console.error('[tienda] amigo sortear:', e.message);
+    res.status(500).json({ error: 'No se pudo hacer el sorteo. Probá de nuevo.' });
+  } finally { client.release(); }
 });
 
 module.exports = router;
