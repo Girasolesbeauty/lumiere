@@ -867,6 +867,10 @@ router.post('/pedidos/:id/items/:item/cambiar', async (req, res) => {
     if (!it) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Ese producto no está en el pedido' }); }
     const b = req.body || {};
     const cant = Math.min(99, Math.max(1, parseInt(b.cantidad) || 1));
+    // Lo que pagaba de verdad el renglón de antes (su precio menos su parte de la promo y del descuento por forma de pago)
+    const itemsDe = async () => (await client.query(`SELECT i.*, pr.categoria FROM tienda_pedido_items i LEFT JOIN productos pr ON pr.id = i.producto_id WHERE i.pedido_id = $1 ORDER BY i.id`, [p.id])).rows;
+    const ctxPromos = {};
+    const antes = await parteDeItem(client, p, await itemsDe(), { ...it, precio: num(it.precio) }, ctxPromos);
     const nuevo = (await client.query('SELECT id, nombre, precio, COALESCE(tiene_variantes, FALSE) AS tiene_variantes FROM productos WHERE id = $1 AND activo = TRUE FOR UPDATE', [parseInt(b.producto_id)])).rows[0];
     if (!nuevo) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Elegí el producto nuevo' }); }
     const vari = b.variante_id ? (await client.query('SELECT id, valor FROM producto_variantes WHERE id = $1 AND producto_id = $2 FOR UPDATE', [parseInt(b.variante_id), nuevo.id])).rows[0] : null;
@@ -891,14 +895,21 @@ router.post('/pedidos/:id/items/:item/cambiar', async (req, res) => {
     else if (p.stock_apartado) await moverItem(nuevo.id, vari ? vari.id : null, -cant);
     // 3. El renglon y el total
     const precio = num(nuevo.precio);
-    const diferencia = Math.round((precio * cant - num(it.precio) * it.cantidad) * 100) / 100;
     await client.query(`UPDATE tienda_pedido_items SET producto_id = $2, variante_id = $3, nombre = $4, variante_valor = $5, cantidad = $6, precio = $7, preventa = $8 WHERE id = $1`,
       [it.id, nuevo.id, vari ? vari.id : null, nuevo.nombre, vari ? vari.valor : null, cant, precio, preventa]);
+    // Lo que paga el renglón nuevo con las promos del pedido (ej. la Feria Navideña con transferencia) y su descuento por forma de pago.
+    // Antes la diferencia era a precio de lista: bajando de 2 a 1 un kit con 40% se restaba el precio entero y el 40% quedaba como si fueran 2.
+    const itsNuevo = await itemsDe();
+    const despues = await parteDeItem(client, { ...p, descuento_promo: 1e12, descuento_pago: num(p.descuento_pago) > 0 ? 1e12 : 0 }, itsNuevo, itsNuevo.find(x => String(x.id) === String(it.id)), ctxPromos);
+    const diferencia = Math.round((despues.neto - antes.neto) * 100) / 100;
+    // Solo calcular (para mostrar la diferencia antes de confirmar): no se guarda nada
+    if (b.simular) { await client.query('ROLLBACK'); return res.json({ diferencia, total_nuevo: Math.max(0, Math.round((num(p.total) + diferencia) * 100) / 100), promo: despues.promo }); }
     const cambio = { fecha: new Date().toISOString(), de: it.cantidad + ' × ' + it.nombre + (it.variante_valor ? ' (' + it.variante_valor + ')' : ''), a: cant + ' × ' + nuevo.nombre + (vari ? ' (' + vari.valor + ')' : ''), diferencia, usuario: (req.usuario && (req.usuario.nombre || req.usuario.email)) || null };
     // Pagado online: se guarda cuanto se pago online (el total de antes), asi la diferencia queda como algo a cobrar o devolver
     await client.query(`UPDATE tienda_pedidos SET monto_online = COALESCE(monto_online, total) WHERE id = $1 AND pagado AND COALESCE(pago, '') <> 'retiro'`, [p.id]);
-    await client.query(`UPDATE tienda_pedidos SET subtotal = GREATEST(subtotal + $2, 0), total = GREATEST(total + $2, 0), cambios = COALESCE(cambios, '[]'::jsonb) || $3::jsonb, actualizado_en = NOW() WHERE id = $1`,
-      [p.id, diferencia, JSON.stringify([cambio])]);
+    await client.query(`UPDATE tienda_pedidos SET subtotal = GREATEST(subtotal + $2, 0), total = GREATEST(total + $3, 0), descuento_promo = GREATEST(COALESCE(descuento_promo, 0) + $4, 0),
+        descuento_pago = GREATEST(COALESCE(descuento_pago, 0) + $5, 0), cambios = COALESCE(cambios, '[]'::jsonb) || $6::jsonb, actualizado_en = NOW() WHERE id = $1`,
+      [p.id, Math.round((despues.bruto - antes.bruto) * 100) / 100, diferencia, despues.promo - antes.promo, despues.pago - antes.pago, JSON.stringify([cambio])]);
     await client.query('COMMIT');
     const pc = await pedidoCompleto(p.id);
     res.json({ ...pc, diferencia, preventa, pendiente: pendienteDe(pc) });
@@ -913,15 +924,20 @@ router.post('/pedidos/:id/items/:item/cambiar', async (req, res) => {
 // reserva de preventa y baja el total en lo que ese producto pagó de verdad, o sea su precio menos la parte que le
 // tocó de los descuentos del pedido (su promo, como el día del Calendario de Adviento, y el descuento por forma de
 // pago). Con { simular: true } solo calcula. Si ya estaba pagado online, la diferencia queda para "Devolver".
-async function parteDeItem(client, p, items, it) {
+// ctx (opcional): guarda las promos leídas, para no volver a leerlas en la misma transacción (promosTienda hace un ALTER
+// TABLE por fuera y se trababa esperando a la transacción que ya había leído promociones)
+async function parteDeItem(client, p, items, it, ctx = {}) {
   const bruto = Math.round(num(it.precio) * it.cantidad * 100) / 100;
   const lin = items.map(x => ({ id: x.id, producto_id: x.producto_id, cantidad: x.cantidad, precio: num(x.precio), categoria: x.categoria, preventa: x.preventa }));
   let promo = 0, enPromo = 0;
   if (num(p.descuento_promo) > 0) {
     // Las promos del día en que se hizo el pedido (el día del calendario ya pasó, pero el pedido lo tuvo)
     const fecha = (await client.query(`SELECT to_char((($1::timestamp AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD') AS f`, [p.creado_en])).rows[0].f;
-    const promos = (await tienda.promosTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
-    const cross = (await tienda.crossTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+    if (!ctx.promos) {
+      ctx.promos = (await tienda.promosTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+      ctx.cross = (await tienda.crossTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+    }
+    const { promos, cross } = ctx;
     const con = tienda.descuentoPromos(promos, lin, {}, p.pago, [], cross), sin = tienda.descuentoPromos(promos, lin.filter(x => x.id !== it.id), {}, p.pago, [], cross);
     promo = Math.min(Math.max(0, con.descuento - sin.descuento), num(p.descuento_promo));
     enPromo = Math.max(0, con.monto - sin.monto);
