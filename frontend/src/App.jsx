@@ -44729,6 +44729,15 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
   useEffect(() => { const el = document.querySelector(".to-tabs .tab.on"), c = el && el.parentElement; if (c && c.scrollWidth > c.clientWidth) c.scrollLeft = el.offsetLeft - (c.clientWidth - el.clientWidth) / 2; }, [tab]); // pestaña Productos: lista / completá / etiquetas QR
   const [qrProd, setQrProd] = useState(null); // { p, qr } QR de un producto (para la etiqueta del local)
   const [cambio, setCambio] = useState(null); // { p, it, q, prod, vars, variante, cant }: cambiar un producto de un pedido
+  // La diferencia real del cambio (con la promo del pedido, ej. 40% de la Feria, y el descuento por forma de pago): la calcula el servidor
+  const claveSim = cambio && cambio.prod && (!cambio.prod.tiene_variantes || cambio.variante) ? cambio.it.id + "-" + cambio.prod.id + "-" + cambio.cant + "-" + (cambio.variante || "") : null;
+  useEffect(() => {
+    if (!claveSim) return;
+    const c = cambio; let vivo = true;
+    API.post("/tienda/pedidos/" + c.p.id + "/items/" + c.it.id + "/cambiar", { producto_id: c.prod.id, variante_id: c.variante || null, cantidad: c.cant, simular: true })
+      .then(r => { if (vivo) setCambio(x => x ? { ...x, sim: { k: claveSim, ...r.data } } : x); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [claveSim]);
   const [quitar, setQuitar] = useState(null); // { p, it, calc, monto }: sacar un producto del pedido (ej. preventa que no llegó)
   // Notas del local en un pedido (el cliente no las ve): { id del pedido, texto }
   const [notaPed, setNotaPed] = useState(null);
@@ -45860,7 +45869,8 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
         const dispoDe = (pr) => { const st = u ? pr.stock_ush : pr.stock_rg, res = u ? pr.reservado_ush : pr.reservado_rg, tr = u ? pr.transito_ush : pr.transito_rg; return { ya: Math.max(0, st - res), pre: Math.max(0, Math.min(tr, st + tr - res)) }; };
         const q = normTxt(c.q);
         const res = q ? (productos || []).filter(pr => q.split(" ").every(w => normTxt([pr.nombre, pr.marca, pr.codigo_barras].join(" ")).includes(w))).slice(0, 8) : [];
-        const dif = c.prod ? Math.round((parseFloat(c.prod.precio) * c.cant - parseFloat(c.it.precio) * c.it.cantidad) * 100) / 100 : 0;
+        const sim = c.sim && c.sim.k === claveSim ? c.sim : null;
+        const dif = sim ? sim.diferencia : c.prod ? Math.round((parseFloat(c.prod.precio) * c.cant - parseFloat(c.it.precio) * c.it.cantidad) * 100) / 100 : 0;
         const dp = c.prod ? dispoDe(c.prod) : null;
         const varSel = c.vars && c.vars.find(v => String(v.id) === String(c.variante));
         const alcanza = c.prod && (c.prod.tiene_variantes ? varSel && (u ? varSel.stock_ush : varSel.stock_rg) >= c.cant : dp.ya + (c.prod.id === c.it.producto_id && !c.it.preventa ? c.it.cantidad : 0) >= c.cant || dp.pre >= c.cant);
@@ -45900,6 +45910,8 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
                 {!c.prod.tiene_variantes && alcanza && dp.ya + (c.prod.id === c.it.producto_id && !c.it.preventa ? c.it.cantidad : 0) < c.cant && <div style={{ fontSize: 12.5, color: temaPal.warn, marginTop: 8 }}>⏳ Todavía no llegó: queda en preventa hasta que ingrese.</div>}
                 <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: dif > 0 ? "#ffd23f22" : dif < 0 ? temaPal.greenDim : temaPal.bg, fontSize: 13.5, fontWeight: 700 }}>
                   {dif === 0 ? "= Mismo precio, no hay diferencia" : !c.p.pagado ? "El total pasa de " + fmt(parseFloat(c.p.total)) + " a " + fmt(Math.max(0, parseFloat(c.p.total) + dif)) + " (lo paga al retirar)" : dif > 0 ? "💰 El cliente tiene que pagar " + fmt(dif) + " más" : "↩️ Hay que devolverle " + fmt(-dif)}
+                  {sim && sim.promo > 0 && <div style={{ fontSize: 11.5, fontWeight: 500, color: temaPal.textMuted, marginTop: 2 }}>Ya con la promo del pedido (−{fmt(sim.promo)} en lo que entra)</div>}
+                  {!sim && claveSim && <div style={{ fontSize: 11.5, fontWeight: 500, color: temaPal.textMuted, marginTop: 2 }}>Calculando con las promos del pedido…</div>}
                   {dif !== 0 && c.p.pagado && <div style={{ fontSize: 11.5, fontWeight: 500, color: temaPal.textMuted, marginTop: 2 }}>El pedido ya estaba pagado: arreglá la diferencia con ella (el total del pedido se actualiza solo).</div>}
                 </div>
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
