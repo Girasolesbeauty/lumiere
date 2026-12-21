@@ -544,11 +544,27 @@ router.post('/productos/publicar-con-foto', async (req, res) => {
 });
 
 // ---------- Pedidos ----------
+// Pedidos con promo y descuento por forma de pago: marca qué productos llevaron la promo (en_promo), así la tarjeta
+// muestra a qué productos va cada descuento (ej. 40% de la Feria en el kit y 10% por transferencia en la crema)
+async function marcarPromoItems(pedidos, items) {
+  const cache = {};
+  for (const p of pedidos) {
+    if (!(num(p.descuento_promo) > 0 && num(p.descuento_pago) > 0) || num(p.descuento_combo) > 0) continue;
+    const fecha = new Date(p.creado_en).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+    const k = fecha + '|' + (p.local_id || '');
+    if (!cache[k]) cache[k] = (await tienda.promosTienda(pool, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+    items.filter(i => i.pedido_id === p.id).forEach(i => {
+      const prod = { id: Number(i.producto_id), categoria: i.categoria };
+      i.en_promo = !!(tienda.promoDe(cache[k], prod, p.pago) || tienda.enOferta(cache[k], prod));
+    });
+  }
+}
 async function pedidoCompleto(id) {
   const p = (await pool.query('SELECT * FROM tienda_pedidos WHERE id = $1', [id])).rows[0];
   if (!p) return null;
-  const items = (await pool.query(`SELECT i.*, COALESCE(v.stock_rg, p.stock_rg, 0) AS stock_rg, COALESCE(v.stock_ush, p.stock_ush, 0) AS stock_ush
+  const items = (await pool.query(`SELECT i.*, COALESCE(v.stock_rg, p.stock_rg, 0) AS stock_rg, COALESCE(v.stock_ush, p.stock_ush, 0) AS stock_ush, p.categoria
     FROM tienda_pedido_items i LEFT JOIN productos p ON p.id = i.producto_id LEFT JOIN producto_variantes v ON v.id = i.variante_id WHERE i.pedido_id = $1 ORDER BY i.id`, [id])).rows;
+  await marcarPromoItems([p], items).catch(() => {});
   const ruleta = (await pool.query('SELECT texto, tipo, valor, cupon FROM tienda_ruleta WHERE pedido_id = $1', [id]).catch(() => ({ rows: [] }))).rows[0] || null;
   return { ...p, subtotal: num(p.subtotal), total: num(p.total), costo_envio: num(p.costo_envio), monto_online: p.monto_online === null ? null : num(p.monto_online), items: items.map(i => ({ ...i, precio: num(i.precio) })), ruleta };
 }
@@ -572,7 +588,8 @@ router.get('/pedidos', async (req, res) => {
       FROM tienda_pedidos p LEFT JOIN tienda_ruleta r ON r.pedido_id = p.id
       ORDER BY CASE WHEN p.estado IN ('confirmado','pendiente_pago','preparado','en_caja') THEN 0 ELSE 1 END, p.creado_en DESC LIMIT 200`);
     const ids = r.rows.map(p => p.id);
-    const items = ids.length ? (await pool.query('SELECT * FROM tienda_pedido_items WHERE pedido_id = ANY($1) ORDER BY id', [ids])).rows : [];
+    const items = ids.length ? (await pool.query('SELECT i.*, pr.categoria FROM tienda_pedido_items i LEFT JOIN productos pr ON pr.id = i.producto_id WHERE i.pedido_id = ANY($1) ORDER BY i.id', [ids])).rows : [];
+    await marcarPromoItems(r.rows, items).catch(e => console.error('[tienda] marcar promos:', e.message));
     res.json(r.rows.map(p => ({ ...p, listo_express: tienda.listoExpress(p), subtotal: num(p.subtotal), total: num(p.total), costo_envio: num(p.costo_envio), monto_online: p.monto_online === null || p.monto_online === undefined ? null : num(p.monto_online), pendiente: pendienteDe(p), items: items.filter(i => i.pedido_id === p.id).map(i => ({ ...i, precio: num(i.precio) })) })));
   } catch (e) { res.status(500).json({ error: 'No se pudieron cargar los pedidos' }); }
 });
