@@ -39971,6 +39971,7 @@ function TiendaPublica({ slug }) {
         <div className="tw-navbar">
           <nav className="tw-nav" aria-label="Categorías">
             <button className={!enLista ? "on" : ""} onClick={irInicio}>Inicio</button>
+            {tienda.amigo_invisible && <button className={"tw-nav-ai" + (cat === "amigo" && !q ? " on" : "")} onClick={() => irCat("amigo")}>🎁 {tienda.amigo_invisible.titulo}</button>}
             {tienda.adviento && <button className="tw-hw-nav tw-adv-nav" onClick={() => { irCat(""); setTimeout(() => { const el = document.getElementById("tw-adviento"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); }}>🎄 ADVIENTO</button>}
             {tienda.halloween && hwLook.length > 0 && <button className={"tw-hw-nav" + (cat === "halloween" && !q ? " on" : "")} onClick={() => irCat("halloween")}>🎃 HALLOWEEN</button>}
             {tienda.cyber && <button className={"tw-cy-nav" + (cat === "cyber" && !q ? " on" : "") + (twCyBF(tienda.cyber) ? " bf" : "") + (twCyXM(tienda.cyber) ? " xm" : "")} onClick={() => irCat("cyber")}>{twCyXM(tienda.cyber) ? "🎄 " : ""}{twCyCorto(tienda.cyber)}</button>}
@@ -39989,7 +39990,6 @@ function TiendaPublica({ slug }) {
             {ofertasLista.length > 0 && <button className={"tw-nav-ofertas" + (cat === "ofertas" && !q ? " on" : "")} onClick={() => irCat("ofertas")}>Ofertas</button>}
             {preventas.length > 0 && <button className={"tw-nav-pre" + (cat === "preventa" && !q ? " on" : "")} onClick={() => irCat("preventa")}>⏳ {tienda.preventa.titulo}</button>}
             {tienda.diagnostico && <button className={cat === "diagnostico" && !q ? "on" : ""} onClick={() => irCat("diagnostico")}>🗓️ Turno de piel gratis</button>}
-            {tienda.amigo_invisible && <button className={"tw-nav-ai" + (cat === "amigo" && !q ? " on" : "")} onClick={() => irCat("amigo")}>🎁 {tienda.amigo_invisible.titulo}</button>}
           </nav>
         </div>
       )}
