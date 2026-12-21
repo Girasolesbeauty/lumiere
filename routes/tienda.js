@@ -947,6 +947,44 @@ async function parteDeItem(client, p, items, it, ctx = {}) {
   const pago = num(p.descuento_pago) > 0 && pct > 0 ? Math.min(Math.round(Math.max(0, bruto - enPromo) * pct / 100), num(p.descuento_pago)) : 0;
   return { bruto, promo, pago, neto: Math.round((bruto - promo - pago) * 100) / 100 };
 }
+// Recalcular la promo y el descuento por forma de pago de un pedido con los productos que tiene ahora (con las promos del día
+// en que se hizo). Para arreglar pedidos que quedaron mal con un cambio de producto (antes se restaba a precio de lista).
+// No toca cupones, combos ni gift cards. Con { simular: true } solo calcula.
+router.post('/pedidos/:id/recalcular', async (req, res) => {
+  if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o encargado' });
+  const c = await tienda.leerConfig(); // antes de la transacción (leerConfig puede hacer ALTER TABLE)
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const p = (await client.query('SELECT * FROM tienda_pedidos WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+    if (!p || ['entregado', 'cancelado', 'en_caja'].includes(p.estado)) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Ese pedido ya está cerrado' }); }
+    if (num(p.descuento_combo) > 0) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Este pedido tiene un combo: revisalo a mano' }); }
+    const items = (await client.query(`SELECT i.*, pr.categoria, pr.marca FROM tienda_pedido_items i LEFT JOIN productos pr ON pr.id = i.producto_id WHERE i.pedido_id = $1 ORDER BY i.id`, [p.id])).rows;
+    const fecha = (await client.query(`SELECT to_char((($1::timestamp AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD') AS f`, [p.creado_en])).rows[0].f;
+    const promos = (await tienda.promosTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+    const cross = (await tienda.crossTienda(client, fecha)).filter(x => !x.local || x.local === Number(p.local_id));
+    const lin = items.map(x => ({ id: x.id, producto_id: x.producto_id, cantidad: x.cantidad, precio: num(x.precio), categoria: x.categoria, marca: x.marca, preventa: x.preventa }));
+    const pr = tienda.descuentoPromos(promos, lin, {}, p.pago, [...await tienda.packsPromos(client), ...tienda.packsDe(c)], cross);
+    const subtotal = Math.round(lin.reduce((t, l) => t + l.precio * l.cantidad, 0) * 100) / 100;
+    const pct = num(p.descuento_pago_pct);
+    const pago = num(p.descuento_pago) > 0 && pct > 0 ? Math.round(Math.max(0, subtotal - pr.monto - num(p.descuento) - num(p.descuento_amiga)) * pct / 100) : 0;
+    const dif = Math.round(((subtotal - num(p.subtotal)) - (pr.descuento - num(p.descuento_promo)) - (pago - num(p.descuento_pago))) * 100) / 100;
+    const total = Math.max(0, Math.round((num(p.total) + dif) * 100) / 100);
+    const r = { total_antes: num(p.total), total, diferencia: dif, promo: pr.descuento, pago };
+    if ((req.body || {}).simular || Math.abs(dif) < 0.01) { await client.query('ROLLBACK'); return res.json(r); }
+    await client.query(`UPDATE tienda_pedidos SET monto_online = COALESCE(monto_online, total) WHERE id = $1 AND pagado AND COALESCE(pago, '') <> 'retiro'`, [p.id]);
+    const cambio = { fecha: new Date().toISOString(), de: 'descuentos', a: 'recalculados', diferencia: dif, usuario: (req.usuario && (req.usuario.nombre || req.usuario.email)) || null };
+    await client.query(`UPDATE tienda_pedidos SET subtotal = $2, descuento_promo = $3, descuento_pago = $4, total = $5, cambios = COALESCE(cambios, '[]'::jsonb) || $6::jsonb, actualizado_en = NOW() WHERE id = $1`,
+      [p.id, subtotal, pr.descuento, pago, total, JSON.stringify([cambio])]);
+    await client.query('COMMIT');
+    const pc = await pedidoCompleto(p.id);
+    res.json({ ...pc, ...r, pendiente: pendienteDe(pc) });
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (x) {}
+    console.error('[tienda] recalcular:', e.message);
+    res.status(500).json({ error: 'No se pudo recalcular' });
+  } finally { client.release(); }
+});
 router.post('/pedidos/:id/items/:item/quitar', async (req, res) => {
   if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o encargado' });
   const client = await pool.connect();
