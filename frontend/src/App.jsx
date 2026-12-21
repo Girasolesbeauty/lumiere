@@ -41163,6 +41163,58 @@ function RetiroExpress({ cfg, locs, temaPal, avisar, onGuardado, it }) {
 }
 // Diagnóstico de piel: horarios en que se dan turnos (mismo editor de franjas que el retiro express), duración y cupo
 // Lumiere > Tienda online > Configuración > Amigo invisible: prenderlo, su texto y cuántos grupos se armaron
+// Detalle de los grupos armados: quiénes están y qué pidieron (sin el resultado del sorteo, que es secreto)
+function GruposAmigo({ tp }) {
+  const [abierto, setAbierto] = useState(false);
+  const [gs, setGs] = useState(null);
+  const [ver, setVer] = useState(null);
+  const [err, setErr] = useState("");
+  const abrir = () => { setAbierto(a => !a); if (!gs) API.get("/tienda/amigo-invisible/grupos").then(r => setGs(r.data || [])).catch(e => setErr(e.response?.data?.error || "No se pudieron cargar los grupos")); };
+  const fF = (d) => { if (!d) return ""; const [y, m, dd] = String(d).slice(0, 10).split("-"); return dd + "/" + m + "/" + y; };
+  const pedidos = {};
+  (gs || []).forEach(g => g.participantes.forEach(x => x.deseos.forEach(p => { pedidos[p.id] = pedidos[p.id] || { ...p, veces: 0 }; pedidos[p.id].veces++; })));
+  const top = Object.values(pedidos).sort((a, b) => b.veces - a.veces).slice(0, 8);
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button className="btn btn-g btn-sm" onClick={abrir}>{abierto ? "Ocultar grupos" : "👀 Ver los grupos"}</button>
+      {abierto && <div style={{ marginTop: 10 }}>
+        {err && <div style={{ color: "#b4442c", fontSize: 13 }}>{err}</div>}
+        {!gs && !err && <div style={{ fontSize: 13, color: tp.textMuted }}>Cargando…</div>}
+        {top.length > 0 && <div style={{ border: "1px solid " + tp.border, borderRadius: 12, padding: "10px 12px", marginBottom: 10 }}>
+          <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>⭐ Lo más pedido en las listas</div>
+          {top.map(p => <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, padding: "2px 0" }}><span>{p.nombre}</span><span style={{ color: tp.textMuted, whiteSpace: "nowrap" }}>{p.veces} {p.veces === 1 ? "vez" : "veces"}</span></div>)}
+        </div>}
+        {(gs || []).map(g => {
+          const org = g.participantes.find(x => x.organiza);
+          const ab = ver === g.id;
+          return (
+            <div key={g.id} style={{ border: "1px solid " + tp.border, borderRadius: 12, marginBottom: 8, overflow: "hidden" }}>
+              <button onClick={() => setVer(ab ? null : g.id)} aria-expanded={ab} style={{ width: "100%", textAlign: "left", background: "none", border: 0, padding: "10px 12px", cursor: "pointer", color: "inherit", font: "inherit" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
+                  <span style={{ fontWeight: 800, fontSize: 14 }}>🎁 {g.nombre}</span>
+                  <span style={{ fontSize: 11.5, fontWeight: 800, padding: "2px 8px", borderRadius: 99, whiteSpace: "nowrap", background: g.sorteado ? "#e3f1e6" : "#fbf0d9", color: g.sorteado ? "#2f6b3d" : "#8a6414" }}>{g.sorteado ? "Sorteado" : "Sin sortear"}</span>
+                </div>
+                <div style={{ fontSize: 12.5, color: tp.textMuted, marginTop: 3 }}>
+                  {g.participantes.length} {g.participantes.length === 1 ? "persona" : "personas"}{org ? " · armó " + org.nombre : ""}{g.presupuesto ? " · " + fmt(g.presupuesto) + " c/u" : ""}{g.fecha ? " · intercambio " + fF(g.fecha) : ""}
+                </div>
+              </button>
+              {ab && <div style={{ padding: "0 12px 10px" }}>
+                {g.participantes.map((x, i) => (
+                  <div key={i} style={{ borderTop: "1px solid " + tp.border, padding: "8px 0" }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>{x.nombre}{x.organiza ? " 👑" : ""}{g.sorteado ? <span style={{ fontWeight: 500, fontSize: 12, color: tp.textMuted }}> · {x.vio ? "ya vio a quién le regala" : "todavía no lo vio"}</span> : null}</div>
+                    {x.deseos.length > 0 ? <div style={{ fontSize: 12.5, marginTop: 3, lineHeight: 1.5 }}>{x.deseos.map(p => <div key={p.id}>• {p.nombre} <span style={{ color: tp.textMuted }}>({fmt(p.precio)})</span></div>)}</div> : <div style={{ fontSize: 12.5, color: tp.textMuted, marginTop: 2 }}>Sin lista de deseos</div>}
+                    {x.nota && <div style={{ fontSize: 12.5, marginTop: 3, fontStyle: "italic" }}>📝 {x.nota}</div>}
+                  </div>
+                ))}
+              </div>}
+            </div>
+          );
+        })}
+        <div style={{ fontSize: 12, color: tp.textMuted, marginTop: 4 }}>🔒 Quién le regala a quién no se muestra: el sorteo es secreto.</div>
+      </div>}
+    </div>
+  );
+}
 function ConfigAmigo({ cfg, temaPal, avisar, onGuardado, it, urlTienda }) {
   const tp = temaPal || PALETA_CLARA;
   const ini = cfg.amigo_invisible || {};
@@ -41187,6 +41239,7 @@ function ConfigAmigo({ cfg, temaPal, avisar, onGuardado, it, urlTienda }) {
       {res && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8, marginTop: 12 }}>
         {[["Grupos", res.grupos], ["Ya sortearon", res.sorteados], ["Personas", res.personas], ["Con lista de deseos", res.con_lista]].map(([t, v]) => <div key={t} style={{ border: "1px solid " + tp.border, borderRadius: 12, padding: "10px 12px" }}><div style={{ fontSize: 22, fontWeight: 900 }}>{v || 0}</div><div style={{ fontSize: 12, color: tp.textMuted }}>{t}</div></div>)}
       </div>}
+      {res && res.grupos > 0 && <GruposAmigo tp={tp} />}
       <div className="fl" style={{ marginTop: 14 }}>Título (opcional)</div>
       <input className="inp" maxLength={60} placeholder="Amigo invisible" value={k.titulo} onChange={e => setK(x => ({ ...x, titulo: e.target.value }))} />
       <div className="fl" style={{ marginTop: 8 }}>Texto (opcional)</div>

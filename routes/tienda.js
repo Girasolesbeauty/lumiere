@@ -1361,6 +1361,22 @@ router.get('/amigo-invisible/resumen', async (req, res) => {
     res.json(r);
   } catch (e) { res.json({ grupos: 0, sorteados: 0, personas: 0, con_lista: 0 }); }
 });
+// Detalle de los grupos para el negocio: nombre, presupuesto, fecha, quiénes están y qué productos pidieron.
+// Nunca devuelve el resultado del sorteo (asignado_id) ni los links privados: el secreto es de ellas
+router.get('/amigo-invisible/grupos', async (req, res) => {
+  try {
+    await tienda.asegurar();
+    const gs = (await pool.query(`SELECT id, nombre, presupuesto, to_char(fecha, 'YYYY-MM-DD') AS fecha, sorteado_en, creado_en FROM tienda_amigos ORDER BY creado_en DESC LIMIT 300`)).rows;
+    if (!gs.length) return res.json([]);
+    const ps = (await pool.query(`SELECT grupo_id, nombre, organiza, deseos, nota, visto_en FROM tienda_amigos_part WHERE grupo_id = ANY($1) ORDER BY organiza DESC, id`, [gs.map(g => g.id)])).rows;
+    const ids = [...new Set(ps.flatMap(x => (x.deseos || []).map(Number)))];
+    const prods = {};
+    if (ids.length) (await pool.query('SELECT id, nombre, precio FROM productos WHERE id = ANY($1)', [ids])).rows.forEach(p => { prods[p.id] = { id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0 }; });
+    res.json(gs.map(g => ({ id: g.id, nombre: g.nombre, presupuesto: g.presupuesto != null ? Number(g.presupuesto) : null, fecha: g.fecha, sorteado: !!g.sorteado_en, sorteado_en: g.sorteado_en, creado_en: g.creado_en,
+      participantes: ps.filter(x => x.grupo_id === g.id).map(x => ({ nombre: x.nombre, organiza: x.organiza, nota: x.nota || '', vio: !!g.sorteado_en && !!x.visto_en,
+        deseos: (x.deseos || []).map(n => prods[Number(n)]).filter(Boolean) })) })));
+  } catch (e) { res.status(500).json({ error: 'No se pudieron cargar los grupos' }); }
+});
 const ESTADOS_TURNO = ['reservado', 'confirmado', 'atendido', 'ausente', 'cancelado'];
 const PIELES_T = ['grasa', 'seca', 'mixta', 'sensible', 'normal'];
 const NEC_T = ['acne', 'puntos', 'manchas', 'antiedad', 'rojeces', 'hidratacion', 'poros', 'ojeras'];
