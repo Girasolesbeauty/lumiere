@@ -41852,6 +41852,13 @@ const armarMsjWa = (plantilla, vars) => {
 // Abrir un pedido puntual de la tienda desde otra pantalla (ej: el aviso del cierre de caja)
 const irAPedidoTienda = (id) => { try { sessionStorage.setItem("lumiere_tienda_ver_pedido", String(id)); sessionStorage.setItem("lumiere_tienda_tab", "pedidos"); } catch (e) {} irASeccion("tienda-online"); };
 const PAGO_TIENDA = { mp: "Mercado Pago", gocuotas: "GoCuotas", transferencia: "Transferencia", retiro: "Paga al retirar", giftcard: "Gift card" };
+// Con promo y descuento por forma de pago en el mismo pedido: a qué productos va cada uno (ej. "(en Crema Gel Sebum)")
+const enProds = (p, conPromo) => {
+  const its = (p.items || []).filter(i => typeof i.en_promo === "boolean");
+  if (!its.length || !its.some(i => i.en_promo) || its.every(i => i.en_promo)) return "";
+  const n = its.filter(i => i.en_promo === conPromo).map(i => i.nombre);
+  return n.length ? " (en " + n.join(", ") + ")" : "";
+};
 
 // ---- Lumiere: clientes de la tienda web (avisos de reposicion, carritos sin terminar, analisis de favoritos) ----
 const MSJ_CARRITO = "Hola {nombre}! 🛍️ Te quedaron estos productos en el carrito de {tienda}: {productos} ({total}). ¿Te ayudo a terminar la compra? {link}";
@@ -45811,9 +45818,9 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
                             {(p.cambios || []).length > 0 && !["entregado", "cancelado", "en_caja"].includes(p.estado) && !(parseFloat(p.descuento_combo) > 0) && <button className="chip-btn" style={{ marginTop: 4, fontSize: 11.5 }} onClick={() => recalcular(p)} title="Vuelve a calcular la promo y el descuento por forma de pago con los productos que tiene ahora">🧮 Recalcular descuentos</button>}
                             <div style={{ borderTop: "1px dashed " + temaPal.border, marginTop: 8, paddingTop: 6, fontSize: 12.5, lineHeight: 1.6 }}>
                               {[[parseFloat(p.descuento) > 0, "Descuento" + (p.cupon ? " (" + p.cupon + ")" : ""), -parseFloat(p.descuento)], [parseFloat(p.descuento_amiga) > 0, "💌 Regalo de amiga", -parseFloat(p.descuento_amiga)],
-                                [parseFloat(p.descuento_combo) > 0, "🎁 Combo" + (p.combos ? " " + p.combos : ""), -parseFloat(p.descuento_combo)], [parseFloat(p.descuento_promo) > 0, "🏷️ " + (p.promos || "Promo"), -parseFloat(p.descuento_promo)],
-                                [parseFloat(p.descuento_pago) > 0, parseFloat(p.descuento_pago_pct) + "% OFF por " + PAGO_TIENDA[p.pago], -parseFloat(p.descuento_pago)], [parseFloat(p.gc_usado_monto) > 0, "🎁 Gift card " + (p.gc_usado_codigo || ""), -parseFloat(p.gc_usado_monto)],
-                                [p.costo_envio > 0, "Envío", p.costo_envio]].filter(x => x[0]).map(([, t, v]) => <div key={t} style={{ display: "flex", justifyContent: "space-between", color: v < 0 ? temaPal.green : temaPal.textMuted }}><span>{t}</span><span>{v < 0 ? "−" : ""}{fmt(Math.abs(v))}</span></div>)}
+                                [parseFloat(p.descuento_combo) > 0, "🎁 Combo" + (p.combos ? " " + p.combos : ""), -parseFloat(p.descuento_combo)], [parseFloat(p.descuento_promo) > 0, "🏷️ " + (p.promos || "Promo") + enProds(p, true), -parseFloat(p.descuento_promo)],
+                                [parseFloat(p.descuento_pago) > 0, parseFloat(p.descuento_pago_pct) + "% OFF por " + PAGO_TIENDA[p.pago] + enProds(p, false), -parseFloat(p.descuento_pago)], [parseFloat(p.gc_usado_monto) > 0, "🎁 Gift card " + (p.gc_usado_codigo || ""), -parseFloat(p.gc_usado_monto)],
+                                [p.costo_envio > 0, "Envío", p.costo_envio]].filter(x => x[0]).map(([, t, v]) => <div key={t} style={{ display: "flex", justifyContent: "space-between", color: v < 0 ? temaPal.green : temaPal.textMuted, gap: 8 }}><span>{t}</span><span style={{ whiteSpace: "nowrap" }}>{v < 0 ? "−" : ""}{fmt(Math.abs(v))}</span></div>)}
                               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 900, fontSize: 14 }}><span>Total</span><span>{fmt(p.total)}</span></div>
                               {(p.pagos_extra || []).map((x, k) => <div key={"x" + k} style={{ fontSize: 12, color: temaPal.textMuted }}>{x.tipo === "cobro" ? "💵 Cobrado " + fmt(x.importe) + " con " + x.nombre : x.tipo === "devolucion" ? "↩️ Devuelto " + fmt(-x.importe) + " por " + x.nombre : "🎁 Crédito a favor " + fmt(-x.importe) + " · código " + x.gc_codigo}</div>)}
                             </div>
