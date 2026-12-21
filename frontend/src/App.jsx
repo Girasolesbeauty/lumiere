@@ -44814,6 +44814,18 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
       } else avisar(true, accion === "cobrar" ? "✓ Diferencia cobrada: entra en el cierre de caja de hoy." : "✓ Devolución registrada.");
     } catch (e) { avisar(false, e.response?.data?.error || "No se pudo"); }
   };
+  // Recalcular la promo y el descuento por forma de pago (pedidos que quedaron mal con un cambio de producto)
+  const recalcular = async (p) => {
+    try {
+      const r = (await API.post("/tienda/pedidos/" + p.id + "/recalcular", { simular: true })).data;
+      if (Math.abs(r.diferencia) < 0.01) return avisar(true, "✓ Los descuentos ya están bien: el total es " + fmt(r.total) + ".");
+      if (!confirm("Con los productos que tiene ahora y las promos del día del pedido:\n\nPromo: −" + fmt(r.promo) + "\nDescuento por forma de pago: −" + fmt(r.pago) + "\n\nEl total pasa de " + fmt(r.total_antes) + " a " + fmt(r.total) + ". ¿Lo corrijo?")) return;
+      const d = (await API.post("/tienda/pedidos/" + p.id + "/recalcular", {})).data;
+      cargarPedidos();
+      if (d.pendiente) setTimeout(() => abrirDif({ ...p, ...d }, d.pendiente), 300);
+      avisar(true, "✓ Listo: el pedido quedó en " + fmt(d.total) + ".");
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo recalcular"); }
+  };
   const abrirQuitar = async (p, it) => {
     setQuitar({ p, it, calc: null, monto: "" });
     try { const r = await API.post("/tienda/pedidos/" + p.id + "/items/" + it.id + "/quitar", { simular: true }); setQuitar(q => q && q.it.id === it.id ? { ...q, calc: r.data, monto: String(r.data.neto) } : q); }
@@ -45492,7 +45504,8 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
                             {p.cupon_contado && !p.pagado && <div style={{ fontSize: 12.5, fontWeight: 700, color: "#b45309", marginTop: 4 }}>💵 {p.cupon ? "Cupón " + p.cupon : "Oferta"} solo contado: cobrar en efectivo, débito, transferencia o crédito en 1 cuota</div>}
                             {p.hw_regalo && <div style={{ fontSize: 12.5, fontWeight: 700, color: "#d35400", marginTop: 4 }}>🎃 + Premio de Halloween (ganado en la calabaza) · {p.hw_regalo}</div>}
                             {p.ruleta && <div style={{ fontSize: 12.5, marginTop: 4, fontWeight: 700, color: p.ruleta.tipo === "nada" ? temaPal.textMuted : temaPal.warn }}>🎡 Ruleta: {p.ruleta.tipo === "regalo" ? "ganó " + (/mega/i.test(p.ruleta.texto || "") ? "el 💎 MEGA REGALO" : "un REGALO 🎁") + " — dáselo con el pedido" : p.ruleta.tipo === "cupon" ? "ganó " + p.ruleta.texto + " (cupón " + p.ruleta.cupon + ", se activa al entregar)" : "seguí participando"}</div>}
-                            {(p.cambios || []).map((c, k) => <div key={"c" + k} style={{ fontSize: 12, color: temaPal.textMuted }}>🔁 Cambió {c.de} por <b style={{ color: temaPal.text }}>{c.a}</b>{c.diferencia ? " · diferencia " + (c.diferencia > 0 ? "+" : "−") + fmt(Math.abs(c.diferencia)) : " · mismo precio"}</div>)}
+                            {(p.cambios || []).map((c, k) => <div key={"c" + k} style={{ fontSize: 12, color: temaPal.textMuted }}>🔁 {c.de === "descuentos" ? <>Descuentos <b style={{ color: temaPal.text }}>recalculados</b></> : <>Cambió {c.de} por <b style={{ color: temaPal.text }}>{c.a}</b></>}{c.diferencia ? " · diferencia " + (c.diferencia > 0 ? "+" : "−") + fmt(Math.abs(c.diferencia)) : " · mismo precio"}</div>)}
+                            {(p.cambios || []).length > 0 && !["entregado", "cancelado", "en_caja"].includes(p.estado) && !(parseFloat(p.descuento_combo) > 0) && <button className="chip-btn" style={{ marginTop: 4, fontSize: 11.5 }} onClick={() => recalcular(p)} title="Vuelve a calcular la promo y el descuento por forma de pago con los productos que tiene ahora">🧮 Recalcular descuentos</button>}
                             <div style={{ borderTop: "1px dashed " + temaPal.border, marginTop: 8, paddingTop: 6, fontSize: 12.5, lineHeight: 1.6 }}>
                               {[[parseFloat(p.descuento) > 0, "Descuento" + (p.cupon ? " (" + p.cupon + ")" : ""), -parseFloat(p.descuento)], [parseFloat(p.descuento_amiga) > 0, "💌 Regalo de amiga", -parseFloat(p.descuento_amiga)],
                                 [parseFloat(p.descuento_combo) > 0, "🎁 Combo" + (p.combos ? " " + p.combos : ""), -parseFloat(p.descuento_combo)], [parseFloat(p.descuento_promo) > 0, "🏷️ " + (p.promos || "Promo"), -parseFloat(p.descuento_promo)],
