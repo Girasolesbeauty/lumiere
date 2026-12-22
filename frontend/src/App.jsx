@@ -37144,7 +37144,7 @@ function TwCombos({ combos, productos, foto, onAgregar, onAbrir, dispo, titulo, 
 }
 
 // ===================== Test "Encontrá tu rutina" =====================
-// 4 preguntas (piel, qué mejorar, cuántos pasos, presupuesto) y arma una rutina con productos de la tienda que tengan stock.
+// Preguntas (edad, piel, qué mejorar, maquillaje, coreano, cuántos pasos) y arma una rutina con productos de la tienda que tengan stock.
 const TW_RUT_PIEL = [
   ["grasa", "Brilla en toda la cara", "Se pone brillosa y a veces aparecen granitos"],
   ["mixta", "Brilla en la zona T", "Frente, nariz y mentón brillan; las mejillas, normales"],
@@ -37174,6 +37174,22 @@ const TW_OJOS_OBJ = [
 ];
 const twPuntajeOjos = (p, obj) => { if (!obj || !obj.length) return 1; const t = twNorm([p.nombre, p.descripcion].join(" ")); return obj.reduce((w, k) => { const o = TW_OJOS_OBJ.find(x => x[0] === k); return o && o[4].test(t) ? w * 2.2 : w; }, 1); };
 const twTiposRutina = (r) => { const t = TW_RUT_PASOS[r.pasos] || TW_RUT_PASOS.completa; return r.maquillaje === "si" && t.includes("limpiador") && !t.includes("desmaquillante") ? ["desmaquillante", ...t] : t; };
+// Edad: cambia qué se recomienda. Adolescentes, nada de activos fuertes (retinol, ácidos) ni antiedad;
+// desde los 36, sube lo antiedad (retinol, péptidos, colágeno, reafirmante) y desde los 46 también lo nutritivo
+const TW_EDADES = [["menos18", "Menos de 18"], ["18a25", "18 a 25"], ["26a35", "26 a 35"], ["36a45", "36 a 45"], ["46a55", "46 a 55"], ["mas55", "Más de 55"]];
+const TW_EDAD_K = TW_EDADES.map(e => e[0]);
+const twPuntajeEdad = (p, edad) => {
+  if (!edad) return 1;
+  const t = twNorm([p.nombre, p.descripcion].join(" ")), nec = (p._et && p._et.necesidad) || [];
+  const fuerte = /retinol|retinal|retinoid|tretinoin|glicolic|glycolic|\baha\b|peeling/.test(t);
+  const anti = fuerte || nec.includes("antiedad") || /peptid|colageno|collagen|reafirm|firmeza|firming|arruga|wrinkle|anti-?edad|anti-?age|anti-?aging|lifting|bakuchiol|adenosin/.test(t);
+  const nutre = /hidrat|ceramid|nutri|hialuron|hyaluron|moistur/.test(t);
+  if (edad === "menos18") return fuerte ? 0.15 : anti ? 0.4 : 1;
+  if (edad === "18a25") return fuerte ? 0.6 : anti ? 0.7 : 1;
+  if (edad === "26a35") return anti ? 1.3 : 1;
+  if (edad === "36a45") return anti ? 1.9 : 1;
+  return (anti ? 2.4 : 1) * (nutre ? 1.3 : 1);
+};
 const TW_RUT_PASOS = {
   basica: ["limpiador", "hidratante", "solar"],
   completa: ["limpiador", "serum", "hidratante", "solar"],
@@ -37186,7 +37202,7 @@ const TW_RUT_CUANDO = { desmaquillante: "noche", limpiador: "mañana y noche", t
 // (si no, el mismo kit salía de limpiador y de protector). También lo que trae 3 o más pasos de la rutina facial.
 const TW_PASOS_FACIALES = ["limpiador", "desmaquillante", "tonico", "serum", "hidratante", "solar", "ojos", "mascarilla", "exfoliante"];
 const twEsKit = (p) => /\b(kits?|sets?|packs?|combos?|d[uú]o|tr[ií]o|box)\b/i.test(twNorm([p.nombre, p.categoria].join(" "))) || ((p._et || twEtiquetas(p)).tipo || []).filter(t => TW_PASOS_FACIALES.includes(t)).length >= 3;
-function twArmarRutina(productos, dispo, { piel, pieles, nec, pasos, presupuesto, coreano, soloTipos, maquillaje, ojosObj }) {
+function twArmarRutina(productos, dispo, { piel, pieles, nec, pasos, presupuesto, coreano, soloTipos, maquillaje, ojosObj, edad }) {
   const misPieles = (pieles && pieles.length ? pieles : piel ? [piel] : []);
   const doble = maquillaje === "si";
   // Solo lo facial (asi no entran, por ejemplo, ampollas para el pelo como "serum"): la categoria Facial o la linea
@@ -37207,7 +37223,7 @@ function twArmarRutina(productos, dispo, { piel, pieles, nec, pasos, presupuesto
     if ((p._et.tipo || []).includes("ojos")) w *= twPuntajeOjos(p, ojosObj);
     if (doble && (p._et.tipo || []).includes("limpiador") && /espuma|foam|gel/.test(twNorm(p.nombre || ""))) w *= 1.8;
     (nec || []).forEach(n => { if ((p._et.necesidad || []).includes(n)) w *= 1.9; });
-    return w;
+    return w * twPuntajeEdad(p, edad);
   };
   // Lo que se le puede dar a cada paso: primero lo mejor puntuado
   const aptaPiel = (p) => !misPieles.length || !(p._et.piel || []).length || misPieles.some(k => (p._et.piel || []).includes(k)) || p._et.todoTipo;
@@ -37245,24 +37261,24 @@ function twArmarRutina(productos, dispo, { piel, pieles, nec, pasos, presupuesto
 
 function TwRutina({ productos, dispo, foto, onAgregar, onAbrir, onCompartir, copiado, perfil, onPerfil }) {
   const [paso, setPaso] = useState(0);
-  const [r, setR] = useState(() => ({ piel: (perfil && perfil.piel) || "", pieles: twPieles(perfil), nec: ((perfil && perfil.nec) || []).slice(0, 3), pasos: "completa", presupuesto: 0, coreano: false, maquillaje: "", ojosObj: [] }));
+  const [r, setR] = useState(() => ({ piel: (perfil && perfil.piel) || "", pieles: twPieles(perfil), nec: ((perfil && perfil.nec) || []).slice(0, 3), pasos: "completa", presupuesto: 0, coreano: false, maquillaje: "", ojosObj: [], edad: TW_EDAD_K.includes(perfil && perfil.edad) ? perfil.edad : "" }));
   const hayCoreano = productos.some(p => p.coreano);
   // Ya no se pregunta el presupuesto: se arma la rutina ideal y al final se puede abaratar (un paso o toda la rutina)
-  const PASOS_TEST = ["piel", "nec", "maquillaje", ...(hayCoreano ? ["corea"] : []), "pasos", ...(r.pasos === "pro" ? ["ojos"] : [])];
+  const PASOS_TEST = ["edad", "piel", "nec", "maquillaje", ...(hayCoreano ? ["corea"] : []), "pasos", ...(r.pasos === "pro" ? ["ojos"] : [])];
   const fin = PASOS_TEST.length, actual = PASOS_TEST[paso];
   const [rutina, setRutina] = useState(null);
   const [agregada, setAgregada] = useState(false);
   const [avisoEco, setAvisoEco] = useState("");
   const [parcheI, setParcheI] = useState(0);
   const [parcheOk, setParcheOk] = useState(null);
-  const armar = (datos) => { setAvisoEco(""); setRutina(twArmarRutina(productos, dispo, datos)); setPaso(fin); setAgregada(false); twSonar.pop(); onPerfil && onPerfil({ piel: (datos.pieles || [])[0] || datos.piel || null, pieles: datos.pieles || [], nec: datos.nec }); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) {} };
+  const armar = (datos) => { setAvisoEco(""); setRutina(twArmarRutina(productos, dispo, datos)); setPaso(fin); setAgregada(false); twSonar.pop(); onPerfil && onPerfil({ piel: (datos.pieles || [])[0] || datos.piel || null, pieles: datos.pieles || [], nec: datos.nec, edad: datos.edad || null }); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) {} };
   const sigue = (cambio, auto) => { const n = { ...r, ...cambio }; setR(n); if (auto) setTimeout(() => setPaso(p => p + 1), 180); };
   const necOps = TW_FILTROS.find(f => f.k === "necesidad").op;
   const total = rutina ? rutina.reduce((s, x) => s + x.ops[x.i].p.precio, 0) : 0;
   const cambiar = (k) => setRutina(rt => rt.map((x, kk) => { if (kk !== k) return x; const otros = rt.filter((_, j) => j !== k).map(y => y.ops[y.i].p.id); let i = x.i; for (let n = 0; n < x.ops.length; n++) { i = (i + 1) % x.ops.length; if (!otros.includes(x.ops[i].p.id)) break; } return { ...x, i }; }));
   // Un paso más barato: la mejor opción (las opciones ya vienen de mejor a peor) que cueste menos y no esté en otro paso
   // Si pidió coreano, al abaratar se abre a todas las marcas: se suman las opciones de la rutina armada sin el filtro coreano
-  const abierta = useMemo(() => r.coreano ? twArmarRutina(productos, dispo, { ...r, coreano: false, presupuesto: 0 }) : null, [productos, dispo, r.piel, r.pieles, r.nec, r.pasos, r.coreano, r.maquillaje, r.ojosObj]);
+  const abierta = useMemo(() => r.coreano ? twArmarRutina(productos, dispo, { ...r, coreano: false, presupuesto: 0 }) : null, [productos, dispo, r.piel, r.pieles, r.nec, r.pasos, r.coreano, r.maquillaje, r.ojosObj, r.edad]);
   const opsDe = (x) => { const a = abierta && abierta.find(y => y.t === x.t); if (!a) return x.ops; const ids = new Set(x.ops.map(o => o.p.id)); return [...x.ops, ...a.ops.filter(o => !ids.has(o.p.id))].sort((p, q) => q.w - p.w); };
   const opBarata = (rt, k) => { const x = rt[k], act = x.ops[x.i], otros = rt.filter((_, j) => j !== k).map(y => y.ops[y.i].p.id); const ok = (o) => o.p.precio < act.p.precio && !otros.includes(o.p.id), ops = opsDe(x); return (r.coreano && ops.find(o => o.p.coreano && ok(o))) || ops.find(ok) || null; };
   const abaratar = (k) => { setAvisoEco(""); setRutina(rt => rt.map((x, kk) => { if (kk !== k) return x; const o = opBarata(rt, k); if (!o) return x; const ops = opsDe(x); return { ...x, ops, i: ops.indexOf(o) }; })); setAgregada(false); };
@@ -37279,7 +37295,7 @@ function TwRutina({ productos, dispo, foto, onAgregar, onAbrir, onCompartir, cop
   };
   const volverIdeal = () => { const n = { ...r, presupuesto: 0 }; setR(n); setRutina(twArmarRutina(productos, dispo, n)); setAgregada(false); setAvisoEco(""); };
   const pielTxt = twPielesTxt(r.pieles);
-  const TITULOS = { piel: "¿Cómo sentís tu piel?", nec: "¿Qué te gustaría mejorar?", maquillaje: "¿Te maquillás todos los días?", ojos: "¿Qué querés lograr con el contorno de ojos?", corea: "¿Querés una rutina de skincare coreano?", pasos: "¿Cuántos pasos querés hacer?" };
+  const TITULOS = { edad: "¿Cuántos años tenés?", piel: "¿Cómo sentís tu piel?", nec: "¿Qué te gustaría mejorar?", maquillaje: "¿Te maquillás todos los días?", ojos: "¿Qué querés lograr con el contorno de ojos?", corea: "¿Querés una rutina de skincare coreano?", pasos: "¿Cuántos pasos querés hacer?" };
   return (
     <div className="tw-rut">
       {paso < fin ? (
@@ -37287,6 +37303,10 @@ function TwRutina({ productos, dispo, foto, onAgregar, onAbrir, onCompartir, cop
           <div className="tw-rut-ceja">✨ Encontrá tu rutina · Paso {paso + 1} de {fin}</div>
           <div className="tw-rut-prog">{PASOS_TEST.map((x, i) => <i key={x} className={i <= paso ? "on" : ""} />)}</div>
           <h1 key={"t" + paso}>{TITULOS[actual]}</h1>
+          {actual === "edad" && <><p className="tw-rut-sub">La piel cambia con los años: así te recomendamos lo justo para vos</p><div className="tw-rut-ops dos" key="pe">{TW_EDADES.map(([k, t], i) => (
+            <button key={k} className={"tw-rut-op" + (r.edad === k ? " on" : "")} style={{ "--i": i }} onClick={() => sigue({ edad: k }, true)}>
+              <span><b>{t}{k !== "menos18" && k !== "mas55" ? " años" : ""}</b></span>
+            </button>))}</div></>}
           {actual === "piel" && <><p className="tw-rut-sub">Podés elegir más de una</p><div className="tw-rut-ops" key="p0">{TW_RUT_PIEL.map(([k, t, d], i) => { const [col, dib] = TW_ICONOS_PIEL[k] || ["#999", null]; return (
             <button key={k} className={"tw-rut-op" + (r.pieles.includes(k) ? " on" : "")} style={{ "--i": i }} onClick={() => { const l = twTogglePiel(r.pieles, k); sigue({ pieles: l, piel: l[0] || "" }); }}>
               <svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke={col} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: col }} aria-hidden="true">{dib}</svg>
@@ -37329,7 +37349,7 @@ function TwRutina({ productos, dispo, foto, onAgregar, onAbrir, onCompartir, cop
       ) : (
         <div className="tw-rut-res">
           <div className="tw-rut-ceja">✨ Tu rutina ideal</div>
-          <h1>Para piel {pielTxt}{r.nec.length ? <span> · {r.nec.map(n => (necOps.find(o => o[0] === n) || ["", n])[1].toLowerCase()).join(" y ")}</span> : null}{r.coreano ? <span> · skincare coreano 🇰🇷</span> : null}</h1>
+          <h1>Para piel {pielTxt}{r.nec.length ? <span> · {r.nec.map(n => (necOps.find(o => o[0] === n) || ["", n])[1].toLowerCase()).join(" y ")}</span> : null}{r.coreano ? <span> · skincare coreano 🇰🇷</span> : null}{r.edad ? <span> · {(TW_EDADES.find(e => e[0] === r.edad) || ["", ""])[1].replace("Menos de 18", "menos de 18").replace("Más de 55", "más de 55")} años</span> : null}</h1>
           {!rutina || !rutina.length ? <div className="tw-cartel" style={{ textAlign: "center" }}><p>Todavía no tenemos productos con stock para armar esta rutina. ¡Escribinos y te asesoramos!</p></div> : <>
             <div className="tw-rut-lista">
               {rutina.map((x, k) => { const o = x.ops[x.i]; return (
@@ -37776,7 +37796,7 @@ function TwRutinaBanner({ onIr }) {
       <div className="tw-rut-banner-txt">
         <div className="tw-rut-ceja">✨ Test de skincare · 1 minuto</div>
         <h2>Encontrá tu rutina ideal</h2>
-        <p>Respondé 4 preguntas sobre tu piel y te armamos la rutina perfecta con nuestros productos.</p>
+        <p>Respondé unas preguntas rápidas sobre tu piel y te armamos la rutina perfecta con nuestros productos.</p>
         <span className="tw-btn" style={{ display: "inline-flex", width: "auto" }}>Hacer el test</span>
       </div>
       <div className="tw-rut-banner-art" aria-hidden="true"><span>💧</span><span>🧴</span><span>☀️</span><span>✨</span></div>
@@ -38316,7 +38336,8 @@ function TiendaPublica({ slug }) {
   const [menuSkin, setMenuSkin] = useState(null);
   // Perfil de piel (lo guarda el test de rutina; despues lo usan recomendados y la cuenta)
   const [perfilPiel, setPerfilPiel] = useState(() => { try { return JSON.parse(localStorage.getItem("tw_perfil_" + slug) || "null"); } catch (e) { return null; } });
-  const guardarPerfilPiel = (pf) => {
+  const guardarPerfilPiel = (pf0) => {
+    const pf = { ...pf0, edad: pf0.edad !== undefined ? pf0.edad : (perfilPiel && perfilPiel.edad) || null };
     setPerfilPiel(pf); try { localStorage.setItem("tw_perfil_" + slug, JSON.stringify(pf)); } catch (e) {}
     // Con cuenta, queda guardado en su ficha (lo ve en cualquier celular)
     if (logueada) pedir("/cuenta/perfil", { method: "PUT", body: JSON.stringify(pf) }).then(r => setMiCuenta(m => m ? { ...m, perfil_piel: r.perfil_piel } : m)).catch(() => {});
