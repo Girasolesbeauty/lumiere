@@ -718,7 +718,8 @@ router.put('/pedidos/:id/estado', async (req, res) => {
 
 // Reactivar un pedido vencido o cancelado porque el cliente pagó después (o va a pagar al retirar).
 // Vuelve todo lo que la cancelación había liberado: el stock (o la reserva de preventa), el envase de la muestra,
-// el uso del cupón y lo pagado con gift card. Si ya no hay stock de algo, avisa (y se puede forzar).
+// el uso del cupón y lo pagado con gift card. Si ya no hay stock de algo, no se reactiva: el stock no puede quedar
+// en negativo (dejaría vendido dos veces lo mismo). Se cambia el producto o se hace un pedido nuevo.
 router.post('/pedidos/:id/reactivar', async (req, res) => {
   const b = req.body || {};
   const pago = ['transferencia', 'mp', 'gocuotas', 'retiro', 'efectivo'].includes(b.pago) ? b.pago : null;
@@ -735,7 +736,7 @@ router.post('/pedidos/:id/reactivar', async (req, res) => {
     const falta = (await client.query(`SELECT i.nombre, i.cantidad, COALESCE(v.${col}, pr.${col}, 0) AS hay FROM tienda_pedido_items i
       LEFT JOIN productos pr ON pr.id = i.producto_id LEFT JOIN producto_variantes v ON v.id = i.variante_id
       WHERE i.pedido_id = $1 AND NOT i.preventa AND COALESCE(v.${col}, pr.${col}, 0) < i.cantidad`, [p.id])).rows;
-    if (falta.length && !b.forzar) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Ya no hay stock suficiente de: ' + falta.map(x => x.nombre + ' (hay ' + Math.max(0, num(x.hay)) + ', pidió ' + x.cantidad + ')').join(', '), sin_stock: falta.map(x => x.nombre) }); }
+    if (falta.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Ya no hay stock suficiente de: ' + falta.map(x => x.nombre + ' (hay ' + Math.max(0, num(x.hay)) + ', pidió ' + x.cantidad + ')').join(', ') + '. Mientras estuvo cancelado se vendió a otra clienta, así que no se puede reactivar así.', sin_stock: falta.map(x => x.nombre) }); }
     // Lo pagado con gift card se vuelve a descontar (al cancelarse había vuelto al saldo)
     if (num(p.gc_usado_monto) > 0 && p.gc_usado_id) {
       const g = (await client.query('UPDATE gift_cards SET saldo = saldo - $1 WHERE id = $2 AND saldo >= $1 RETURNING saldo', [num(p.gc_usado_monto), p.gc_usado_id])).rows[0];
