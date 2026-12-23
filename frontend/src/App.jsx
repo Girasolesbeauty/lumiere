@@ -25508,7 +25508,8 @@ function OrdenesIngreso({ localId, usuario, permisosActivos, paletaActual }) {
     escaneadosRec.current.add(it.id);
     let nuevo = 0;
     setConteo(cc => { nuevo = primero ? 1 : (parseInt(cc[it.id]) || 0) + 1; return { ...cc, [it.id]: String(nuevo) }; });
-    setTimeout(() => setAvisoRec({ ok: true, txt: "+1 " + it.producto_nombre + " · van " + nuevo + " de " + esperadoLocal(it) }), 0);
+    const repTxt = UN_SOLO_LOCAL ? "" : " (" + nombreLocal(1) + ": " + (parseInt(it.cantidad_rg) || 0) + " · " + nombreLocal(2) + ": " + (parseInt(it.cantidad_ush) || 0) + ")";
+    setTimeout(() => setAvisoRec({ ok: true, txt: "+1 " + it.producto_nombre + " · van " + nuevo + " de " + esperadoLocal(it) + repTxt }), 0);
     try { navigator.vibrate && navigator.vibrate(50); } catch (e) {}
     resaltarRec(it);
     return true;
@@ -26016,6 +26017,7 @@ function OrdenesIngreso({ localId, usuario, permisosActivos, paletaActual }) {
                       </div>
                       <div style={{ fontSize: 11, color: temaPal.textMuted, marginTop: 2 }}>
                         Esperado: <b style={{ color: temaPal.text }}>{esp}</b>
+                        {!UN_SOLO_LOCAL && !it.es_extra && <> · <span title="Cuánto va a cada local según la orden">{nombreLocal(1)}: <b style={{ color: temaPal.text }}>{parseInt(it.cantidad_rg) || 0}</b> · {nombreLocal(2)}: <b style={{ color: temaPal.text }}>{parseInt(it.cantidad_ush) || 0}</b></span></>}
                         {listo && <> · <span style={{ color: temaPal.green, fontWeight: 700 }}>✓ recibidos {recibidoLocal(it)}</span></>}
                         {!listo && dif !== 0 && contNum !== null && <> · <span style={{ color: dif > 0 ? "#2471a3" : temaPal.red, fontWeight: 700 }}>{dif > 0 ? "+" + dif + " de más" : Math.abs(dif) + " faltan"}</span></>}
                       </div>
