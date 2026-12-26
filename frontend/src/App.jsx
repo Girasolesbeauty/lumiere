@@ -45456,7 +45456,10 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
     try {
       for (const l of locs.filter(l => (l.direccion || "") !== l.direccion0)) await API.put("/locales/" + l.id, { nombre: l.nombre, direccion: (l.direccion || "").trim() || null });
       setLocs(ls => ls.map(l => ({ ...l, direccion0: l.direccion || "" })));
-      await API.put("/tienda/config", cfg); setCfgCambios(false); avisar(true, cfg.activo ? "✓ Tienda guardada y publicada" : "✓ Guardado (la tienda está apagada)"); cargarCfg(); }
+      // Solo lo que guarda esta pantalla: el calendario de Adviento (con las fotos de cada regalo), los logos anteriores
+      // y otras secciones se guardan aparte. Mandándolos acá el pedido pasaba el límite del servidor y no se guardaba nada.
+      const { adviento, halloween, cyber, logos_previos, iconos_previos, banners_img, regalos, packs, ofertas, diagnostico, muestras, rutinas, misiones, ...cfgGuardar } = cfg;
+      await API.put("/tienda/config", cfgGuardar); setCfgCambios(false); avisar(true, cfg.activo ? "✓ Tienda guardada y publicada" : "✓ Guardado (la tienda está apagada)"); cargarCfg(); }
     catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
   };
 
