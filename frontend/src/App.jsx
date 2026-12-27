@@ -35654,7 +35654,7 @@ function TwDecoRegalo({ t, n = 16 }) {
 // Franja grande de la portada
 // "¿No te salió el pago?": cuando el pago online no sale (o el cliente duda), otras formas de comprar igual:
 // pagar en el local (con sus cuotas con tarjeta de crédito) o pagar por teléfono y recibirlo. Abierto si hubo un rechazo.
-function TwAyudaPago({ pedido, ayuda, falla, linkWa, nombreLocal, otrosPagos = [], onOtroPago }) {
+function TwAyudaPago({ pedido, ayuda, falla, linkWa, nombreLocal, otrosPagos = [], onOtroPago, puedeReintentar }) {
   const [abierta, setAbierta] = useState(!!falla);
   const [cambiando, setCambiando] = useState(null);
   useEffect(() => { if (falla) setAbierta(true); }, [falla]);
@@ -35667,6 +35667,18 @@ function TwAyudaPago({ pedido, ayuda, falla, linkWa, nombreLocal, otrosPagos = [
     <div className={"tw-ayuda-pago" + (falla ? " falla" : "")}>
       <div className="tw-ap-tit">{falla ? "¿No te salió el pago? ¡No pasa nada!" : "Otras formas de pagar"}</div>
       <div className="tw-ap-sub">{falla ? "Tu pedido sigue reservado un rato. Podés probar de nuevo o elegir una de estas opciones:" : "Si el pago online no te sale, también podés:"}</div>
+      {/* Volver a intentar con el mismo medio: Mercado Pago acepta otro intento en el mismo link; con GoCuotas se arma un pago nuevo
+          con los mismos productos (el link de un pago rechazado puede no servir más) */}
+      {falla && puedeReintentar && ["mp", "gocuotas"].includes(pedido.pago) && <div className="tw-ap-op">
+        <span className="tw-ap-ic">🔄</span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <b>Volver a intentar con {pedido.pago === "mp" ? "Mercado Pago" : "GoCuotas"}</b>
+          <div className="tw-ap-txt">{pedido.pago === "mp" ? "Podés probar con otra tarjeta o con el dinero en tu cuenta de Mercado Pago." : "Podés probar con otra tarjeta de débito."}</div>
+          {pedido.pago === "mp" && pedido.link_pago
+            ? <a className="tw-btn tw-btn-sec" href={pedido.link_pago}>Intentar de nuevo</a>
+            : <button className="tw-btn tw-btn-sec" disabled={!!cambiando} onClick={async () => { setCambiando(pedido.pago); try { await onOtroPago(pedido.pago); } catch (e) { setCambiando(null); } }}>{cambiando === pedido.pago ? "Abriendo…" : "Intentar de nuevo"}</button>}
+        </div>
+      </div>}
       {otrosPagos.length > 0 && <div className="tw-ap-op">
         <span className="tw-ap-ic">🔁</span>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -39231,13 +39243,14 @@ function TiendaPublica({ slug }) {
                 <TwAyudaPago pedido={pedido} ayuda={tienda.ayuda_pago} linkWa={(t) => wa(t, pedido.local_id)}
                   falla={pedido.pago_rechazado || params.get("gc") === "no" || ["rejected", "null"].includes(params.get("collection_status") || params.get("status") || "")}
                   nombreLocal={pedido.local && pedido.local.nombre}
+                  puedeReintentar={!!(tienda.pagos && tienda.pagos[pedido.pago])}
                   otrosPagos={pedido.items.some(i => i.preventa) ? [["mp", "💳 Mercado Pago", "Tarjeta, débito o dinero en cuenta"], ["transferencia", "🏦 Transferencia", "Te pasamos el alias al confirmar"]] : [["mp", "💳 Mercado Pago", "Tarjeta, débito o dinero en cuenta"], ["gocuotas", "💜 GoCuotas", "Hasta 4 cuotas sin interés con débito"], ["transferencia", "🏦 Transferencia", "Te pasamos el alias al confirmar"]]
                     .filter(([k]) => k !== pedido.pago && tienda.pagos && tienda.pagos[k]).map(x => [...x, (tienda.descuentos_pago || {})[x[0]] || 0])}
                   onOtroPago={async (k) => {
-                    if (!window.confirm("¿Pagar con " + ({ mp: "Mercado Pago", gocuotas: "GoCuotas", transferencia: "transferencia" })[k] + "? Te armamos el carrito con los mismos productos para que termines la compra.")) throw new Error("no");
+                    if (!window.confirm((k === pedido.pago ? "¿Volver a intentar con " : "¿Pagar con ") + ({ mp: "Mercado Pago", gocuotas: "GoCuotas", transferencia: "transferencia" })[k] + "? Te armamos el carrito con los mismos productos para que termines la compra.")) throw new Error("no");
                     try {
                       const r = await pedir("/pedidos/" + pedido.codigo + "/otro-pago", { method: "POST" });
-                      try { sessionStorage.setItem("tw_rehacer_" + slug, JSON.stringify({ items: r.items, pago: k, cupon: r.cupon, antes: pedido.pago })); } catch (e) {}
+                      try { sessionStorage.setItem("tw_rehacer_" + slug, JSON.stringify({ items: r.items, pago: k, cupon: r.cupon, antes: k === pedido.pago ? null : pedido.pago })); } catch (e) {}
                       window.location.href = (modoRuta ? "/" : window.location.pathname) + "?tienda=" + encodeURIComponent(slug);
                     } catch (e) { alert(e.message); throw e; }
                   }} />
