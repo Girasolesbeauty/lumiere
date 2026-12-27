@@ -16,9 +16,9 @@ router.post('/', async (req, res) => {
   try {
     const { nombre, tipo, subtipo } = req.body;
     if (!nombre || !tipo) return res.status(400).json({ error: 'Nombre y tipo son obligatorios' });
-    const tiposValidos = ['variable', 'fijo', 'administrativo', 'sueldo'];
+    const tiposValidos = ['variable', 'fijo', 'administrativo', 'sueldo', 'retiro'];
     if (!tiposValidos.includes(tipo)) {
-      return res.status(400).json({ error: 'Tipo invalido. Debe ser: variable, fijo, administrativo o sueldo' });
+      return res.status(400).json({ error: 'Tipo invalido. Debe ser: variable, fijo, administrativo, sueldo o retiro' });
     }
     const result = await pool.query(
       `INSERT INTO categorias_costo (nombre, tipo, subtipo) VALUES ($1, $2, $3) RETURNING *`,
@@ -36,9 +36,9 @@ router.put('/:id', async (req, res) => {
     const { id } = req.params;
     const { nombre, tipo, subtipo } = req.body;
     if (tipo) {
-      const tiposValidos = ['variable', 'fijo', 'administrativo', 'sueldo'];
+      const tiposValidos = ['variable', 'fijo', 'administrativo', 'sueldo', 'retiro'];
       if (!tiposValidos.includes(tipo)) {
-        return res.status(400).json({ error: 'Tipo invalido. Debe ser: variable, fijo, administrativo o sueldo' });
+        return res.status(400).json({ error: 'Tipo invalido. Debe ser: variable, fijo, administrativo, sueldo o retiro' });
       }
     }
     const result = await pool.query(

@@ -7494,7 +7494,12 @@ function SaludMes({ local, p }) {
               <div style={{ flex: 1, minWidth: 220 }}>
                 <div style={{ fontSize: 11, color: p.textMuted, letterSpacing: ".1em", fontWeight: 700 }}>SALUD FINANCIERA DEL MES</div>
                 <div style={{ fontSize: 26, fontWeight: 800, color: analisis.color, margin: "2px 0 6px" }}>{nombreSalud(analisis.calificacion)}</div>
-                <div style={{ fontSize: 13 }}>Margen neto de <b style={{ color: analisis.color }}>{analisis.margen_neto_pct}%</b> sobre {fmt(analisis.ingresos_mes)} de ingresos.</div>
+                <div style={{ fontSize: 13 }}>{analisis.retiros_mes > 0 ? "Margen del negocio" : "Margen neto"} de <b style={{ color: analisis.color }}>{analisis.margen_neto_pct}%</b> ({fmt(analisis.resultado_neto_mes)}) sobre {fmt(analisis.ingresos_mes)} de ingresos.</div>
+                {analisis.retiros_mes > 0 && (
+                  <div style={{ fontSize: 12, color: p.textMuted, marginTop: 2 }}>
+                    Después de los sueldos de dueños ({fmt(analisis.retiros_mes)}) queda <b>{analisis.margen_despues_retiros_pct}%</b> ({fmt(analisis.resultado_despues_retiros_mes)}) en el negocio.
+                  </div>
+                )}
                 {cmpAnt && cmpAnt.tendencia !== "sin_datos" && (
                   <div style={{ fontSize: 12, color: cmpAnt.tendencia === "mejora" ? p.green : p.red, marginTop: 4 }}>
                     {cmpAnt.tendencia === "mejora" ? "▲ Mejor" : "▼ Peor"} que {MESES_NOMBRE[cmpAnt.mes - 1].toLowerCase()}
@@ -11514,7 +11519,7 @@ const isoLocal = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStar
 // En el tema claro algunos colores de grupo no se leen sobre el fondo: se usa una version mas oscura para el texto
 const COLOR_TEXTO_CLARO = { "#e67e22": "#A0500C", "#b7950b": "#7A6206", "#2471a3": "#1D5F8A" };
 const colorTexto = (p, c) => (p.bg !== PALETA_OSCURA.bg ? COLOR_TEXTO_CLARO[c] || c : c);
-const TIPOS_COSTO_FIN = [["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"]];
+const TIPOS_COSTO_FIN = [["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"], ["retiro", "Sueldo de dueños / retiros (es ganancia)"]];
 const GRUPOS_EGRESO = [
   { k: "variables", l: "Costos variables", c: "#e67e22", ayuda: "mercadería, envíos, gastos del día a día" },
   { k: "fijos", l: "Costos fijos", c: "#2471a3", ayuda: "alquiler, servicios, seguros" },
@@ -12178,12 +12183,12 @@ function RepartoSemanal({ temaPal }) {
                     <div style={{ flex: "1 1 170px", fontWeight: 800, fontSize: 13.5 }}><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: colorDe(x.k), marginRight: 6 }} />{x.nombre} <span style={{ color: p.textMuted, fontWeight: 500, fontSize: 12 }}>{x.pct}%{x.donde ? " → " + x.donde : ""}</span></div>
                     {celda("Corresponde en el mes", null, $(x.corresponde))}
                     {celda("Separé", p.green, $(x.separado))}
-                    {(x.grupos || []).length > 0 && <div style={{ minWidth: 100 }} title={(x.pagado_detalle || []).map(z => z.nombre + ": " + $(z.monto)).join("\n") || "Nada cargado este mes"}><div style={{ fontSize: 10.5, color: p.textMuted }}>Pagado (cargado en Finanzas)</div><b style={{ fontSize: 14, color: "#2471a3", fontVariantNumeric: "tabular-nums" }}>{$(x.pagado || 0)}</b></div>}
+                    {(x.grupos || []).length > 0 && <div style={{ minWidth: 100 }} title={(x.pagado_detalle || []).map(z => z.nombre + ": " + $(z.monto)).join("\n") || "Nada cargado este mes"}><div style={{ fontSize: 10.5, color: p.textMuted }}>{(x.grupos || []).includes("retiros") ? "Retirado por los dueños" : "Pagado (cargado en Finanzas)"}</div><b style={{ fontSize: 14, color: "#2471a3", fontVariantNumeric: "tabular-nums" }}>{$(x.pagado || 0)}</b></div>}
                     {celda("Usé", p.red, $(x.usado))}
                     {x.falta > 0 ? celda("Falta separar", p.warn, $(x.falta)) : x.de_mas > 0 ? celda(x.pagado > 0 ? "Cubierto de más" : "Separé de más", p.green, $(x.de_mas)) : celda("Falta separar", p.green, x.corresponde > 0 ? "✓ completo" : "—")}
                   </div>
                   <div style={{ height: 6, borderRadius: 3, background: p.border, margin: "8px 0", overflow: "hidden" }}><div style={{ width: pct + "%", height: "100%", background: pct >= 100 ? p.green : colorDe(x.k) }} /></div>
-                  {(x.pagado_detalle || []).length > 0 && <details style={{ fontSize: 12, margin: "0 0 6px" }}><summary style={{ cursor: "pointer", color: "#2471a3" }}>Ver lo pagado este mes que ya cubre esta cuenta ({$(x.pagado)})</summary>
+                  {(x.pagado_detalle || []).length > 0 && <details style={{ fontSize: 12, margin: "0 0 6px" }}><summary style={{ cursor: "pointer", color: "#2471a3" }}>{(x.grupos || []).includes("retiros") ? "Ver los sueldos de dueños / retiros de este mes" : "Ver lo pagado este mes que ya cubre esta cuenta"} ({$(x.pagado)})</summary>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>{x.pagado_detalle.map(z => <span key={z.nombre} className="mini-chip">{z.nombre} <b>{$(z.monto)}</b></span>)}</div></details>}
                   <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                     <input className="inp" style={{ width: 160 }} inputMode="decimal" placeholder="+ Sumar $ (ej: 20.000)" aria-label={"Sumar plata separada en " + x.nombre} value={suma["mes" + x.k] || ""}
@@ -12990,6 +12995,8 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
   const ing = flujoEst?.ingresos?.total || 0;
   const egr = flujoEst?.total_egresos || 0;
   const neto = flujoEst?.resultado_neto || 0;
+  // Sueldo de dueños / retiros: no son costo, salen de la ganancia
+  const retirosMes = flujoEst?.retiros?.total || 0;
   const margenNeto = ing > 0 ? (neto / ing) * 100 : 0;
   const cmpAnt = analisis?.comparacion_mes_anterior;
   const varIng = cmpAnt && cmpAnt.variacion_ingresos_pct !== null && cmpAnt.variacion_ingresos_pct !== undefined ? cmpAnt.variacion_ingresos_pct : null;
@@ -13057,8 +13064,8 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
               sub={(flujoEst?.cantidad_ventas || 0) + " ventas" + (varIng !== null ? (cmpAnt && cmpAnt.hasta_dia ? " · vs los mismos " + cmpAnt.hasta_dia + " días del mes anterior" : " · vs mes anterior") : "")} />
             <KpiCard p={p} titulo="Egresos" valor={egr} formato={fmt} color={p.red} indice={1}
               sub={ing > 0 ? Math.round(pctDe(egr, ing)) + "% de lo que entró" : "sin ingresos"} />
-            <KpiCard p={p} titulo="Resultado neto" valor={neto} formato={fmt} color={neto >= 0 ? p.green : p.red} indice={2}
-              sub={neto >= 0 ? "ganancia del mes" : "pérdida del mes"} />
+            <KpiCard p={p} titulo={retirosMes > 0 ? "Ganancia del negocio" : "Resultado neto"} valor={neto} formato={fmt} color={neto >= 0 ? p.green : p.red} indice={2}
+              sub={retirosMes > 0 ? "con sueldos de dueños incluidos · después de retirarlos: " + fmt(neto - retirosMes) : (neto >= 0 ? "ganancia del mes" : "pérdida del mes")} />
             <KpiCard p={p} titulo="Margen neto" valor={margenNeto.toFixed(1) + "%"} color={p.accentText} indice={3}
               tag={analisis ? <span className="tag" style={{ background: analisis.color + "22", color: analisis.color }}>{nombreSalud(analisis.calificacion)}</span> : null}
               sub="lo que queda de cada $100" />
@@ -13199,7 +13206,7 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
                   sugerirReparto(e.target.value || null);
                 }}>
                   <option value="">Elegir categoría...</option>
-                  {[["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"]].map(([t, l]) => (
+                  {[["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"], ["retiro", "Sueldo de dueños / retiros (es ganancia)"]].map(([t, l]) => (
                     <optgroup key={t} label={l}>{categoriasCosto.filter(c => c.tipo === t).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</optgroup>
                   ))}
                 </select>
@@ -13364,7 +13371,7 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
                 <b style={{ fontSize: 13 }}>{selMovs.length} seleccionado{selMovs.length !== 1 ? "s" : ""} · {fmt(totSel)}</b>
                 <select className="sel" value={catMasiva} onChange={e => setCatMasiva(e.target.value)} aria-label="Nueva categoría" style={{ flex: "1 1 200px", minWidth: 0 }}>
                   <option value="">Pasar a la categoría…</option>
-                  {[["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"]].map(([t, l]) => (
+                  {[["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"], ["retiro", "Sueldo de dueños / retiros (es ganancia)"]].map(([t, l]) => (
                     <optgroup key={t} label={l}>{categoriasCosto.filter(c => c.tipo === t).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</optgroup>
                   ))}
                   <option value="ninguna">Sin categoría</option>
@@ -13425,7 +13432,7 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
               <div className="fl">Categoría</div>
               <select className="sel" style={{ width: "100%" }} value={editandoMov.categoria_id || ""} onChange={e => setEditandoMov(x => ({ ...x, categoria_id: e.target.value ? parseInt(e.target.value) : null }))}>
                 <option value="">Sin categoría</option>
-                {[["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"]].map(([t, l]) => (
+                {[["variable", "Costos variables"], ["fijo", "Costos fijos"], ["administrativo", "Administrativos y marketing"], ["sueldo", "Sueldos"], ["retiro", "Sueldo de dueños / retiros (es ganancia)"]].map(([t, l]) => (
                   <optgroup key={t} label={l}>{categoriasCosto.filter(c => c.tipo === t).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</optgroup>
                 ))}
               </select>
@@ -13502,9 +13509,29 @@ function Finanzas({ localId, usuario, paletaActual, tabInicial }) {
                 );
               })}
               <div className="fin-resultado" style={{ background: neto >= 0 ? p.green : p.red }}>
-                <span>RESULTADO NETO</span>
+                <span>{retirosMes > 0 ? "GANANCIA DEL NEGOCIO" : "RESULTADO NETO"}</span>
                 <span>{fmt(neto)}</span>
               </div>
+              {retirosMes > 0 && (
+                <>
+                  <div className="fin-sec">
+                    <div className="fin-sec-head" style={{ borderLeftColor: "#16a085" }}>
+                      <span style={{ color: colorTexto(p, "#16a085") }}>Sueldo de dueños / retiros</span>
+                      <span style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+                        {ing > 0 && <span style={{ fontSize: 11, color: p.textMuted, fontWeight: 600 }}>{pctDe(retirosMes, ing).toFixed(1)}%</span>}
+                        <b style={{ color: colorTexto(p, "#16a085") }}>−{fmt(retirosMes)}</b>
+                      </span>
+                    </div>
+                    {Object.entries(flujoEst.retiros.detalle || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => (
+                      <div key={k} className="fin-sec-row"><span>{k}</span><span>{fmt(v)}</span></div>
+                    ))}
+                  </div>
+                  <div className="fin-resultado" style={{ background: neto - retirosMes >= 0 ? p.green : p.red, opacity: 0.85 }}>
+                    <span>QUEDA EN EL NEGOCIO</span>
+                    <span>{fmt(neto - retirosMes)}</span>
+                  </div>
+                </>
+              )}
             </div>
             <div className="chart-card anim-in" style={{ animationDelay: "80ms" }}>
               <div className="chart-head"><div className="chart-title">De cada $100 que entraron</div></div>
@@ -19367,10 +19394,11 @@ function ConfiguracionNegocio({ paletaActual }) {
               <div className="fg"><div className="fl">Nombre</div><input className="inp" value={editandoCat.nombre || ""} onChange={e => setEditandoCat(p => ({ ...p, nombre: e.target.value }))} /></div>
               <div className="fg"><div className="fl">Tipo</div>
                 <select className="sel" value={editandoCat.tipo || "variable"} onChange={e => setEditandoCat(p => ({ ...p, tipo: e.target.value }))}>
-                  <option value="variable">Variable (mercaderia, comisiones, envios)</option>
+                  <option value="variable">Variable (mercadería, comisiones, envíos)</option>
                   <option value="fijo">Fijo (alquiler, servicios, seguros)</option>
                   <option value="administrativo">Administrativo / marketing</option>
                   <option value="sueldo">Sueldo</option>
+                  <option value="retiro">Sueldo de dueños / retiro (no es costo: es ganancia de los dueños)</option>
                 </select>
               </div>
               <div className="fg"><div className="fl">Subtipo (opcional, texto libre)</div><input className="inp" value={editandoCat.subtipo || ""} onChange={e => setEditandoCat(p => ({ ...p, subtipo: e.target.value }))} /></div>

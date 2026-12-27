@@ -26,7 +26,8 @@ const paramsPeriodo = (mes, anio, rango) => (rango ? [rango.desde, rango.hasta] 
 const VENTA_VALIDA = (a = 'v') => `COALESCE(${a}.anulada, FALSE) = FALSE
   AND (COALESCE(${a}.es_preventa, FALSE) = FALSE OR ${a}.estado_pago = 'confirmada')
   AND COALESCE(${a}.canal, '') <> 'prueba'`;
-const TIPOS_COSTO = ['variable', 'fijo', 'administrativo', 'sueldo'];
+// 'retiro': sueldo de los dueños / retiros. No es un costo del negocio: es la ganancia que se llevan los dueños
+const TIPOS_COSTO = ['variable', 'fijo', 'administrativo', 'sueldo', 'retiro'];
 const NO_ANULADO = (a) => `COALESCE(${a}.anulado, FALSE) = FALSE`;
 
 const num = (x) => parseFloat(x) || 0;
@@ -240,8 +241,10 @@ async function calcularFlujoEstructurado(mesActual, anioActual, local_id, rango 
   const fijos = agrupar('fijo');
   const admin = agrupar('administrativo');
   const sueldos = agrupar('sueldo');
+  // Sueldo de dueños / retiros: no es costo, es la ganancia que se llevan los dueños (va aparte del resultado)
+  const retiros = agrupar('retiro');
   // Otros tipos de categoria que pueda crear el negocio van a "fijos" para no perderlos
-  egresos.filter(r => !['variable', 'fijo', 'administrativo', 'sueldo'].includes(r.categoria_tipo)).forEach(r => {
+  egresos.filter(r => !TIPOS_COSTO.includes(r.categoria_tipo)).forEach(r => {
     const nombre = etiquetaDestinoOrigen(r.categoria_nombre || r.concepto);
     fijos[nombre] = (fijos[nombre] || 0) + r.importe;
   });
@@ -265,6 +268,7 @@ async function calcularFlujoEstructurado(mesActual, anioActual, local_id, rango 
   const totalSueldos = suma(sueldos);
   const totalImpuestos = suma(impuestos);
   const totalComisiones = suma(comisiones);
+  const totalRetiros = suma(retiros);
   const totalEgresos = totalVariables + totalFijos + totalAdmin + totalSueldos + totalImpuestos + totalComisiones;
 
   return {
@@ -282,7 +286,11 @@ async function calcularFlujoEstructurado(mesActual, anioActual, local_id, rango 
     comisiones_medios_pago: { detalle: comisiones, total: totalComisiones },
     sin_categoria: egresos.filter(r => r.categoria_nombre === 'Sin categoría').length,
     total_egresos: totalEgresos,
-    resultado_neto: totalIngresos - totalEgresos
+    // Ganancia del negocio (antes de pagarles a los dueños)
+    resultado_neto: totalIngresos - totalEgresos,
+    retiros: { detalle: retiros, total: totalRetiros },
+    // Lo que queda después de lo que se llevaron los dueños
+    resultado_despues_retiros: totalIngresos - totalEgresos - totalRetiros
   };
 }
 
@@ -1082,7 +1090,11 @@ function calcularPuntajeSalud(actual, anterior) {
     const deltaMargen = margenNetoPct - margenNetoPctAnterior;
     ajusteTendencia = Math.max(-10, Math.min(10, deltaMargen));
   }
-  const puntajeFinal = Math.round(Math.max(0, Math.min(100, puntajeBase + ajusteTendencia)));
+  let puntajeFinal = Math.round(Math.max(0, Math.min(100, puntajeBase + ajusteTendencia)));
+  // Que la nota no contradiga al margen: con un margen ajustado (menos de 8%) no puede ser "Excelente",
+  // y si el negocio pierde plata no puede pasar de "Regular"
+  if (margenNetoPct < 0) puntajeFinal = Math.min(puntajeFinal, 69);
+  else if (margenNetoPct < 8) puntajeFinal = Math.min(puntajeFinal, 84);
   return {
     puntajeFinal, ingresos, ingresosAnterior, margenNetoPct, margenNetoPctAnterior, variacionIngresos,
     variablesPct, fijosPct, adminPct, sueldosPct,
@@ -1130,28 +1142,30 @@ const getAnalisisFinanciero = async (req, res) => {
     else { calificacion = 'Critica'; color = '#c0392b'; }
 
     // Metricas individuales con su estado, para mostrar en tarjetas
-    const metrica = (nombre, valorPct, puntaje, comentarioBueno, comentarioMalo) => ({
+    const metrica = (nombre, valorPct, puntaje, comentarioBueno, comentarioMalo, comentarioRegular) => ({
       nombre, valor: parseFloat(valorPct.toFixed(1)), puntaje,
       estado: puntaje >= 70 ? 'bien' : puntaje >= 40 ? 'regular' : 'mal',
-      comentario: puntaje >= 70 ? comentarioBueno : comentarioMalo
+      comentario: puntaje >= 70 ? comentarioBueno : (puntaje >= 40 && comentarioRegular) ? comentarioRegular : comentarioMalo
     });
+    const de100 = (pct) => '$' + Math.round(pct).toLocaleString('es-AR');
 
     const metricas = [
       metrica('Margen neto', margenNetoPct, puntajeMargen,
-        'Buen margen neto sobre lo que factura.',
-        'El margen neto esta bajo (o negativo) -- lo que factura casi no alcanza a cubrir los costos.'),
-      metrica('Costos variables (mercaderia, comisiones, envios)', variablesPct, puntajeVariables,
-        'Los costos variables estan en un rango sano frente a la facturacion.',
-        'Los costos variables se llevan una porcion muy grande de la facturacion. Revisar precios de compra o markup.'),
+        'Buen margen: de cada $100 que entran, al negocio le quedan ' + de100(margenNetoPct) + '.',
+        'Este mes los costos superan lo que se facturó: el negocio perdió plata.',
+        'El margen es positivo pero ajustado: de cada $100 que entran, al negocio le quedan ' + de100(margenNetoPct) + '.'),
+      metrica('Costos variables (mercadería, comisiones, envíos)', variablesPct, puntajeVariables,
+        'Los costos variables están en un rango sano frente a la facturación.',
+        'Los costos variables se llevan una porción muy grande de la facturación. Revisá precios de compra o el markup.'),
       metrica('Costos fijos (alquiler, servicios, seguros)', fijosPct, puntajeFijos,
-        'Los costos fijos son livianos frente a la facturacion.',
-        'Los costos fijos pesan mucho frente a la facturacion actual.'),
+        'Los costos fijos son livianos frente a la facturación.',
+        'Los costos fijos pesan mucho frente a la facturación actual.'),
       metrica('Gastos administrativos y marketing', adminPct, puntajeAdmin,
-        'Los gastos administrativos estan controlados.',
-        'Los gastos administrativos/marketing son altos en relacion a lo que factura.'),
+        'Los gastos administrativos están controlados.',
+        'Los gastos administrativos y de marketing son altos en relación a lo que factura.'),
       metrica('Sueldos', sueldosPct, puntajeSueldos,
-        'La carga de sueldos esta en un rango razonable.',
-        'Los sueldos se llevan una porcion muy grande de la facturacion.')
+        'La carga de sueldos está en un rango razonable.',
+        'Los sueldos se llevan una porción muy grande de la facturación.')
     ];
 
     res.json({
@@ -1164,6 +1178,10 @@ const getAnalisisFinanciero = async (req, res) => {
       ingresos_mes: ingresos,
       resultado_neto_mes: actual.resultado_neto,
       margen_neto_pct: parseFloat(margenNetoPct.toFixed(1)),
+      // Sueldo de dueños / retiros: lo que se llevaron los dueños de esa ganancia, y lo que queda después
+      retiros_mes: actual.retiros.total,
+      resultado_despues_retiros_mes: actual.resultado_despues_retiros,
+      margen_despues_retiros_pct: ingresos > 0 ? parseFloat(((actual.resultado_despues_retiros / ingresos) * 100).toFixed(1)) : 0,
       comparacion_mes_anterior: {
         mes: mesAnteriorNum,
         anio: anioMesAnterior,
@@ -1745,7 +1763,12 @@ const getExportarMes = async (req, res) => {
       Object.entries(g.detalle || {}).sort((a, b) => b[1] - a[1]).forEach(([k, v]) => fila('      ' + k, v));
     });
     fila('Total gastos', est.total_egresos); fila('');
-    fila('RESULTADO (ingresos − gastos)', est.resultado_neto, 'Es lo que Lumiere muestra como resultado del mes');
+    fila('RESULTADO (ingresos − gastos)', est.resultado_neto, 'Es lo que Lumiere muestra como resultado del mes (ganancia del negocio, antes de los sueldos de dueños)');
+    if (est.retiros && est.retiros.total) {
+      fila('  Sueldo de dueños / retiros', est.retiros.total, 'No es un costo: es la parte de la ganancia que se llevaron los dueños');
+      Object.entries(est.retiros.detalle || {}).sort((a, b) => b[1] - a[1]).forEach(([k, v]) => fila('      ' + k, v));
+      fila('Queda en el negocio después de los retiros', est.resultado_despues_retiros);
+    }
     fila('Ganancia restando el costo de lo vendido', ventasTot - cmv - (est.total_egresos - pagadoEnCaja), 'Ventas − costo de la mercadería vendida − gastos (sin contar dos veces lo pagado a proveedores en Caja)');
     fila('');
     fila('¿POR QUÉ LA PLATA EN LAS CUENTAS NO ES IGUAL AL RESULTADO?');
@@ -1756,7 +1779,7 @@ const getExportarMes = async (req, res) => {
     fila('  Movimientos de efectivo del mes: entradas / salidas', efIn + ' / ' + efOut);
     fila('  Ventas con tarjeta, Mercado Pago, GoCuotas, etc.', ventasTot - ventasEf, 'Se acreditan días o semanas después; mirá "por acreditar"');
     fila('');
-    fila('No están en Lumiere (revisalos aparte): retiros personales, pagos hechos directo desde el banco sin cargarlos, tarjeta de crédito del negocio, préstamos y la plata que había al empezar el mes.');
+    fila('No están en Lumiere (revisalos aparte): retiros personales que no se cargaron, pagos hechos directo desde el banco sin cargarlos, tarjeta de crédito del negocio, préstamos y la plata que había al empezar el mes.');
 
     const hojas = [
       ['Resumen', [['Concepto', 'Importe', 'Nota'], ...R]],
@@ -1813,11 +1836,13 @@ const limpiarPartes = (l) => (Array.isArray(l) ? l : []).slice(0, 8).map((x, i) 
   ...(Array.isArray(x && x.vincula) ? { vincula: x.vincula.filter(g => GRUPOS_REPARTO.includes(g)) } : {}),
 }));
 // Los gastos de Finanzas se agrupan así para descontarlos de las cuentas del reparto
-const GRUPOS_REPARTO = ['mercaderia', 'variables', 'fijos', 'sueldos', 'admin', 'impuestos'];
+// 'retiros' = sueldo de dueños / retiros: se descuenta de la cuenta de Ganancia (es plata que ya se llevaron los dueños)
+const GRUPOS_REPARTO = ['mercaderia', 'variables', 'fijos', 'sueldos', 'admin', 'impuestos', 'retiros'];
 const gruposDeParte = (pt) => {
   if (Array.isArray(pt.vincula)) return pt.vincula;
   const t = (pt.k + ' ' + pt.nombre).toLowerCase();
-  if (/ganancia|ahorro|due[nñ]|retiro/.test(t)) return [];
+  if (/ganancia|due[nñ]|retiro/.test(t)) return ['retiros'];
+  if (/ahorro/.test(t)) return [];
   if (/mercader|proveedor|stock/.test(t)) return ['mercaderia'];
   if (/impuesto|colch|arca|afip|iibb/.test(t)) return ['impuestos'];
   if (/costo|gasto|sueldo|fijo|operativ/.test(t)) return ['variables', 'fijos', 'sueldos', 'admin'];
@@ -1829,7 +1854,7 @@ async function pagadoPorGrupo(desde, hasta) {
   const g = Object.fromEntries(GRUPOS_REPARTO.map(k => [k, { total: 0, detalle: {} }]));
   const sumar = (k, nombre, v) => { if (!(v > 0)) return; g[k].total += v; g[k].detalle[nombre] = (g[k].detalle[nombre] || 0) + v; };
   Object.entries(est.variables.detalle || {}).forEach(([n, v]) => sumar(/mercader|proveedor|compra de merc/i.test(n) ? 'mercaderia' : 'variables', n, num(v)));
-  [['fijos', 'fijos'], ['sueldos', 'sueldos'], ['admin', 'admin'], ['impuestos', 'impuestos']].forEach(([a, k]) => Object.entries((est[a] || {}).detalle || {}).forEach(([n, v]) => sumar(k, n, num(v))));
+  [['fijos', 'fijos'], ['sueldos', 'sueldos'], ['admin', 'admin'], ['impuestos', 'impuestos'], ['retiros', 'retiros']].forEach(([a, k]) => Object.entries((est[a] || {}).detalle || {}).forEach(([n, v]) => sumar(k, n, num(v))));
   return g;
 }
 async function partesReparto() {
@@ -2145,7 +2170,7 @@ async function calcularBalanceAnio(anio, locales, hastaMes) {
     const porLocal = {};
     await Promise.all(locales.map(async (l) => {
       const est = await calcularFlujoEstructurado(mes, anio, l.id);
-      const lum = { ventas: num(est.ingresos.total), mercaderia: num(est.variables.total), sueldos: num(est.sueldos.total), impuestos: num(est.impuestos.total),
+      const lum = { ventas: num(est.ingresos.total), mercaderia: num(est.variables.total), sueldos: num(est.sueldos.total) + num(est.retiros && est.retiros.total), impuestos: num(est.impuestos.total),
         fijos: num(est.fijos.total), admin: num(est.admin.total), comisiones: num(est.comisiones_medios_pago.total), otros: 0 };
       const m = manual.find(x => Number(x.mes) === mes && Number(x.local_id) === l.id);
       const man = m ? Object.fromEntries(CAMPOS_BALANCE.map(k => [k, num(m[k])])) : null;
