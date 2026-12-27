@@ -882,7 +882,11 @@ const getMovimientosDetalle = async (req, res) => {
     const porDefecto = await obtenerRepartoDefault();
     let query = `
       SELECT m.id, m.concepto, m.importe, m.tipo, m.creado_en, m.local_id, m.forma_pago, m.referencia, m.pct_local1,
-             m.categoria_id, cc.nombre AS categoria_nombre, cc.tipo AS categoria_tipo,
+             m.categoria_id,
+             -- Los pagos de comisiones y las devoluciones automáticas ya cuentan solos (igual que en obtenerEgresos): se muestran con esa categoría
+             COALESCE(cc.nombre, CASE WHEN m.tipo = 'E' AND m.concepto ILIKE '%comisi%' THEN 'Comisiones de vendedores'
+               WHEN m.tipo = 'E' AND m.concepto ILIKE 'Devolucion%' THEN 'Devoluciones de dinero' END) AS categoria_nombre,
+             COALESCE(cc.tipo, CASE WHEN m.tipo = 'E' AND m.concepto ILIKE '%comisi%' THEN 'sueldo' WHEN m.tipo = 'E' THEN 'variable' END) AS categoria_tipo,
              m.cuenta_pago_id, cp.nombre AS cuenta_nombre,
              to_char(${AR('m.creado_en')}, 'YYYY-MM-DD') AS fecha,
              (m.concepto ~* '^(Venta |Gift Card|Seña|Cobro diferencia|Devolucion de diferencia|Pago (total )?comisiones)') AS automatico
@@ -900,10 +904,11 @@ const getMovimientosDetalle = async (req, res) => {
       const localNum = normalizarLocalId(local_id);
       if (localNum !== null) { params.push(localNum); query += ` AND (m.local_id = $${params.length} OR m.local_id IS NULL)`; }
     }
-    if (req.query.sin_categoria === '1') query += ` AND m.categoria_id IS NULL AND m.tipo = 'E'`;
+    // Sin categoría de verdad: los pagos de comisiones y las devoluciones ya se cuentan solos (no hace falta categorizarlos)
+    if (req.query.sin_categoria === '1') query += ` AND m.categoria_id IS NULL AND m.tipo = 'E' AND m.concepto NOT ILIKE '%comisi%' AND m.concepto NOT ILIKE 'Devolucion%'`;
     // Tipo de costo: variable, fijo, administrativo (administrativos y marketing) o sueldo. Solo egresos.
     const catTipo = TIPOS_COSTO.includes(req.query.categoria_tipo) ? req.query.categoria_tipo : null;
-    if (catTipo) { params.push(catTipo); query += ` AND m.tipo = 'E' AND cc.tipo = $${params.length}`; }
+    if (catTipo) { params.push(catTipo); query += ` AND m.tipo = 'E' AND COALESCE(cc.tipo, CASE WHEN m.concepto ILIKE '%comisi%' THEN 'sueldo' ELSE 'variable' END) = $${params.length}`; }
     const catId = parseInt(req.query.categoria_id);
     if (catId) { params.push(catId); query += ` AND m.categoria_id = $${params.length}`; }
     if (busqueda && busqueda.trim()) {
