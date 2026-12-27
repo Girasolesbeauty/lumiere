@@ -7788,7 +7788,8 @@ function PreguntasGerente({ local, p, usuario, irA }) {
 function TuGerente({ localId, usuario, paletaActual, tabInicial }) {
   const p = paletaActual || PALETA_CLARA;
   const [tab, setTab] = useState(tabInicial || "salud");
-  const [local, setLocal] = useState(Number(localId) === 2 ? "ush" : "rg");
+  // Abre con los dos locales juntos ("Todos"), igual que Finanzas, así los números coinciden de entrada
+  const [local, setLocal] = useState(UN_SOLO_LOCAL ? (Number(localId) === 2 ? "ush" : "rg") : "consolidado");
   useEffect(() => { if (tabInicial) setTab(tabInicial); }, [tabInicial]);
   const irA = (id) => { if (id === "decisiones") setTab("decisiones"); else irASeccion(id); };
   const tabs = [["salud", "📊 Cómo está tu negocio"], ["mejora", "🔁 Mejora continua"], ["preguntas", "💬 Preguntale a tu gerente"],
