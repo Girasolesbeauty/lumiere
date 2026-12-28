@@ -41,6 +41,14 @@ async function asegurar() {
     pagado_en TIMESTAMP NOT NULL DEFAULT NOW(),
     usuario_nombre TEXT,
     PRIMARY KEY (pago_id, periodo))`);
+  // Nota de un mes (se escribe en la tarjetita: "pagado por transferencia", "comprobante en el WhatsApp"...)
+  await pool.query(`CREATE TABLE IF NOT EXISTS agenda_pagos_notas (
+    pago_id INT NOT NULL REFERENCES agenda_pagos(id) ON DELETE CASCADE,
+    periodo INT NOT NULL,
+    nota TEXT NOT NULL,
+    usuario_nombre TEXT,
+    actualizado_en TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (pago_id, periodo))`);
   // Un pago de todos los meses que se movió de día solo en un mes (arrastrándolo en el calendario)
   await pool.query(`CREATE TABLE IF NOT EXISTS agenda_pagos_dia_mes (
     pago_id INT NOT NULL REFERENCES agenda_pagos(id) ON DELETE CASCADE,
@@ -73,8 +81,9 @@ router.get('/', async (req, res) => {
     const m = mesPedido(req.query);
     const r = await pool.query(`
       SELECT p.id, p.nombre, p.grupo, p.dia, to_char(p.fecha, 'YYYY-MM-DD') AS fecha, p.monto, p.nota, p.recurrente,
-             h.pagado_en, h.usuario_nombre AS pagado_por, dm.dia AS dia_mes
+             h.pagado_en, h.usuario_nombre AS pagado_por, dm.dia AS dia_mes, n.nota AS nota_mes, n.usuario_nombre AS nota_por
       FROM agenda_pagos p
+      LEFT JOIN agenda_pagos_notas n ON n.pago_id = p.id AND n.periodo = $1
       LEFT JOIN agenda_pagos_hechos h ON h.pago_id = p.id AND h.periodo = $1
       LEFT JOIN agenda_pagos_dia_mes dm ON dm.pago_id = p.id AND dm.periodo = $1
       WHERE p.desde <= $1 AND (p.hasta IS NULL OR p.hasta >= $1)
@@ -176,6 +185,23 @@ router.post('/:id/pagado', async (req, res) => {
     }
     res.json({ ok: true });
   } catch (e) { console.error('[agenda pagos] tildar:', e.message); res.status(500).json({ error: 'No se pudo guardar' }); }
+});
+
+// Nota del mes en la tarjetita (vacía = se borra)
+router.post('/:id/nota', async (req, res) => {
+  try {
+    await asegurar();
+    const id = parseInt(req.params.id);
+    const m = mesPedido(req.body || {});
+    const nota = texto(req.body && req.body.nota, 1000);
+    if (!nota) await pool.query('DELETE FROM agenda_pagos_notas WHERE pago_id = $1 AND periodo = $2', [id, m.periodo]);
+    else {
+      if (!(await pool.query('SELECT 1 FROM agenda_pagos WHERE id = $1', [id])).rows.length) return res.status(404).json({ error: 'Ese pago ya no está' });
+      await pool.query(`INSERT INTO agenda_pagos_notas (pago_id, periodo, nota, usuario_nombre) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (pago_id, periodo) DO UPDATE SET nota = EXCLUDED.nota, usuario_nombre = EXCLUDED.usuario_nombre, actualizado_en = NOW()`, [id, m.periodo, nota, await nombreUsuario(req)]);
+    }
+    res.json({ ok: true });
+  } catch (e) { console.error('[agenda pagos] nota:', e.message); res.status(500).json({ error: 'No se pudo guardar la nota' }); }
 });
 
 // Mover de día (arrastrando la tarjetita en el calendario). Un pago de todos los meses puede moverse solo en
