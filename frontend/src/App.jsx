@@ -31717,6 +31717,10 @@ function AgendaPagos({ usuario, paletaActual }) {
   const [sug, setSug] = useState([]);
   const [verSug, setVerSug] = useState(true);
   const [form, setForm] = useState(null); // { id?, nombre, grupo, dia, fecha, monto, nota, recurrente }
+  const [vista, setVista] = useState("mes"); // mes (calendario) | grupos (columnas)
+  const [diaSel, setDiaSel] = useState(null);
+  const detalleRef = useRef(null);
+  useEffect(() => { if (diaSel && detalleRef.current && window.innerWidth < 900) detalleRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, [diaSel]);
   const [aviso, setAviso] = useState(null);
   const avisar = (ok, texto) => { setAviso({ ok, texto }); setTimeout(() => setAviso(null), 5000); };
   const esDueno = usuario && (usuario.rol === "jefe" || Number(usuario.rol_id) === 1);
@@ -31726,7 +31730,7 @@ function AgendaPagos({ usuario, paletaActual }) {
   useEffect(() => { cargar(); }, [mes.anio, mes.mes]);
   useEffect(() => { cargarSug(); }, []);
 
-  const mover = (d) => setMes(m => { let a = m.anio, x = m.mes + d; if (x < 1) { x = 12; a--; } if (x > 12) { x = 1; a++; } return { anio: a, mes: x }; });
+  const mover = (d) => { setDiaSel(null); setMes(m => { let a = m.anio, x = m.mes + d; if (x < 1) { x = 12; a--; } if (x > 12) { x = 1; a++; } return { anio: a, mes: x }; }); };
   const esEsteMes = mes.anio === hoyAR.getFullYear() && mes.mes === hoyAR.getMonth() + 1;
   const pasado = mes.anio * 12 + mes.mes < hoyAR.getFullYear() * 12 + hoyAR.getMonth() + 1;
   const diaDe = (p) => p.fecha ? parseInt(p.fecha.slice(8, 10)) : p.dia;
@@ -31748,7 +31752,7 @@ function AgendaPagos({ usuario, paletaActual }) {
     catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); cargar(); }
   };
   const guardar = async (otro) => {
-    const body = { ...form, anio: mes.anio, mes: mes.mes };
+    const body = { ...form, fecha: form.grupo === "echeq" ? form.fecha : "", anio: mes.anio, mes: mes.mes };
     try {
       if (form.id) await API.put("/agenda-pagos/" + form.id, body); else await API.post("/agenda-pagos", body);
       avisar(true, form.id ? "Pago actualizado" : "Pago agregado a la agenda");
@@ -31780,6 +31784,27 @@ function AgendaPagos({ usuario, paletaActual }) {
     pendiente: { bg: temaPal.card, bd: temaPal.border, tx: temaPal.textMuted, et: "Falta pagar" },
   };
 
+  // Calendario: semanas de lunes a domingo. Un pago "día 31" en un mes de 30 días cae el último día.
+  const diasMes = new Date(mes.anio, mes.mes, 0).getDate();
+  const offset = (new Date(mes.anio, mes.mes - 1, 1).getDay() + 6) % 7;
+  const celdas = [...Array(offset).fill(null), ...Array.from({ length: diasMes }, (_, k) => k + 1)];
+  while (celdas.length % 7) celdas.push(null);
+  const porDia = {}, sinDia = [];
+  pagos.forEach(p => { const d = diaDe(p); if (!d) sinDia.push(p); else { const dd = Math.min(d, diasMes); (porDia[dd] = porDia[dd] || []).push(p); } });
+  const diaSemana = (d) => ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"][new Date(mes.anio, mes.mes - 1, d).getDay()];
+  const nuevoEnDia = (d) => ({ nombre: "", grupo: d <= 10 ? "inicio" : d <= 20 ? "mitad" : "fin", dia: String(d), fecha: mes.anio + "-" + String(mes.mes).padStart(2, "0") + "-" + String(d).padStart(2, "0"), monto: "", nota: "", recurrente: true });
+  const chip = (p, ancho) => {
+    const c = COLORES[estado(p)];
+    const lleno = p.pagado || estado(p) === "vencido" || estado(p) === "hoy";
+    return (
+      <button key={p.id} title={p.nombre + (p.monto ? " · " + fmt(p.monto) : "") + " · " + c.et}
+        onClick={e => { e.stopPropagation(); if (ancho) tildar(p); else setDiaSel(diaDe(p) ? Math.min(diaDe(p), diasMes) : null); }}
+        style={{ display: "block", width: ancho ? "auto" : "100%", textAlign: "left", border: "1px solid " + c.bd, borderLeft: "3px solid " + c.bd, background: lleno ? c.bg : temaPal.card, color: p.pagado ? temaPal.green : temaPal.text,
+          borderRadius: 5, padding: ancho ? "3px 8px" : "2px 3px", fontSize: ancho ? 12 : 10.5, fontWeight: 700, lineHeight: 1.25, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer", minWidth: 0 }}>
+        {ancho && p.pagado ? "✓ " : ""}{p.grupo === "echeq" && ancho ? "🧾 " : ""}{p.nombre}
+      </button>
+    );
+  };
   const tarjeta = (p) => {
     const e = estado(p), c = COLORES[e], d = diaDe(p);
     return (
@@ -31817,7 +31842,11 @@ function AgendaPagos({ usuario, paletaActual }) {
           <button className="btn btn-g btn-sm" onClick={() => mover(-1)} aria-label="Mes anterior">◀</button>
           <div style={{ minWidth: 150, textAlign: "center", fontWeight: 800, fontSize: 17, color: temaPal.text }}>{MESES_NOMBRE[mes.mes - 1]} {mes.anio}</div>
           <button className="btn btn-g btn-sm" onClick={() => mover(1)} aria-label="Mes siguiente">▶</button>
-          {!esEsteMes && <button className="btn btn-g btn-sm" onClick={() => setMes({ anio: hoyAR.getFullYear(), mes: hoyAR.getMonth() + 1 })}>Hoy</button>}
+          {!esEsteMes && <button className="btn btn-g btn-sm" onClick={() => { setDiaSel(null); setMes({ anio: hoyAR.getFullYear(), mes: hoyAR.getMonth() + 1 }); }}>Hoy</button>}
+        </div>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button className={"btn btn-sm " + (vista === "mes" ? "btn-p" : "btn-g")} onClick={() => setVista("mes")}>📅 Calendario</button>
+          <button className={"btn btn-sm " + (vista === "grupos" ? "btn-p" : "btn-g")} onClick={() => setVista("grupos")}>🗂️ Por grupos</button>
         </div>
         <div style={{ flex: 1, minWidth: 200 }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: temaPal.textSoft, marginBottom: 4, gap: 8, flexWrap: "wrap" }}>
@@ -31877,6 +31906,7 @@ function AgendaPagos({ usuario, paletaActual }) {
 
       {total === 0 && !form && <div className="card" style={{ textAlign: "center", color: temaPal.textMuted, padding: 24, marginBottom: 12 }}>Todavía no hay pagos en la agenda de {MESES_NOMBRE[mes.mes - 1].toLowerCase()}. Tocá <b>+ Agregar pago</b> para cargar el alquiler, los servicios, los sueldos, los e-cheqs…</div>}
 
+      {vista === "grupos" ? (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, alignItems: "start" }}>
         {GRUPOS_AGENDA.map(g => {
           const lista = pagos.filter(p => p.grupo === g.k);
@@ -31896,6 +31926,52 @@ function AgendaPagos({ usuario, paletaActual }) {
           );
         })}
       </div>
+      ) : (
+        <div className="card" style={{ padding: "10px 6px 4px" }}>
+          {sinDia.length > 0 && (
+            <div style={{ padding: "0 6px 10px", borderBottom: "1px solid " + temaPal.border, marginBottom: 6 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: temaPal.textMuted, textTransform: "uppercase", letterSpacing: ".05em", marginBottom: 6 }}>Sin día fijo</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{sinDia.map(p => chip(p, true))}</div>
+            </div>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
+            {["L", "M", "M", "J", "V", "S", "D"].map((d, k) => <div key={k} style={{ textAlign: "center", fontSize: 11, fontWeight: 700, color: k >= 5 ? temaPal.textMuted : temaPal.textSoft, paddingBottom: 6, borderBottom: "1px solid " + temaPal.border }}>{d}</div>)}
+            {celdas.map((d, k) => {
+              if (!d) return <div key={k} style={{ borderTop: k >= 7 ? "1px solid " + temaPal.border : "none" }} />;
+              const lista = porDia[d] || [];
+              const esHoy = esEsteMes && d === hoyAR.getDate();
+              const finde = k % 7 >= 5;
+              const sel = diaSel === d;
+              return (
+                <div key={k} onClick={() => setDiaSel(sel ? null : d)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter") setDiaSel(sel ? null : d); }}
+                  style={{ borderTop: k >= 7 ? "1px solid " + temaPal.border : "none", minHeight: 92, padding: "6px 3px 6px", cursor: "pointer", background: sel ? temaPal.accentDim : "transparent", borderRadius: sel ? 10 : 0, transition: "background .15s", minWidth: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "center", marginBottom: 4 }}>
+                    <span style={{ width: 32, height: 32, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: esHoy ? 800 : 600,
+                      background: esHoy ? "#e5484d" : "transparent", color: esHoy ? "#fff" : finde ? temaPal.textMuted : temaPal.text }}>{d}</span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                    {lista.slice(0, 3).map(p => chip(p, false))}
+                    {lista.length > 3 && <div style={{ fontSize: 10, fontWeight: 700, color: temaPal.textMuted, textAlign: "center" }}>+{lista.length - 3} más</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {vista === "mes" && diaSel && (
+        <div ref={detalleRef} className="card pop-in" style={{ marginTop: 12, scrollMarginTop: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8 }}>
+            <div className="ct" style={{ margin: 0 }}>{diaSemana(diaSel)} {diaSel} de {MESES_NOMBRE[mes.mes - 1].toLowerCase()}</div>
+            <button className="btn btn-p btn-sm" onClick={() => setForm(nuevoEnDia(diaSel))}>+ Agregar este día</button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {(porDia[diaSel] || []).map(tarjeta)}
+            {!(porDia[diaSel] || []).length && <div style={{ fontSize: 13, color: temaPal.textMuted, textAlign: "center", padding: "8px 0" }}>No hay pagos este día</div>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
