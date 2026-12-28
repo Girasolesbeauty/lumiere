@@ -107,6 +107,7 @@ app.use('/api/listas-precios', require('./routes/listas-precios'));
 app.use('/api/presupuestos', require('./routes/presupuestos'));
 app.use('/api/mejoras', require('./routes/mejoras'));
 app.use('/api/vencimientos', require('./routes/vencimientos'));
+app.use('/api/agenda-pagos', require('./routes/agendaPagos'));
 app.use('/api/mercadopago', require('./routes/mercadopago'));
 app.use('/api/gastro', require('./routes/gastro'));
 app.use('/api/consultorio', require('./routes/consultorio'));

@@ -31699,6 +31699,207 @@ function LicitacionDetalle({ id, temaPal, onVolver }) {
   );
 }
 
+// ===================== AGENDA DE PAGOS =====================
+// Lo que hay que pagar cada mes, en tarjetitas: principio, mitad y fin de mes, y e-cheqs. Se tilda lo que ya
+// se pagó (queda en verde). Es solo una agenda: no suma ni resta nada en Finanzas ni en la Caja.
+// Ver routes/agendaPagos.js.
+const GRUPOS_AGENDA = [
+  { k: "inicio", t: "Principio de mes", s: "del 1 al 10", icono: "🌅" },
+  { k: "mitad", t: "Mediados de mes", s: "del 11 al 20", icono: "☀️" },
+  { k: "fin", t: "Fin de mes", s: "del 21 a fin de mes", icono: "🌙" },
+  { k: "echeq", t: "E-cheqs", s: "por fecha de cobro", icono: "🧾" },
+];
+function AgendaPagos({ usuario, paletaActual }) {
+  const temaPal = paletaActual || PALETA_CLARA;
+  const hoyAR = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" }));
+  const [mes, setMes] = useState({ anio: hoyAR.getFullYear(), mes: hoyAR.getMonth() + 1 });
+  const [pagos, setPagos] = useState(null);
+  const [sug, setSug] = useState([]);
+  const [verSug, setVerSug] = useState(true);
+  const [form, setForm] = useState(null); // { id?, nombre, grupo, dia, fecha, monto, nota, recurrente }
+  const [aviso, setAviso] = useState(null);
+  const avisar = (ok, texto) => { setAviso({ ok, texto }); setTimeout(() => setAviso(null), 5000); };
+  const esDueno = usuario && (usuario.rol === "jefe" || Number(usuario.rol_id) === 1);
+
+  const cargar = () => API.get("/agenda-pagos?anio=" + mes.anio + "&mes=" + mes.mes).then(r => setPagos(r.data.pagos || [])).catch(e => { setPagos([]); avisar(false, e.response?.data?.error || "No se pudo cargar la agenda"); });
+  const cargarSug = () => { if (esDueno) API.get("/agenda-pagos/sugerencias").then(r => setSug(r.data.sugerencias || [])).catch(() => setSug([])); };
+  useEffect(() => { cargar(); }, [mes.anio, mes.mes]);
+  useEffect(() => { cargarSug(); }, []);
+
+  const mover = (d) => setMes(m => { let a = m.anio, x = m.mes + d; if (x < 1) { x = 12; a--; } if (x > 12) { x = 1; a++; } return { anio: a, mes: x }; });
+  const esEsteMes = mes.anio === hoyAR.getFullYear() && mes.mes === hoyAR.getMonth() + 1;
+  const pasado = mes.anio * 12 + mes.mes < hoyAR.getFullYear() * 12 + hoyAR.getMonth() + 1;
+  const diaDe = (p) => p.fecha ? parseInt(p.fecha.slice(8, 10)) : p.dia;
+  const estado = (p) => {
+    if (p.pagado) return "pagado";
+    const d = diaDe(p);
+    if (pasado) return "vencido";
+    if (!esEsteMes || !d) return "pendiente";
+    if (d < hoyAR.getDate()) return "vencido";
+    if (d === hoyAR.getDate()) return "hoy";
+    if (d - hoyAR.getDate() <= 3) return "pronto";
+    return "pendiente";
+  };
+
+  const tildar = async (p) => {
+    const nuevo = !p.pagado;
+    setPagos(ps => ps.map(x => x.id === p.id ? { ...x, pagado: nuevo, pagado_por: nuevo ? (usuario?.nombre || "") : null, pagado_en: nuevo ? new Date().toISOString() : null } : x));
+    try { await API.post("/agenda-pagos/" + p.id + "/pagado", { anio: mes.anio, mes: mes.mes, pagado: nuevo }); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); cargar(); }
+  };
+  const guardar = async (otro) => {
+    const body = { ...form, anio: mes.anio, mes: mes.mes };
+    try {
+      if (form.id) await API.put("/agenda-pagos/" + form.id, body); else await API.post("/agenda-pagos", body);
+      avisar(true, form.id ? "Pago actualizado" : "Pago agregado a la agenda");
+      setForm(otro ? { nombre: "", grupo: form.grupo, dia: "", fecha: "", monto: "", nota: "", recurrente: form.recurrente } : null);
+      cargar(); cargarSug();
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+  };
+  const quitar = async (p) => {
+    const msg = p.recurrente ? "¿Sacar \"" + p.nombre + "\" de la agenda? Deja de aparecer desde " + MESES_NOMBRE[mes.mes - 1].toLowerCase() + " (los meses anteriores quedan como están)." : "¿Borrar \"" + p.nombre + "\"?";
+    if (!window.confirm(msg)) return;
+    try { await API.delete("/agenda-pagos/" + p.id + "?anio=" + mes.anio + "&mes=" + mes.mes); setForm(null); cargar(); cargarSug(); }
+    catch (e) { avisar(false, "No se pudo quitar"); }
+  };
+  const agregarSug = async (s) => {
+    try { await API.post("/agenda-pagos", { nombre: s.nombre, grupo: s.grupo, dia: s.dia, monto: s.monto, recurrente: true, anio: mes.anio, mes: mes.mes }); setSug(x => x.filter(y => y.nombre !== s.nombre)); cargar(); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo agregar"); }
+  };
+
+  if (pagos === null) return <div className="fade" style={{ padding: 30, color: temaPal.textMuted }}>Cargando la agenda…</div>;
+  const total = pagos.length, hechos = pagos.filter(p => p.pagado).length;
+  const pct = total ? Math.round(hechos * 100 / total) : 0;
+  const falta = pagos.filter(p => !p.pagado && p.monto).reduce((t, p) => t + p.monto, 0);
+  const vencidos = pagos.filter(p => estado(p) === "vencido").length;
+  const COLORES = {
+    pagado: { bg: temaPal.greenDim, bd: temaPal.green, tx: temaPal.green, et: "✓ Pagado" },
+    vencido: { bg: temaPal.redDim, bd: temaPal.red, tx: temaPal.red, et: "Venció" },
+    hoy: { bg: temaPal.warnDim, bd: temaPal.warn, tx: temaPal.warn, et: "Vence hoy" },
+    pronto: { bg: temaPal.card, bd: temaPal.warn, tx: temaPal.warn, et: "Vence pronto" },
+    pendiente: { bg: temaPal.card, bd: temaPal.border, tx: temaPal.textMuted, et: "Falta pagar" },
+  };
+
+  const tarjeta = (p) => {
+    const e = estado(p), c = COLORES[e], d = diaDe(p);
+    return (
+      <div key={p.id} className="pop-in" style={{ background: c.bg, border: "1.5px solid " + c.bd, borderRadius: 12, padding: "10px 12px", display: "flex", gap: 10, alignItems: "flex-start", transition: "background .25s, border-color .25s" }}>
+        <button onClick={() => tildar(p)} aria-label={p.pagado ? "Marcar como no pagado" : "Marcar como pagado"} title={p.pagado ? "Destildar" : "Tildar como pagado"}
+          style={{ flexShrink: 0, width: 28, height: 28, borderRadius: 8, cursor: "pointer", border: "2px solid " + (p.pagado ? temaPal.green : temaPal.border), background: p.pagado ? temaPal.green : "transparent", color: "#fff", fontSize: 17, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>{p.pagado ? "✓" : ""}</button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "baseline" }}>
+            <b style={{ fontSize: 14, color: temaPal.text, textDecoration: p.pagado ? "line-through" : "none", opacity: p.pagado ? 0.75 : 1, overflowWrap: "anywhere" }}>{p.nombre}</b>
+            {d && <span style={{ fontSize: 11, fontWeight: 800, color: temaPal.textSoft, whiteSpace: "nowrap" }}>{p.fecha ? p.fecha.slice(8, 10) + "/" + p.fecha.slice(5, 7) : "día " + d}</span>}
+          </div>
+          {p.monto ? <div style={{ fontSize: 15, fontWeight: 800, color: temaPal.text, marginTop: 2 }}>{fmt(p.monto)}</div> : null}
+          {p.nota && <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 2, overflowWrap: "anywhere" }}>{p.nota}</div>}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6, gap: 6 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 800, color: c.tx, textTransform: "uppercase", letterSpacing: ".04em" }}>{c.et}{p.pagado && p.pagado_por ? " · " + p.pagado_por.split(" ")[0] : ""}{!p.recurrente && p.grupo !== "echeq" ? " · solo este mes" : ""}</span>
+            <button className="btn btn-g btn-sm" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setForm({ id: p.id, nombre: p.nombre, grupo: p.grupo, dia: p.dia || "", fecha: p.fecha || "", monto: p.monto || "", nota: p.nota || "", recurrente: p.recurrente })}>Editar</button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="fade" style={{ textAlign: "left" }}>
+      <div className="dash-head">
+        <div><div className="pt">Agenda de pagos</div><div className="ps">tildá lo que ya se pagó · solo es una agenda: no suma ni resta nada en Finanzas ni en la Caja</div></div>
+        <div className="dash-actions">
+          <button className="btn btn-p" onClick={() => setForm({ nombre: "", grupo: "inicio", dia: "", fecha: "", monto: "", nota: "", recurrente: true })}>+ Agregar pago</button>
+        </div>
+      </div>
+      {aviso && <div className="pop-in" role={aviso.ok ? "status" : "alert"} style={{ background: aviso.ok ? temaPal.greenDim : temaPal.redDim, border: "1px solid " + (aviso.ok ? temaPal.green : temaPal.red), borderRadius: 8, padding: "8px 12px", fontSize: 12, marginBottom: 10, color: temaPal.text }}>{aviso.texto}</div>}
+
+      <div className="card" style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <button className="btn btn-g btn-sm" onClick={() => mover(-1)} aria-label="Mes anterior">◀</button>
+          <div style={{ minWidth: 150, textAlign: "center", fontWeight: 800, fontSize: 17, color: temaPal.text }}>{MESES_NOMBRE[mes.mes - 1]} {mes.anio}</div>
+          <button className="btn btn-g btn-sm" onClick={() => mover(1)} aria-label="Mes siguiente">▶</button>
+          {!esEsteMes && <button className="btn btn-g btn-sm" onClick={() => setMes({ anio: hoyAR.getFullYear(), mes: hoyAR.getMonth() + 1 })}>Hoy</button>}
+        </div>
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: temaPal.textSoft, marginBottom: 4, gap: 8, flexWrap: "wrap" }}>
+            <span><b style={{ color: temaPal.text }}>{hechos} de {total}</b> pagados{vencidos > 0 && <b style={{ color: temaPal.red }}> · {vencidos} vencido{vencidos > 1 ? "s" : ""}</b>}</span>
+            {falta > 0 && <span>Falta pagar: <b style={{ color: temaPal.text }}>{fmt(falta)}</b></span>}
+          </div>
+          <div style={{ height: 10, borderRadius: 6, background: temaPal.border, overflow: "hidden" }}><div style={{ width: pct + "%", height: "100%", background: temaPal.green, transition: "width .4s" }} /></div>
+        </div>
+      </div>
+
+      {esDueno && sug.length > 0 && (
+        <div className="card" style={{ marginBottom: 12, borderTop: "3px solid " + temaPal.accent }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div className="ct" style={{ margin: 0 }}>💡 Gastos que se repiten todos los meses en Finanzas</div>
+            <button className="btn btn-g btn-sm" onClick={() => setVerSug(v => !v)}>{verSug ? "Ocultar" : "Ver " + sug.length}</button>
+          </div>
+          {verSug && <>
+            <div style={{ fontSize: 12, color: temaPal.textMuted, margin: "6px 0 10px" }}>Salen de lo que se pagó en los últimos 3 meses (con el día en que se suele pagar y el promedio). Elegí cuáles van a la agenda; esta lista solo la ves vos.</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 8 }}>
+              {sug.map(s => (
+                <div key={s.nombre} style={{ border: "1px dashed " + temaPal.border, borderRadius: 10, padding: "8px 10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div style={{ minWidth: 0 }}><b style={{ fontSize: 13, color: temaPal.text }}>{s.nombre}</b><div style={{ fontSize: 11.5, color: temaPal.textMuted }}>día {s.dia || "?"} · ~{fmt(s.monto)} · {s.meses} de 3 meses</div></div>
+                  <button className="btn btn-p btn-sm" onClick={() => agregarSug(s)}>+ Agregar</button>
+                </div>
+              ))}
+            </div>
+          </>}
+        </div>
+      )}
+
+      {form && (
+        <div className="card pop-in" style={{ marginBottom: 12, borderTop: "3px solid " + temaPal.accent }}>
+          <div className="ct">{form.id ? "Editar pago" : "Agregar un pago"}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+            <div style={{ gridColumn: "span 2" }}><div className="fl">Qué hay que pagar</div><input className="inp" autoFocus placeholder={form.grupo === "echeq" ? "Ej: E-cheq proveedor Corea" : "Ej: Alquiler local Ushuaia"} value={form.nombre} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} /></div>
+            <div><div className="fl">Cuándo</div>
+              <select className="inp" value={form.grupo} onChange={e => setForm(f => ({ ...f, grupo: e.target.value }))}>
+                {GRUPOS_AGENDA.map(g => <option key={g.k} value={g.k}>{g.t}</option>)}
+              </select></div>
+            {form.grupo === "echeq"
+              ? <div><div className="fl">Fecha de cobro</div><input className="inp" type="date" value={form.fecha} onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))} /></div>
+              : <div><div className="fl">Día del mes (opcional)</div><input className="inp" type="number" min="1" max="31" placeholder="Ej: 10" value={form.dia} onChange={e => setForm(f => ({ ...f, dia: e.target.value }))} /></div>}
+            <div><div className="fl">Monto (opcional)</div><input className="inp" type="number" min="0" placeholder="Ej: 350000" value={form.monto} onChange={e => setForm(f => ({ ...f, monto: e.target.value }))} /></div>
+            <div style={{ gridColumn: "span 2" }}><div className="fl">Nota (opcional)</div><input className="inp" placeholder={form.grupo === "echeq" ? "Ej: N° de cheque, banco" : "Ej: se paga por home banking"} value={form.nota} onChange={e => setForm(f => ({ ...f, nota: e.target.value }))} /></div>
+          </div>
+          {form.grupo !== "echeq" && <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontSize: 13, color: temaPal.text, cursor: "pointer" }}>
+            <input type="checkbox" checked={form.recurrente} onChange={e => setForm(f => ({ ...f, recurrente: e.target.checked }))} /> Se repite todos los meses
+          </label>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12, flexWrap: "wrap" }}>
+            {form.id && <button className="btn btn-g" style={{ color: temaPal.red, marginRight: "auto" }} onClick={() => quitar(pagos.find(p => p.id === form.id) || form)}>Quitar de la agenda</button>}
+            <button className="btn btn-g" onClick={() => setForm(null)}>Cancelar</button>
+            {!form.id && <button className="btn btn-g" onClick={() => guardar(true)}>Guardar y cargar otro</button>}
+            <button className="btn btn-p" onClick={() => guardar(false)}>Guardar</button>
+          </div>
+        </div>
+      )}
+
+      {total === 0 && !form && <div className="card" style={{ textAlign: "center", color: temaPal.textMuted, padding: 24, marginBottom: 12 }}>Todavía no hay pagos en la agenda de {MESES_NOMBRE[mes.mes - 1].toLowerCase()}. Tocá <b>+ Agregar pago</b> para cargar el alquiler, los servicios, los sueldos, los e-cheqs…</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, alignItems: "start" }}>
+        {GRUPOS_AGENDA.map(g => {
+          const lista = pagos.filter(p => p.grupo === g.k);
+          const ok = lista.filter(p => p.pagado).length;
+          return (
+            <div key={g.k} className="card" style={{ padding: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10, gap: 6 }}>
+                <div><div style={{ fontWeight: 800, fontSize: 15, color: temaPal.text }}>{g.icono} {g.t}</div><div style={{ fontSize: 11, color: temaPal.textMuted }}>{g.s}</div></div>
+                {lista.length > 0 && <span style={{ fontSize: 12, fontWeight: 800, color: ok === lista.length ? temaPal.green : temaPal.textSoft }}>{ok}/{lista.length}</span>}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {lista.map(tarjeta)}
+                {lista.length === 0 && <div style={{ fontSize: 12, color: temaPal.textMuted, textAlign: "center", padding: "10px 0" }}>Nada para pagar acá</div>}
+                <button className="btn btn-g btn-sm" style={{ borderStyle: "dashed" }} onClick={() => setForm({ nombre: "", grupo: g.k, dia: "", fecha: "", monto: "", nota: "", recurrente: g.k !== "echeq" })}>+ Agregar</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // Menu: 7 grupos. "k" = otras palabras con las que se encuentra en el buscador.
 // soloJefe = solo lo ve el dueno (como antes, cuando iban aparte en CONFIGURACION).
 const NAV_SECTIONS = [
@@ -31779,6 +31980,7 @@ const NAV_SECTIONS = [
     { id: "productividad", icon: "🏆", label: "Productividad", k: "ranking vendedores vendedores equipo" }] },
   { section: "FINANZAS", color: "#1f6f8b", items: [
     { id: "finance", icon: "💰", label: "Finanzas", k: "gastos egresos salud equilibrio medallas" },
+    { id: "agenda-pagos", icon: "🗓️", label: "Agenda de pagos", k: "pagos pagar vencimientos echeq e-cheq cheques alquiler servicios agenda calendario tildar pagado" },
     { id: "balance-anual", icon: "📅", label: "Balance anual", k: "cierre anual año anual balance total del año ganancia anual crecimiento comparar año anterior planillas" },
     { id: "calculadoras", icon: "🧮", label: "Calculadoras", k: "margen precio cuotas" }] },
   { section: "NEGOCIO", color: "#8e44ad", items: [
@@ -48292,6 +48494,7 @@ function Usuarios({ usuario: usuarioActual, paletaActual }) {
       ["Lumiere, tu gerente", [["gerente.ver", "Ver salud del negocio, mejora continua, preguntas y logros"], ["decisiones.ver", "Usar Toma de decisiones"]]] ] },
     { grupo: "FINANZAS", secciones: [
       ["Finanzas", [["finanzas.flujo", "Ver finanzas (ingresos, gastos, resultado)"]]],
+      ["Agenda de pagos", [["agenda_pagos.ver", "Ver y tildar la agenda de pagos (no muestra Finanzas)"]]],
       ["Calculadoras", [["calculadoras.ver", "Usar calculadoras de precio"]]] ] },
     { grupo: "NEGOCIO", secciones: [
       ["Configuración del Negocio", [["config_negocio.editar", "Cambiar la configuración del negocio"]]] ] },
@@ -49532,7 +49735,7 @@ function AppWrapper() {
       "inventory": "inventario.ver", "rotacion": "rotacion.ver", "ordenes": "ordenes.ver", "inconsistencias": "inconsistencias.ver", "kits": "kits.ver", "etiquetas": "inventario.ver", "listas-precios": "inventario.ver", "stock-alertas": "inventario.ver", "traspasos": "inventario.ver", "valorizacion": "valorizacion.ver", "historial-ajustes": "historial_ajustes.ver", "salud-stock": "salud_stock.ver", "vencimientos": "inventario.ver", "insumos": "insumos.ver", "control-inv": "control_inv.ver", "config-insumos": "inventario.ver", "config-ticket": "inventario.ver",
       "compras": "compras.ver", "reclamos-proveedores": "compras.ver",
       "clients": "clientes.ver", "cuenta-corriente": "clientes.ver", "pedidos": "pedidos.ver", "fidelizacion": "fidelizacion.ver", "tareas": "tareas.ver",
-      "finance": "finanzas.flujo", "balance-anual": "finanzas.flujo", "decisiones": "decisiones.ver", "gerente": "gerente.ver", "comprobantes": "comprobantes.ver",
+      "finance": "finanzas.flujo", "balance-anual": "finanzas.flujo", "agenda-pagos": "agenda_pagos.ver", "decisiones": "decisiones.ver", "gerente": "gerente.ver", "comprobantes": "comprobantes.ver",
       "comisiones": "comisiones.propias", "proveedores": "proveedores.ver",
       "calculadoras": "calculadoras.ver", "productividad": "productividad.ver",
       "cupones": "cupones.ver", "promociones": "promociones.ver", "cyber": "cyber.ver", "black-friday": "promociones.ver", "bf-ofertas": "pos.ver", "postventa": "postventa.ver", "club-wa": "postventa.ver", "portal": "portal.ver",
@@ -49613,6 +49816,7 @@ function AppWrapper() {
     if (id === "valorizacion") return <Inventario key="valorizacion" modo="valorizacion" localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "historial-ajustes") return <Inventario key="ajustes" modo="ajustes" localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "salud-stock") return <SaludStock paletaActual={paletaActual} localId={local.id} />;
+    if (id === "agenda-pagos") return <AgendaPagos usuario={usuario} paletaActual={paletaActual} />;
     if (id === "vencimientos") return <Vencimientos paletaActual={paletaActual} localId={local.id} usuario={usuario} />;
     if (id === "clients") return <Clientes usuario={usuario} paletaActual={paletaActual} />;
     if (id === "cuenta-corriente") return <CuentaCorriente paletaActual={paletaActual} localId={local.id} usuario={usuario} />;
