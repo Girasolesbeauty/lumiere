@@ -31719,7 +31719,39 @@ function AgendaPagos({ usuario, paletaActual }) {
   const [form, setForm] = useState(null); // { id?, nombre, grupo, dia, fecha, monto, nota, recurrente }
   const [vista, setVista] = useState("mes"); // mes (calendario) | grupos (columnas)
   const [diaSel, setDiaSel] = useState(null);
+  const [sobreRaton, setSobreRaton] = useState(null);
   const detalleRef = useRef(null);
+  // Arrastrar una tarjetita a otro día: con el dedo (mantener apretado) o con el mouse
+  const [arr, setArr] = useState(null); // { p, x, y, sobre }
+  const [pregunta, setPregunta] = useState(null); // { p, dia } para los de todos los meses
+  const arrRef = useRef(null), pendRef = useRef(null), sinClickRef = useRef(0);
+  const soltarRef = useRef(null);
+  const diaEn = (x, y) => { const el = document.elementFromPoint(x, y); const c = el && el.closest && el.closest("[data-dia]"); return c ? parseInt(c.getAttribute("data-dia")) : null; };
+  useEffect(() => {
+    const mov = (e) => {
+      const t = e.touches && e.touches[0]; if (!t) return;
+      const pd = pendRef.current;
+      if (pd && !arrRef.current && Math.hypot(t.clientX - pd.x, t.clientY - pd.y) > 10) { clearTimeout(pd.timer); pendRef.current = null; }
+      if (arrRef.current) { e.preventDefault(); const a = { ...arrRef.current, x: t.clientX, y: t.clientY, sobre: diaEn(t.clientX, t.clientY) }; arrRef.current = a; setArr(a); }
+    };
+    const fin = () => {
+      if (pendRef.current) { clearTimeout(pendRef.current.timer); pendRef.current = null; }
+      const a = arrRef.current;
+      if (a) { arrRef.current = null; setArr(null); sinClickRef.current = Date.now(); if (soltarRef.current) soltarRef.current(a.p, a.sobre); }
+    };
+    document.addEventListener("touchmove", mov, { passive: false });
+    document.addEventListener("touchend", fin); document.addEventListener("touchcancel", fin);
+    return () => { document.removeEventListener("touchmove", mov); document.removeEventListener("touchend", fin); document.removeEventListener("touchcancel", fin); };
+  }, []);
+  const empezarToque = (e, p) => {
+    const t = e.touches[0]; if (!t) return;
+    const x = t.clientX, y = t.clientY;
+    pendRef.current = { x, y, timer: setTimeout(() => {
+      pendRef.current = null;
+      const a = { p, x, y, sobre: diaEn(x, y) }; arrRef.current = a; setArr(a);
+      try { navigator.vibrate && navigator.vibrate(25); } catch (er) {}
+    }, 380) };
+  };
   useEffect(() => { if (diaSel && detalleRef.current && window.innerWidth < 900) detalleRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, [diaSel]);
   const [aviso, setAviso] = useState(null);
   const avisar = (ok, texto) => { setAviso({ ok, texto }); setTimeout(() => setAviso(null), 5000); };
@@ -31733,7 +31765,7 @@ function AgendaPagos({ usuario, paletaActual }) {
   const mover = (d) => { setDiaSel(null); setMes(m => { let a = m.anio, x = m.mes + d; if (x < 1) { x = 12; a--; } if (x > 12) { x = 1; a++; } return { anio: a, mes: x }; }); };
   const esEsteMes = mes.anio === hoyAR.getFullYear() && mes.mes === hoyAR.getMonth() + 1;
   const pasado = mes.anio * 12 + mes.mes < hoyAR.getFullYear() * 12 + hoyAR.getMonth() + 1;
-  const diaDe = (p) => p.fecha ? parseInt(p.fecha.slice(8, 10)) : p.dia;
+  const diaDe = (p) => p.dia_mes || (p.fecha ? parseInt(p.fecha.slice(8, 10)) : p.dia);
   const estado = (p) => {
     if (p.pagado) return "pagado";
     const d = diaDe(p);
@@ -31797,13 +31829,29 @@ function AgendaPagos({ usuario, paletaActual }) {
     const c = COLORES[estado(p)];
     const lleno = p.pagado || estado(p) === "vencido" || estado(p) === "hoy";
     return (
-      <button key={p.id} title={p.nombre + (p.monto ? " · " + fmt(p.monto) : "") + " · " + c.et}
-        onClick={e => { e.stopPropagation(); if (ancho) tildar(p); else setDiaSel(diaDe(p) ? Math.min(diaDe(p), diasMes) : null); }}
+      <button key={p.id} title={p.nombre + (p.monto ? " · " + fmt(p.monto) : "") + " · " + c.et + " · arrastrala para cambiarla de día"}
+        draggable onDragStart={e => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; }}
+        onTouchStart={e => empezarToque(e, p)} onContextMenu={e => e.preventDefault()}
+        onClick={e => { e.stopPropagation(); if (Date.now() - sinClickRef.current < 500) return; if (ancho) tildar(p); else setDiaSel(diaDe(p) ? Math.min(diaDe(p), diasMes) : null); }}
         style={{ display: "block", width: ancho ? "auto" : "100%", textAlign: "left", border: "1px solid " + c.bd, borderLeft: "3px solid " + c.bd, background: lleno ? c.bg : temaPal.card, color: p.pagado ? temaPal.green : temaPal.text,
-          borderRadius: 5, padding: ancho ? "3px 8px" : "2px 3px", fontSize: ancho ? 12 : 10.5, fontWeight: 700, lineHeight: 1.25, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer", minWidth: 0 }}>
+          borderRadius: 5, padding: ancho ? "3px 8px" : "2px 3px", fontSize: ancho ? 12 : 10.5, fontWeight: 700, lineHeight: 1.25, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "grab", minWidth: 0, WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none", opacity: arr && arr.p.id === p.id ? 0.35 : 1 }}>
         {ancho && p.pagado ? "✓ " : ""}{p.grupo === "echeq" && ancho ? "🧾 " : ""}{p.nombre}
       </button>
     );
+  };
+  const moverPago = async (p, d, soloMes) => {
+    setPregunta(null);
+    const f = mes.anio + "-" + String(mes.mes).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+    setPagos(ps => ps.map(x => x.id !== p.id ? x : soloMes ? { ...x, dia_mes: d }
+      : (x.grupo === "echeq" || (!x.recurrente && x.fecha)) ? { ...x, fecha: f, dia: d, dia_mes: null }
+      : { ...x, dia: d, dia_mes: null, grupo: d <= 10 ? "inicio" : d <= 20 ? "mitad" : "fin" }));
+    setDiaSel(d);
+    try { await API.post("/agenda-pagos/" + p.id + "/mover", { anio: mes.anio, mes: mes.mes, dia: d, solo_mes: !!soloMes }); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo mover"); cargar(); }
+  };
+  soltarRef.current = (p, d) => {
+    if (!p || !d || d === diaDe(p)) return;
+    if (p.recurrente && p.grupo !== "echeq") setPregunta({ p, dia: d }); else moverPago(p, d, false);
   };
   const tarjeta = (p) => {
     const e = estado(p), c = COLORES[e], d = diaDe(p);
@@ -31943,8 +31991,11 @@ function AgendaPagos({ usuario, paletaActual }) {
               const finde = k % 7 >= 5;
               const sel = diaSel === d;
               return (
-                <div key={k} onClick={() => setDiaSel(sel ? null : d)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter") setDiaSel(sel ? null : d); }}
-                  style={{ borderTop: k >= 7 ? "1px solid " + temaPal.border : "none", minHeight: 92, padding: "6px 3px 6px", cursor: "pointer", background: sel ? temaPal.accentDim : "transparent", borderRadius: sel ? 10 : 0, transition: "background .15s", minWidth: 0 }}>
+                <div key={k} data-dia={d} onClick={() => { if (Date.now() - sinClickRef.current < 500) return; setDiaSel(sel ? null : d); }} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter") setDiaSel(sel ? null : d); }}
+                  onDragOver={e => { e.preventDefault(); if (sobreRaton !== d) setSobreRaton(d); }} onDragLeave={() => setSobreRaton(x => x === d ? null : x)}
+                  onDrop={e => { e.preventDefault(); setSobreRaton(null); const id = parseInt(e.dataTransfer.getData("text/plain")); const p = pagos.find(x => x.id === id); if (p) soltarRef.current(p, d); }}
+                  style={{ borderTop: k >= 7 ? "1px solid " + temaPal.border : "none", minHeight: 92, padding: "6px 3px 6px", cursor: "pointer", background: (arr && arr.sobre === d) || sobreRaton === d ? temaPal.accentDim : sel ? temaPal.accentDim : "transparent",
+                    outline: (arr && arr.sobre === d) || sobreRaton === d ? "2px dashed " + temaPal.accent : "none", outlineOffset: -2, borderRadius: sel || (arr && arr.sobre === d) || sobreRaton === d ? 10 : 0, transition: "background .15s", minWidth: 0 }}>
                   <div style={{ display: "flex", justifyContent: "center", marginBottom: 4 }}>
                     <span style={{ width: 32, height: 32, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: esHoy ? 800 : 600,
                       background: esHoy ? "#e5484d" : "transparent", color: esHoy ? "#fff" : finde ? temaPal.textMuted : temaPal.text }}>{d}</span>
@@ -31960,6 +32011,22 @@ function AgendaPagos({ usuario, paletaActual }) {
         </div>
       )}
 
+      {vista === "mes" && pagos.length > 0 && <div style={{ fontSize: 11.5, color: temaPal.textMuted, textAlign: "center", marginTop: 8 }}>✋ Mantené apretada una tarjetita y arrastrala al día que quieras</div>}
+      {arr && <div style={{ position: "fixed", left: arr.x, top: arr.y, transform: "translate(-50%, -140%)", zIndex: 9999, pointerEvents: "none", background: temaPal.card, border: "2px solid " + temaPal.accent, borderRadius: 8, padding: "5px 10px", fontSize: 13, fontWeight: 800, color: temaPal.text, boxShadow: "0 8px 24px rgba(0,0,0,.25)", whiteSpace: "nowrap" }}>
+        {arr.p.nombre}{arr.sobre ? " → " + arr.sobre : ""}</div>}
+      {pregunta && (
+        <div onClick={() => setPregunta(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", zIndex: 9998, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div className="card pop-in" onClick={e => e.stopPropagation()} style={{ maxWidth: 360, width: "100%", textAlign: "center" }}>
+            <div style={{ fontWeight: 800, fontSize: 16, color: temaPal.text, marginBottom: 6 }}>Mover "{pregunta.p.nombre}" al {pregunta.dia}</div>
+            <div style={{ fontSize: 13, color: temaPal.textMuted, marginBottom: 14 }}>Es un pago de todos los meses. ¿Lo cambiás solo en {MESES_NOMBRE[mes.mes - 1].toLowerCase()} o para siempre?</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <button className="btn btn-p" onClick={() => moverPago(pregunta.p, pregunta.dia, true)}>Solo en {MESES_NOMBRE[mes.mes - 1].toLowerCase()}</button>
+              <button className="btn btn-g" onClick={() => moverPago(pregunta.p, pregunta.dia, false)}>Todos los meses (pasa al día {pregunta.dia})</button>
+              <button className="btn btn-g" onClick={() => setPregunta(null)}>Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
       {vista === "mes" && diaSel && (
         <div ref={detalleRef} className="card pop-in" style={{ marginTop: 12, scrollMarginTop: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8 }}>

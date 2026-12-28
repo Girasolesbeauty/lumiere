@@ -41,6 +41,12 @@ async function asegurar() {
     pagado_en TIMESTAMP NOT NULL DEFAULT NOW(),
     usuario_nombre TEXT,
     PRIMARY KEY (pago_id, periodo))`);
+  // Un pago de todos los meses que se movió de día solo en un mes (arrastrándolo en el calendario)
+  await pool.query(`CREATE TABLE IF NOT EXISTS agenda_pagos_dia_mes (
+    pago_id INT NOT NULL REFERENCES agenda_pagos(id) ON DELETE CASCADE,
+    periodo INT NOT NULL,
+    dia INT NOT NULL,
+    PRIMARY KEY (pago_id, periodo))`);
   listo.set(true);
 }
 
@@ -67,11 +73,12 @@ router.get('/', async (req, res) => {
     const m = mesPedido(req.query);
     const r = await pool.query(`
       SELECT p.id, p.nombre, p.grupo, p.dia, to_char(p.fecha, 'YYYY-MM-DD') AS fecha, p.monto, p.nota, p.recurrente,
-             h.pagado_en, h.usuario_nombre AS pagado_por
+             h.pagado_en, h.usuario_nombre AS pagado_por, dm.dia AS dia_mes
       FROM agenda_pagos p
       LEFT JOIN agenda_pagos_hechos h ON h.pago_id = p.id AND h.periodo = $1
+      LEFT JOIN agenda_pagos_dia_mes dm ON dm.pago_id = p.id AND dm.periodo = $1
       WHERE p.desde <= $1 AND (p.hasta IS NULL OR p.hasta >= $1)
-      ORDER BY p.grupo, COALESCE(EXTRACT(DAY FROM p.fecha)::int, p.dia, 99), p.nombre`, [m.periodo]);
+      ORDER BY p.grupo, COALESCE(dm.dia, EXTRACT(DAY FROM p.fecha)::int, p.dia, 99), p.nombre`, [m.periodo]);
     res.json({
       anio: m.anio, mes: m.mes,
       pagos: r.rows.map(p => ({ ...p, monto: p.monto == null ? null : parseFloat(p.monto), pagado: !!p.pagado_en })),
@@ -169,6 +176,34 @@ router.post('/:id/pagado', async (req, res) => {
     }
     res.json({ ok: true });
   } catch (e) { console.error('[agenda pagos] tildar:', e.message); res.status(500).json({ error: 'No se pudo guardar' }); }
+});
+
+// Mover de día (arrastrando la tarjetita en el calendario). Un pago de todos los meses puede moverse solo en
+// este mes (solo_mes) o para siempre; uno de una sola vez o un e-cheq cambia su fecha dentro del mismo mes.
+router.post('/:id/mover', async (req, res) => {
+  try {
+    await asegurar();
+    const id = parseInt(req.params.id);
+    const b = req.body || {};
+    const m = mesPedido(b);
+    const dia = diaDe(b.dia);
+    if (!dia) return res.status(400).json({ error: 'Elegí un día' });
+    const p = (await pool.query('SELECT * FROM agenda_pagos WHERE id = $1', [id])).rows[0];
+    if (!p) return res.status(404).json({ error: 'Ese pago ya no está' });
+    if (p.recurrente && b.solo_mes) {
+      await pool.query(`INSERT INTO agenda_pagos_dia_mes (pago_id, periodo, dia) VALUES ($1, $2, $3)
+        ON CONFLICT (pago_id, periodo) DO UPDATE SET dia = EXCLUDED.dia`, [id, m.periodo, dia]);
+      return res.json({ ok: true });
+    }
+    await pool.query('DELETE FROM agenda_pagos_dia_mes WHERE pago_id = $1 AND periodo = $2', [id, m.periodo]);
+    if (p.grupo === 'echeq' || (!p.recurrente && p.fecha)) {
+      const fecha = m.anio + '-' + String(m.mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+      await pool.query(`UPDATE agenda_pagos SET fecha = $1::date, dia = $2 WHERE id = $3`, [fecha, dia, id]);
+    } else {
+      await pool.query('UPDATE agenda_pagos SET dia = $1, grupo = $2 WHERE id = $3', [dia, grupoPorDia(dia), id]);
+    }
+    res.json({ ok: true });
+  } catch (e) { console.error('[agenda pagos] mover:', e.message); res.status(500).json({ error: 'No se pudo mover (¿ese mes tiene ese día?)' }); }
 });
 
 // Quitar: si es de todos los meses deja de aparecer desde este mes (los meses anteriores quedan como estaban);
