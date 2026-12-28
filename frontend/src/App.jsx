@@ -31720,6 +31720,7 @@ function AgendaPagos({ usuario, paletaActual }) {
   const [vista, setVista] = useState("mes"); // mes (calendario) | grupos (columnas)
   const [diaSel, setDiaSel] = useState(null);
   const [sobreRaton, setSobreRaton] = useState(null);
+  const [notaEd, setNotaEd] = useState(null); // { id, texto }
   const detalleRef = useRef(null);
   // Arrastrar una tarjetita a otro día: con el dedo (mantener apretado) o con el mouse
   const [arr, setArr] = useState(null); // { p, x, y, sobre }
@@ -31829,13 +31830,13 @@ function AgendaPagos({ usuario, paletaActual }) {
     const c = COLORES[estado(p)];
     const lleno = p.pagado || estado(p) === "vencido" || estado(p) === "hoy";
     return (
-      <button key={p.id} title={p.nombre + (p.monto ? " · " + fmt(p.monto) : "") + " · " + c.et + " · arrastrala para cambiarla de día"}
+      <button key={p.id} title={p.nombre + (p.monto ? " · " + fmt(p.monto) : "") + " · " + c.et + (p.nota_mes ? " · 📝 " + p.nota_mes : "") + " · arrastrala para cambiarla de día"}
         draggable onDragStart={e => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; }}
         onTouchStart={e => empezarToque(e, p)} onContextMenu={e => e.preventDefault()}
         onClick={e => { e.stopPropagation(); if (Date.now() - sinClickRef.current < 500) return; if (ancho) tildar(p); else setDiaSel(diaDe(p) ? Math.min(diaDe(p), diasMes) : null); }}
-        style={{ display: "block", width: ancho ? "auto" : "100%", textAlign: "left", border: "1px solid " + c.bd, borderLeft: "3px solid " + c.bd, background: lleno ? c.bg : temaPal.card, color: p.pagado ? temaPal.green : temaPal.text,
+        style={{ display: "block", width: ancho ? "auto" : "100%", textAlign: "left", border: "1px solid " + c.bd, borderLeft: "3px solid " + c.bd, ...(p.nota_mes && !ancho ? { borderRight: "4px solid #f5b400" } : {}), background: lleno ? c.bg : temaPal.card, color: p.pagado ? temaPal.green : temaPal.text,
           borderRadius: 5, padding: ancho ? "3px 8px" : "2px 3px", fontSize: ancho ? 12 : 10.5, fontWeight: 700, lineHeight: 1.25, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "grab", minWidth: 0, WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none", opacity: arr && arr.p.id === p.id ? 0.35 : 1 }}>
-        {ancho && p.pagado ? "✓ " : ""}{p.grupo === "echeq" && ancho ? "🧾 " : ""}{p.nombre}
+        {ancho && p.pagado ? "✓ " : ""}{p.grupo === "echeq" && ancho ? "🧾 " : ""}{ancho && p.nota_mes ? "📝 " : ""}{p.nombre}
       </button>
     );
   };
@@ -31853,8 +31854,16 @@ function AgendaPagos({ usuario, paletaActual }) {
     if (!p || !d || d === diaDe(p)) return;
     if (p.recurrente && p.grupo !== "echeq") setPregunta({ p, dia: d }); else moverPago(p, d, false);
   };
+  const guardarNota = async () => {
+    const { id, texto } = notaEd; const t = texto.trim();
+    setNotaEd(null);
+    setPagos(ps => ps.map(x => x.id === id ? { ...x, nota_mes: t || null, nota_por: t ? (usuario?.nombre || "") : null } : x));
+    try { await API.post("/agenda-pagos/" + id + "/nota", { anio: mes.anio, mes: mes.mes, nota: t }); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar la nota"); cargar(); }
+  };
   const tarjeta = (p) => {
     const e = estado(p), c = COLORES[e], d = diaDe(p);
+    const editandoNota = notaEd && notaEd.id === p.id;
     return (
       <div key={p.id} className="pop-in" style={{ background: c.bg, border: "1.5px solid " + c.bd, borderRadius: 12, padding: "10px 12px", display: "flex", gap: 10, alignItems: "flex-start", transition: "background .25s, border-color .25s" }}>
         <button onClick={() => tildar(p)} aria-label={p.pagado ? "Marcar como no pagado" : "Marcar como pagado"} title={p.pagado ? "Destildar" : "Tildar como pagado"}
@@ -31866,6 +31875,24 @@ function AgendaPagos({ usuario, paletaActual }) {
           </div>
           {p.monto ? <div style={{ fontSize: 15, fontWeight: 800, color: temaPal.text, marginTop: 2 }}>{fmt(p.monto)}</div> : null}
           {p.nota && <div style={{ fontSize: 11.5, color: temaPal.textMuted, marginTop: 2, overflowWrap: "anywhere" }}>{p.nota}</div>}
+          {editandoNota ? (
+            <div style={{ marginTop: 6 }}>
+              <textarea className="inp" autoFocus rows={3} maxLength={1000} placeholder={"Nota de " + MESES_NOMBRE[mes.mes - 1].toLowerCase() + ": ej. pagado por transferencia, comprobante en el WhatsApp…"} value={notaEd.texto}
+                onChange={e => setNotaEd(n => ({ ...n, texto: e.target.value }))} onKeyDown={e => { if (e.key === "Escape") setNotaEd(null); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) guardarNota(); }}
+                style={{ width: "100%", resize: "vertical", fontSize: 13, minHeight: 60 }} />
+              <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 4 }}>
+                <button className="btn btn-g btn-sm" onClick={() => setNotaEd(null)}>Cancelar</button>
+                <button className="btn btn-p btn-sm" onClick={guardarNota}>Guardar nota</button>
+              </div>
+            </div>
+          ) : p.nota_mes ? (
+            <div onClick={() => setNotaEd({ id: p.id, texto: p.nota_mes })} role="button" title="Tocá para editar la nota"
+              style={{ marginTop: 6, background: "rgba(255, 214, 90, .22)", border: "1px solid rgba(201, 168, 76, .45)", borderRadius: 8, padding: "6px 8px", fontSize: 12.5, color: temaPal.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere", cursor: "text" }}>
+              📝 {p.nota_mes}{p.nota_por ? <span style={{ display: "block", fontSize: 10.5, color: temaPal.textMuted, marginTop: 2 }}>— {p.nota_por.split(" ")[0]}</span> : null}
+            </div>
+          ) : (
+            <button className="btn btn-g btn-sm" style={{ marginTop: 6, padding: "2px 8px", fontSize: 11, borderStyle: "dashed" }} onClick={() => setNotaEd({ id: p.id, texto: "" })}>📝 Agregar nota</button>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6, gap: 6 }}>
             <span style={{ fontSize: 10.5, fontWeight: 800, color: c.tx, textTransform: "uppercase", letterSpacing: ".04em" }}>{c.et}{p.pagado && p.pagado_por ? " · " + p.pagado_por.split(" ")[0] : ""}{!p.recurrente && p.grupo !== "echeq" ? " · solo este mes" : ""}</span>
             <button className="btn btn-g btn-sm" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setForm({ id: p.id, nombre: p.nombre, grupo: p.grupo, dia: p.dia || "", fecha: p.fecha || "", monto: p.monto || "", nota: p.nota || "", recurrente: p.recurrente })}>Editar</button>
