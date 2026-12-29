@@ -24,4 +24,5 @@ router.post('/canjear-en-local', controller.canjearEnLocal);
 router.get('/canjes', controller.getCanjes);
 router.post('/validar-canje', controller.validarCanje);
 router.get('/ranking', controller.getRanking);
+router.get('/resumen', controller.getResumen);
 module.exports = router;

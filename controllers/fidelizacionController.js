@@ -341,4 +341,17 @@ const getRanking = async (req, res) => {
   }
 };
 
-module.exports = { getPremios, createPremio, updatePremio, desactivarPremio, canjear, getCanjes, validarCanje, getRanking, buscarClientePorDni, canjearEnLocal };
+// Totales del programa de puntos: lo que tienen hoy todas las clientas + lo que ya canjearon.
+const getResumen = async (req, res) => {
+  try {
+    const c = (await pool.query(`SELECT COALESCE(SUM(GREATEST(puntos, 0)), 0)::bigint AS saldo, COUNT(*) FILTER (WHERE COALESCE(puntos, 0) > 0)::int AS con_puntos FROM clientes`)).rows[0];
+    const k = (await pool.query(`SELECT COALESCE(SUM(puntos_usados), 0)::bigint AS canjeados, COUNT(*)::int AS canjes FROM canjes_premios`).catch(() => ({ rows: [{ canjeados: 0, canjes: 0 }] }))).rows[0];
+    const saldo = Number(c.saldo) || 0, canjeados = Number(k.canjeados) || 0;
+    res.json({ saldo, canjeados, total_sumados: saldo + canjeados, canjes: k.canjes || 0, clientes_con_puntos: c.con_puntos || 0 });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Error al calcular el resumen de puntos' });
+  }
+};
+
+module.exports = { getResumen, getPremios, createPremio, updatePremio, desactivarPremio, canjear, getCanjes, validarCanje, getRanking, buscarClientePorDni, canjearEnLocal };
