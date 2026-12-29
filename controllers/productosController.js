@@ -868,4 +868,52 @@ const guardarMinimos = async (req, res) => {
   }
 };
 
-module.exports = { getRotacion, recalcularMinimos, guardarLeadTimeProveedor, guardarMinimos, getAll, getById, create, update, remove, getAlertas, getTransito, ajustarStock, getHistorialAjustes, recalcularStockMinimo, getSugerenciaCompra, cambiarEstado, getImagenes, getImagen, guardarImagen, borrarImagen , solicitarAjuste, getAjustesPendientes, resolverAjuste };
+// Ranking de los productos mas vendidos en un periodo (dias argentinos, ambos incluidos),
+// por local y por proveedor. Ordena por unidades o por plata vendida.
+const getMasVendidos = async (req, res) => {
+  try {
+    const fecha = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : null);
+    const hoy = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
+    const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    let desde = fecha(req.query.desde) || (hoy.getFullYear() + '-01-01');
+    let hasta = fecha(req.query.hasta) || iso(hoy);
+    if (desde > hasta) [desde, hasta] = [hasta, desde];
+    const limite = Math.min(100, Math.max(1, parseInt(req.query.limite) || 5));
+    const orden = req.query.orden === 'monto' ? 'monto' : 'unidades';
+    const lid = String(req.query.local_id || '');
+    const localNum = ['1', 'rg'].includes(lid) ? 1 : ['2', 'ush'].includes(lid) ? 2 : null;
+    const prov = parseInt(req.query.proveedor_id) || null;
+    const params = [desde, hasta];
+    let where = '';
+    if (localNum !== null) { params.push(localNum); where += ` AND v.local_id = $${params.length}`; }
+    if (prov) { params.push(prov); where += ` AND p.proveedor_id = $${params.length}`; }
+    params.push(limite);
+    const AR = (col) => `(((${col}) AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires')`;
+    const r = await pool.query(`
+      SELECT p.id, p.nombre, p.marca, pr.nombre AS proveedor,
+             COALESCE(p.stock_rg, p.stock, 0) AS stock_rg, COALESCE(p.stock_ush, 0) AS stock_ush,
+             SUM(vi.cantidad) AS unidades, SUM(${IMPORTE_VI}) AS monto, COUNT(DISTINCT v.id) AS ventas
+      FROM venta_items vi
+      JOIN ventas v ON v.id = vi.venta_id
+      JOIN productos p ON p.id = vi.producto_id
+      LEFT JOIN proveedores pr ON pr.id = p.proveedor_id
+      WHERE COALESCE(v.anulada, FALSE) = FALSE AND COALESCE(v.canal, '') <> 'prueba'
+        AND (COALESCE(v.es_preventa, FALSE) = FALSE OR v.estado_pago = 'confirmada')
+        AND ${AR('v.creado_en')}::date BETWEEN $1::date AND $2::date ${where}
+      GROUP BY p.id, p.nombre, p.marca, pr.nombre, p.stock_rg, p.stock, p.stock_ush
+      HAVING SUM(vi.cantidad) > 0
+      ORDER BY ${orden === 'monto' ? 'SUM(' + IMPORTE_VI + ') DESC, SUM(vi.cantidad) DESC' : 'SUM(vi.cantidad) DESC, SUM(' + IMPORTE_VI + ') DESC'}, p.nombre
+      LIMIT $${params.length}`, params);
+    const productos = r.rows.map((x, i) => ({
+      puesto: i + 1, id: x.id, nombre: x.nombre, marca: x.marca, proveedor: x.proveedor,
+      unidades: parseFloat(x.unidades) || 0, monto: parseFloat(x.monto) || 0, ventas: parseInt(x.ventas) || 0,
+      stock_rg: parseFloat(x.stock_rg) || 0, stock_ush: parseFloat(x.stock_ush) || 0,
+    }));
+    res.json({ desde, hasta, limite, orden, productos });
+  } catch (err) {
+    console.error('mas vendidos', err);
+    res.status(500).json({ error: 'No se pudo calcular el ranking de más vendidos' });
+  }
+};
+
+module.exports = { getMasVendidos, getRotacion, recalcularMinimos, guardarLeadTimeProveedor, guardarMinimos, getAll, getById, create, update, remove, getAlertas, getTransito, ajustarStock, getHistorialAjustes, recalcularStockMinimo, getSugerenciaCompra, cambiarEstado, getImagenes, getImagen, guardarImagen, borrarImagen , solicitarAjuste, getAjustesPendientes, resolverAjuste };
