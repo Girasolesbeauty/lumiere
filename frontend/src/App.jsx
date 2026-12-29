@@ -14428,11 +14428,13 @@ function Fidelizacion({ usuario, paletaActual }) {
   const [clienteDni, setClienteDni] = useState(null);
   const [errorDni, setErrorDni] = useState("");
   const [canjeandoId, setCanjeandoId] = useState(null);
+  const [resumenPts, setResumenPts] = useState(null);
   const tierNext = { Bronze: 2000, Silver: 5000, Gold: 10000, Platinum: 20000, Black: 99999 };
 
   useEffect(() => {
     getRanking().then(res => { setClientes(res.data || []); setLoading(false); }).catch(() => { setClientes([]); setLoading(false); });
     cargarPremios();
+    API.get("/fidelizacion/resumen").then(r => setResumenPts(r.data)).catch(() => {});
   }, []);
 
   const cargarPremios = () => {
@@ -14540,8 +14542,9 @@ function Fidelizacion({ usuario, paletaActual }) {
     <div className="fade">
       <div className="ph"><div><div className="pt">Fidelizacion</div><div className="ps">puntos - niveles - canjes</div></div></div>
       <div className="g4" style={{ marginBottom: 16 }}>
-        <MCard label="Puntos emitidos" value={fmtNum(totalPuntos)} color="var(--acento-texto)" />
-        <MCard label="Clientes con puntos" value={String(clientesAMostrar.filter(c => (c.puntos || 0) > 0).length)} color="#2d7a4f" />
+        <MCard label="Puntos sumados en total" value={fmtNum(resumenPts ? resumenPts.total_sumados : totalPuntos)} sub={resumenPts ? "saldo de hoy " + fmtNum(resumenPts.saldo) + " + canjeados " + fmtNum(resumenPts.canjeados) : ""} color="var(--acento-texto)" />
+        <MCard label="Premios canjeados" value={String(resumenPts ? resumenPts.canjes : "—")} sub={resumenPts ? fmtNum(resumenPts.canjeados) + " puntos" : ""} color="#c2185b" />
+        <MCard label="Clientes con puntos" value={String(resumenPts ? resumenPts.clientes_con_puntos : clientesAMostrar.filter(c => (c.puntos || 0) > 0).length)} color="#2d7a4f" />
         <MCard label="Premios activos" value={String(premios.filter(p => p.activo).length)} color="#2471a3" />
         <MCard label="Nivel Platinum" value={String(clientesAMostrar.filter(c => (c.nivel || c.tier) === "Platinum").length)} color="#7d3c98" />
         <MCard label="Nivel Black" value={String(clientesAMostrar.filter(c => (c.nivel || c.tier) === "Black").length)} color={temaPal.text} />
