@@ -7299,6 +7299,107 @@ function CoachSalud({ analisis, p }) {
   );
 }
 
+// ---------- Más vendidos: ranking por periodo, local y proveedor ----------
+function MasVendidos({ localId, paletaActual }) {
+  const p = paletaActual || PALETA_CLARA;
+  const hoyAR = () => { const d = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })); return d; };
+  const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const rangoDe = (k) => {
+    const h = hoyAR(), a = h.getFullYear(), m = h.getMonth();
+    if (k === "mes") return [iso(new Date(a, m, 1)), iso(h)];
+    if (k === "mes-ant") return [iso(new Date(a, m - 1, 1)), iso(new Date(a, m, 0))];
+    if (k === "30") return [iso(new Date(h.getTime() - 29 * 864e5)), iso(h)];
+    if (k === "90") return [iso(new Date(h.getTime() - 89 * 864e5)), iso(h)];
+    if (k === "anio-ant") return [(a - 1) + "-01-01", (a - 1) + "-12-31"];
+    return [a + "-01-01", iso(h)];
+  };
+  const [periodo, setPeriodo] = useState("anio");
+  const [desde, setDesde] = useState(() => rangoDe("anio")[0]);
+  const [hasta, setHasta] = useState(() => rangoDe("anio")[1]);
+  const [limite, setLimite] = useState(5);
+  const [orden, setOrden] = useState("unidades");
+  const [local, setLocal] = useState("todos");
+  const [proveedor, setProveedor] = useState("");
+  const [proveedores, setProveedores] = useState([]);
+  const [datos, setDatos] = useState(null);
+  useEffect(() => { API.get("/proveedores").then(r => setProveedores(Array.isArray(r.data) ? r.data : [])).catch(() => {}); }, []);
+  useEffect(() => {
+    setDatos(null);
+    const q = new URLSearchParams({ desde, hasta, limite: String(limite), orden });
+    if (local !== "todos") q.set("local_id", local);
+    if (proveedor) q.set("proveedor_id", proveedor);
+    API.get("/productos/mas-vendidos?" + q.toString()).then(r => setDatos(r.data)).catch(e => setDatos({ error: e.response?.data?.error || "No se pudo calcular el ranking" }));
+  }, [desde, hasta, limite, orden, local, proveedor]);
+  const elegirPeriodo = (k) => { setPeriodo(k); if (k !== "otro") { const [d, h] = rangoDe(k); setDesde(d); setHasta(h); } };
+  const $ = (v) => fmt(Math.round(v)).replace(SIN_CEROS, "");
+  const fechaCorta = (f) => { const [a, m, d] = String(f).split("-"); return d + "/" + m + "/" + a; };
+  const lista = (datos && datos.productos) || [];
+  const max = lista.reduce((a, x) => Math.max(a, orden === "monto" ? x.monto : x.unidades), 0) || 1;
+  const medalla = (n) => (n === 1 ? "🥇" : n === 2 ? "🥈" : n === 3 ? "🥉" : n);
+  const sel = { padding: "7px 10px", borderRadius: 8, border: "1px solid " + p.border, background: p.surface, color: p.text, fontSize: 13.5 };
+  const PERIODOS = [["anio", "Este año"], ["mes", "Este mes"], ["mes-ant", "Mes pasado"], ["30", "Últimos 30 días"], ["90", "Últimos 90 días"], ["anio-ant", "Año pasado"], ["otro", "Elegir fechas"]];
+  const descargar = () => {
+    const filas = [["Puesto", "Producto", "Marca", "Proveedor", "Unidades", "Vendido $", "Ventas"]].concat(lista.map(x => [x.puesto, x.nombre, x.marca || "", x.proveedor || "", x.unidades, Math.round(x.monto), x.ventas]));
+    const csv = filas.map(f => f.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(";")).join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+    a.download = "mas-vendidos-" + desde + "-al-" + hasta + ".csv"; a.click();
+  };
+  return (
+    <div className="fade" style={{ textAlign: "left" }}>
+      <div className="chart-card" style={{ marginBottom: 12 }}>
+        <div className="chart-head"><div className="chart-title">🏆 Más vendidos</div><div className="chart-meta">{datos && !datos.error ? "del " + fechaCorta(datos.desde) + " al " + fechaCorta(datos.hasta) : ""}</div></div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end", marginTop: 8 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: 12, color: p.textMuted }}>Periodo
+            <select style={sel} value={periodo} onChange={e => elegirPeriodo(e.target.value)}>{PERIODOS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          {periodo === "otro" && <>
+            <label style={{ display: "grid", gap: 4, fontSize: 12, color: p.textMuted }}>Desde<input type="date" style={sel} value={desde} onChange={e => e.target.value && setDesde(e.target.value)} /></label>
+            <label style={{ display: "grid", gap: 4, fontSize: 12, color: p.textMuted }}>Hasta<input type="date" style={sel} value={hasta} onChange={e => e.target.value && setHasta(e.target.value)} /></label>
+          </>}
+          <label style={{ display: "grid", gap: 4, fontSize: 12, color: p.textMuted }}>Mostrar
+            <select style={sel} value={limite} onChange={e => setLimite(parseInt(e.target.value))}>{[5, 10, 15, 20, 50].map(n => <option key={n} value={n}>Top {n}</option>)}</select></label>
+          <label style={{ display: "grid", gap: 4, fontSize: 12, color: p.textMuted }}>Proveedor
+            <select style={sel} value={proveedor} onChange={e => setProveedor(e.target.value)}>
+              <option value="">Todos</option>
+              {proveedores.slice().sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""))).map(pr => <option key={pr.id} value={pr.id}>{pr.nombre}</option>)}
+            </select></label>
+          <label style={{ display: "grid", gap: 4, fontSize: 12, color: p.textMuted }}>Ordenar por
+            <select style={sel} value={orden} onChange={e => setOrden(e.target.value)}><option value="unidades">Unidades vendidas</option><option value="monto">Plata vendida</option></select></label>
+          {!UN_SOLO_LOCAL && <div className="seg" role="group" aria-label="Local">
+            {[["todos", "Todos"], ["rg", nombreLocal(1)], ["ush", nombreLocal(2)]].map(([k, l]) => (
+              <button key={k} className={local === k ? "on" : ""} aria-pressed={local === k} onClick={() => setLocal(k)}>{l}</button>
+            ))}
+          </div>}
+          <div style={{ flex: 1 }} />
+          {lista.length > 0 && <button className="btn btn-g btn-sm" onClick={descargar}>⬇ Descargar</button>}
+        </div>
+      </div>
+      {!datos ? <div className="skel" style={{ height: 260 }} />
+        : datos.error ? <div className="empty">{datos.error}</div>
+        : !lista.length ? <div className="empty">No hay ventas en ese periodo{proveedor ? " para ese proveedor" : ""}.</div>
+        : <div className="chart-card">
+            {lista.map(x => {
+              const val = orden === "monto" ? x.monto : x.unidades;
+              return (
+                <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 4px", borderBottom: "1px solid " + p.border }}>
+                  <div style={{ width: 34, textAlign: "center", fontSize: x.puesto <= 3 ? 24 : 15, fontWeight: 700, color: p.textMuted, flex: "none" }}>{medalla(x.puesto)}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, color: p.text, fontSize: 14 }}>{x.nombre}</div>
+                    <div style={{ fontSize: 12, color: p.textMuted }}>{[x.marca, x.proveedor].filter(Boolean).join(" · ")}{!UN_SOLO_LOCAL ? " · stock " + nombreLocal(1) + " " + x.stock_rg + " / " + nombreLocal(2) + " " + x.stock_ush : " · stock " + x.stock_rg}</div>
+                    <div style={{ height: 6, borderRadius: 4, background: p.accentDim, marginTop: 6 }}><div style={{ width: Math.max(3, val / max * 100) + "%", height: "100%", borderRadius: 4, background: p.accent }} /></div>
+                  </div>
+                  <div style={{ textAlign: "right", flex: "none" }}>
+                    <div style={{ fontWeight: 700, color: p.text, fontSize: 15 }}>{orden === "monto" ? $(x.monto) : x.unidades + " u."}</div>
+                    <div style={{ fontSize: 12, color: p.textMuted }}>{orden === "monto" ? x.unidades + " u." : $(x.monto)}</div>
+                  </div>
+                </div>
+              );
+            })}
+            <div style={{ fontSize: 12, color: p.textMuted, marginTop: 8 }}>No cuenta ventas anuladas ni de prueba. La plata es lo que de verdad se cobró (con descuentos y promos).</div>
+          </div>}
+    </div>
+  );
+}
+
 function Rotacion({ localId, paletaActual }) {
   const p = paletaActual || PALETA_CLARA;
   const [tabLocal, setTabLocal] = useState(Number(localId) === 2 ? "ush" : "rg");
@@ -32123,6 +32224,7 @@ const NAV_SECTIONS = [
   { section: "ANÁLISIS DE INVENTARIO", color: "#5d6d7e", items: [
     { id: "salud-stock", icon: "🩺", label: "Salud del stock", k: "inventario revisar problemas negativo resumen diagnostico" },
     { id: "valorizacion", icon: "💰", label: "Valorización", k: "inventario plata mercaderia valor costo capital" },
+    { id: "mas-vendidos", icon: "🏆", label: "Más vendidos", k: "top ranking mas vendidos productos estrella proveedor periodo" },
     { id: "rotacion", icon: "♻️", label: "Rotación", k: "abc lentos parados liquidar" },
     { id: "inconsistencias", icon: "🔍", label: "Inconsistencias", k: "errores diferencias" },
     { id: "historial-ajustes", icon: "📝", label: "Historial de ajustes", k: "inventario ajustes cambios stock movimientos" }] },
@@ -48637,7 +48739,7 @@ function Usuarios({ usuario: usuarioActual, paletaActual }) {
     { grupo: "ANÁLISIS DE INVENTARIO", secciones: [
       ["Salud del stock", [["salud_stock.ver", "Ver la salud del stock (problemas para revisar)"]]],
       ["Valorización", [["valorizacion.ver", "Ver la valorización (plata en mercadería, incluye costos)"]]],
-      ["Rotación", [["rotacion.ver", "Ver la rotación (incluye costos)"]]],
+      ["Rotación", [["rotacion.ver", "Ver la rotación y los más vendidos (incluye costos)"]]],
       ["Inconsistencias", [["inconsistencias.ver", "Ver inconsistencias de stock"]]],
       ["Historial de ajustes", [["historial_ajustes.ver", "Ver el historial de ajustes de stock"]]] ] },
     { grupo: "CAJA", secciones: [
@@ -49902,7 +50004,7 @@ function AppWrapper() {
  const mapaModulos = {
       "pos": "pos.ver", "tienda-online": "tienda.ver", "presupuestos": "pos.ver", "mesas": "pos.ver", "cocina": "pos.ver", "agenda": "pos.ver", "pacientes": "pos.ver", "recordatorios": "pos.ver", "obras": "inventario.ver", "resumen-obras": "inventario.ver", "licitaciones": "inventario.ver", "stock-obras": "inventario.ver", "compras-obras": "compras.ver", "dashboard": "dashboard.ver",
       "ventas-online": "ventas_online.ver", "buscar-precio": "buscar_precio.ver", "cambio-devolucion": "cambios.ver",
-      "inventory": "inventario.ver", "rotacion": "rotacion.ver", "ordenes": "ordenes.ver", "inconsistencias": "inconsistencias.ver", "kits": "kits.ver", "etiquetas": "inventario.ver", "listas-precios": "inventario.ver", "stock-alertas": "inventario.ver", "traspasos": "inventario.ver", "valorizacion": "valorizacion.ver", "historial-ajustes": "historial_ajustes.ver", "salud-stock": "salud_stock.ver", "vencimientos": "inventario.ver", "insumos": "insumos.ver", "control-inv": "control_inv.ver", "config-insumos": "inventario.ver", "config-ticket": "inventario.ver",
+      "inventory": "inventario.ver", "rotacion": "rotacion.ver", "mas-vendidos": "rotacion.ver", "ordenes": "ordenes.ver", "inconsistencias": "inconsistencias.ver", "kits": "kits.ver", "etiquetas": "inventario.ver", "listas-precios": "inventario.ver", "stock-alertas": "inventario.ver", "traspasos": "inventario.ver", "valorizacion": "valorizacion.ver", "historial-ajustes": "historial_ajustes.ver", "salud-stock": "salud_stock.ver", "vencimientos": "inventario.ver", "insumos": "insumos.ver", "control-inv": "control_inv.ver", "config-insumos": "inventario.ver", "config-ticket": "inventario.ver",
       "compras": "compras.ver", "reclamos-proveedores": "compras.ver",
       "clients": "clientes.ver", "cuenta-corriente": "clientes.ver", "pedidos": "pedidos.ver", "fidelizacion": "fidelizacion.ver", "tareas": "tareas.ver",
       "finance": "finanzas.flujo", "balance-anual": "finanzas.flujo", "agenda-pagos": "agenda_pagos.ver", "decisiones": "decisiones.ver", "gerente": "gerente.ver", "comprobantes": "comprobantes.ver",
@@ -49995,6 +50097,7 @@ function AppWrapper() {
     if (id === "balance-anual") return <Finanzas key="balance-anual" localId={local.id} usuario={usuario} paletaActual={paletaActual} tabInicial="anual" />;
     if (id === "decisiones") return <TuGerente localId={local.id} usuario={usuario} paletaActual={paletaActual} tabInicial="decisiones" />;
     if (id === "gerente") return <TuGerente localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
+    if (id === "mas-vendidos") return <MasVendidos localId={local.id} paletaActual={paletaActual} />;
     if (id === "rotacion") return <Rotacion localId={local.id} paletaActual={paletaActual} />;
     if (id === "calculadoras") return <Calculadoras usuario={usuario} paletaActual={paletaActual} />;
     if (id === "comprobantes") return <Comprobantes localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
