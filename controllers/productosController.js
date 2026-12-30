@@ -1,4 +1,7 @@
 const pool = require('../config/database');
+const { quien } = require('../lib/quien');
+// Quien pide, aprueba o hace un ajuste sale de la sesion (antes se usaba lo que mandaba la pantalla)
+const conQuien = async (req) => { const yo = await quien(req); req.body = req.body || {}; req.body.usuario_id = yo.id; req.body.usuario_nombre = yo.nombre; };
 const { IMPORTE_VI, SUBTOTAL_VI } = require('../lib/importeReal');
 const { porNegocio } = require('../lib/contexto');
 const liquidacion = require('../lib/liquidacion');
@@ -253,6 +256,7 @@ const solicitarAjuste = async (req, res) => {
   try {
     await asegurarSolicitudes(pool);
     const { id } = req.params;
+    await conQuien(req);
     const { modo, valor, motivo, usuario_id, usuario_nombre, local_id } = req.body;
     if (!motivo || !String(motivo).trim()) return res.status(400).json({ error: 'El motivo del ajuste es obligatorio' });
     const v = parseInt(valor);
@@ -286,6 +290,7 @@ const resolverAjuste = async (req, res) => {
   try {
     await asegurarSolicitudes(client);
     const { id } = req.params;
+    await conQuien(req);
     const { aprobar, usuario_id, usuario_nombre, nota } = req.body;
     if (!(await puedeAjustar(client, usuario_id))) return res.status(403).json({ error: 'No tenés permiso para aprobar ajustes de stock' });
     await client.query('BEGIN');
@@ -334,19 +339,20 @@ const ajustarStock = async (req, res) => {
   try {
     await client.query('BEGIN');
     const { id } = req.params;
+    await conQuien(req);
     const { modo, valor, motivo, usuario_id, usuario_nombre, local_id } = req.body;
 
     if (!motivo || !motivo.trim()) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'El motivo del ajuste es obligatorio' });
     }
-    if (usuario_id && !(await puedeAjustar(client, usuario_id))) {
+    if (!(await puedeAjustar(client, usuario_id))) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'No tenés permiso para ajustar stock: pedí autorización', sin_permiso: true });
     }
 
     const colStock = (local_id === 2 || local_id === '2') ? 'stock_ush' : 'stock_rg';
-    const prodRes = await client.query(`SELECT ${colStock} AS stock_local FROM productos WHERE id = $1`, [id]);
+    const prodRes = await client.query(`SELECT ${colStock} AS stock_local FROM productos WHERE id = $1 FOR UPDATE`, [id]);
     if (prodRes.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Producto no encontrado' });

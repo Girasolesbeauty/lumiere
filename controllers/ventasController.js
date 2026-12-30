@@ -1,4 +1,5 @@
 const pool = require('../config/database');
+const { quien } = require('../lib/quien');
 const { IMPORTE_VI, SUBTOTAL_VI } = require('../lib/importeReal');
 const { esVentaWeb } = require('../lib/tiendaWeb');
 const cuponesLib = require('../lib/cupones');
@@ -166,9 +167,21 @@ const create = async (req, res) => {
     const {
       cliente_id, tipo_factura, items, descuento, canal, cupon_codigo, local_id,
       medio_pago_id, medio_pago_nombre, total_con_interes, es_preventa, nombre_preventa,
-      usuario_id, usuario_nombre, inicio_venta, duracion_segundos, monto_gift_card, insumos_usados, pagos, referencia,
+      inicio_venta, duracion_segundos, monto_gift_card, insumos_usados, pagos, referencia,
       justificaciones_stock, monto_sena, sena_referencia, sena_pagos } = req.body;
     let { sena_medio_pago_id, sena_medio_pago_nombre } = req.body;
+    // Quien vende sale de la sesion: no se puede cargar una venta a nombre de otra persona
+    const yo = await quien(req, client);
+    const usuario_id = yo.id || req.body.usuario_id || null, usuario_nombre = yo.nombre || req.body.usuario_nombre || null;
+
+    // Cada renglon tiene que tener una cantidad positiva y entera: una cantidad negativa
+    // SUMARIA stock y restaria plata (se podria usar para tapar un faltante)
+    for (const item of (Array.isArray(items) ? items : [])) {
+      if (!item.producto_id) continue; // renglon libre (sin producto): no mueve stock
+      const c = Number(item.cantidad);
+      if (!Number.isInteger(c) || c <= 0 || c > 10000) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Revisá las cantidades: tienen que ser números enteros mayores a 0' }); }
+      item.cantidad = c;
+    }
 
     let subtotal = 0;
     for (const item of items) {

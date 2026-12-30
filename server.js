@@ -41,6 +41,8 @@ app.get('/api/version', (req, res) => res.json({ commit: process.env.RAILWAY_GIT
 
 // Todo /api pide haber iniciado sesion (salvo el login y el portal de clientes)
 app.use('/api', require('./middleware/auth'));
+app.use('/api', require('./lib/stockRegistro').asegurar); // registro automatico de cada movimiento de stock
+app.use('/api/movimientos-stock', require('./routes/movimientos-stock'));
 
 // Rutas
 app.use('/api/auth', require('./routes/auth'));

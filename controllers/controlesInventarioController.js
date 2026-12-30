@@ -1,5 +1,6 @@
 const pool = require('../config/database');
 const { porNegocio } = require('../lib/contexto');
+const { quien, esJefe } = require('../lib/quien');
 
 // Columnas que se agregaron despues (se crean solas la primera vez)
 const columnasListas = porNegocio(false);
@@ -15,7 +16,42 @@ const asegurarColumnas = async (db) => {
   await db.query('ALTER TABLE controles_inventario_items ADD COLUMN IF NOT EXISTS explicacion TEXT');
   await db.query('ALTER TABLE controles_inventario_items ADD COLUMN IF NOT EXISTS explicado_por TEXT');
   await db.query('ALTER TABLE controles_inventario_items ADD COLUMN IF NOT EXISTS explicado_en TIMESTAMP');
+  // Cartel para la duenia con lo que se perdio en cada control: cuando lo ve, queda marcado.
+  // La primera vez, los controles viejos se marcan como vistos (el cartel es solo para los nuevos).
+  const hay = (await db.query(`SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'controles_inventario' AND column_name = 'aviso_visto_en'`)).rows.length;
+  if (!hay) {
+    await db.query('ALTER TABLE controles_inventario ADD COLUMN IF NOT EXISTS aviso_visto_en TIMESTAMP');
+    await db.query(`UPDATE controles_inventario SET aviso_visto_en = NOW() WHERE estado = 'finalizado' AND aviso_visto_en IS NULL`);
+  }
   columnasListas.set(true);
+};
+
+// Controles terminados que la duenia todavia no vio, con cuanto se perdio en faltantes.
+// Solo lo ve el jefe (se controla con la sesion): a las vendedoras les devuelve una lista vacia.
+const avisosJefe = async (req, res) => {
+  try {
+    const yo = await quien(req);
+    if (yo.solo_lectura || !(await esJefe(req))) return res.json([]);
+    try { await asegurarColumnas(pool); } catch (e) {}
+    const r = await pool.query(`SELECT c.id, c.local_id, c.usuario_nombre, c.finalizado_en, c.tipo, c.filtro_valor, c.ajustar_stock,
+        COALESCE(c.valor_faltante, 0) AS valor_faltante, COALESCE(c.unidades_faltantes, 0) AS unidades_faltantes,
+        COALESCE(c.valor_sobrante, 0) AS valor_sobrante, COALESCE(c.unidades_sobrantes, 0) AS unidades_sobrantes, c.items_faltantes,
+        (SELECT COUNT(*) FROM controles_inventario_items i WHERE i.control_id = c.id)::int AS total_items,
+        (SELECT json_agg(x) FROM (SELECT i.producto_nombre, i.diferencia, ABS(i.diferencia) * COALESCE(i.costo_unitario, 0) AS valor, i.motivo, i.explicacion
+           FROM controles_inventario_items i WHERE i.control_id = c.id AND i.diferencia < 0
+           ORDER BY ABS(i.diferencia) * COALESCE(i.costo_unitario, 0) DESC LIMIT 8) x) AS faltantes
+      FROM controles_inventario c
+      WHERE c.estado = 'finalizado' AND c.aviso_visto_en IS NULL AND c.finalizado_en > NOW() - INTERVAL '60 days'
+      ORDER BY c.finalizado_en ASC LIMIT 10`);
+    res.json(r.rows);
+  } catch (e) { res.json([]); }
+};
+const avisoVisto = async (req, res) => {
+  try {
+    if ((await quien(req)).solo_lectura || !(await esJefe(req))) return res.status(403).json({ error: 'Solo el jefe' });
+    await pool.query('UPDATE controles_inventario SET aviso_visto_en = NOW() WHERE id = $1', [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 };
 
 const limpiarTexto = (v, max) => String(v === null || v === undefined ? '' : v).trim().slice(0, max);
@@ -227,7 +263,9 @@ const finalizarControl = async (req, res) => {
   try {
     await client.query('BEGIN');
     const { id } = req.params;
-    const { ajustar_stock, usuario_id, usuario_nombre, notas } = req.body;
+    const { ajustar_stock, notas } = req.body;
+    const yo = await quien(req, client);
+    const usuario_id = yo.id || req.body.usuario_id || null, usuario_nombre = yo.nombre || req.body.usuario_nombre || null;
 
     try { await asegurarColumnas(client); } catch (e) {}
     const cRes = await client.query('SELECT * FROM controles_inventario WHERE id = $1 FOR UPDATE', [id]);
@@ -282,7 +320,6 @@ const finalizarControl = async (req, res) => {
            WHERE id = $2 RETURNING ${colStock} AS nuevo`,
           [it.diferencia, it.producto_id]
         );
-        await client.query('UPDATE productos SET stock = COALESCE(stock_rg, 0) + COALESCE(stock_ush, 0) WHERE id = $1', [it.producto_id]);
         const nuevo = upd.rows[0] ? upd.rows[0].nuevo : null;
         const anterior = ant.rows[0] ? Number(ant.rows[0].ant) : null;
         try {
@@ -682,4 +719,4 @@ const cancelarControl = async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
 };
 
-module.exports = { getControles, getConfig, guardarConfig, crearControl, getControl, contarItem, finalizarControl, cancelarControl, explicarItem, explicarVarios, informeFaltantes, diagnosticoStock, historiaProducto };
+module.exports = { avisosJefe, avisoVisto, getControles, getConfig, guardarConfig, crearControl, getControl, contarItem, finalizarControl, cancelarControl, explicarItem, explicarVarios, informeFaltantes, diagnosticoStock, historiaProducto };

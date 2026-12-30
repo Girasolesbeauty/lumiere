@@ -18,6 +18,15 @@ function rutaLibre(req) {
   return false;
 }
 
+// Quien hace el pedido y desde donde, para el registro automatico de movimientos de stock
+// (la base de datos lo anota sola en cada cambio, ver lib/stockRegistro.js). Las consultas
+// (GET) no cambian stock: se anotan juntas para no repetir el aviso a la base en cada pedido.
+function quienDe(req) {
+  const id = req.usuario && req.usuario.id != null ? req.usuario.id : '';
+  const ruta = req.method === 'GET' ? 'GET' : (req.method + ' ' + (req.originalUrl || req.path || '').split('?')[0]).slice(0, 200);
+  return id + '|' + ruta;
+}
+
 module.exports = function exigirSesion(req, res, next) {
   if (rutaLibre(req)) return next();
   const cab = req.headers.authorization || '';
@@ -34,7 +43,7 @@ module.exports = function exigirSesion(req, res, next) {
         if (!neg) return res.status(401).json({ error: 'La llave no es válida', sesion: true });
         req.negocio = neg;
         req.usuario = { id: 0, rol: 'jefe', rol_id: 1, neg: neg.id, nombre: 'Llave: ' + ll.nombre, solo_lectura: true, llave_id: ll.id };
-        enNegocio({ id: neg.id, schema: neg.schema }, next);
+        enNegocio({ id: neg.id, schema: neg.schema, quien: quienDe(req) }, next);
       });
     }).catch((e) => { console.error('[llave]', e.message); res.status(500).json({ error: 'No se pudo verificar la llave' }); });
   }
@@ -57,7 +66,7 @@ module.exports = function exigirSesion(req, res, next) {
     if (estado === 'vencido' && req.method !== 'GET' && req.path !== '/auth/terminos/aceptar' && !req.path.startsWith('/pagos/')) {
       return res.status(402).json({ error: 'Tu prueba gratis terminó. Podés seguir viendo tus datos; para volver a cargar y vender hay que activar la cuenta. Escribinos a hola@sistemalumiere.com', prueba_vencida: true });
     }
-    enNegocio({ id: neg.id, schema: neg.schema }, next);
+    enNegocio({ id: neg.id, schema: neg.schema, quien: quienDe(req) }, next);
   }).catch((e) => {
     console.error('[sesion] no se pudo leer el negocio:', e.message);
     res.status(500).json({ error: 'No pudimos abrir tu negocio. Probá de nuevo en un momento.' });
