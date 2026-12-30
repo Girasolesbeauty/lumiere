@@ -44139,7 +44139,7 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
 
 
 // Transferencias de la rifa por confirmar (lo usan las chicas del local, aparte de Pedidos)
-function TransferenciasRifa({ temaPal, avisar }) {
+function TransferenciasRifa({ temaPal, avisar, esDuena }) {
   const tp = temaPal || PALETA_CLARA;
   const [rifas, setRifas] = useState(null);
   const [haciendo, setHaciendo] = useState(null);
@@ -44161,6 +44161,13 @@ function TransferenciasRifa({ temaPal, avisar }) {
       avisar(true, ok ? "✓ Pago confirmado: " + c.nombre + " ya está participando" : "Compra cancelada: los números quedaron libres");
       cargar();
     } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+    setHaciendo(null);
+  };
+  const deshacer = async (c) => {
+    if (!window.confirm("¿Deshacer la confirmación del pago de " + c.nombre + " (números " + c.nums.map(pad).join(", ") + ")?\n\nLa compra vuelve a \"Por confirmar\": los números siguen guardados para ella hasta que vuelva a vencer el plazo.")) return;
+    setHaciendo(c.pedido_id);
+    try { await API.put("/tienda/rifas/pedidos/" + c.pedido_id + "/deshacer-pago"); avisar(true, "Listo: la compra de " + c.nombre + " volvió a Por confirmar"); cargar(); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo deshacer"); }
     setHaciendo(null);
   };
   const wa = (c) => { const d = String(c.telefono || "").replace(/\D/g, ""); return d ? "https://wa.me/" + (d.startsWith("54") ? d : "54" + d) + "?text=" + encodeURIComponent("¡Hola " + String(c.nombre).split(" ")[0] + "! Te escribimos de la rifa \"" + r.titulo + "\" por tus números " + c.nums.map(pad).join(", ") + ". ") : null; };
@@ -44192,8 +44199,8 @@ function TransferenciasRifa({ temaPal, avisar }) {
       {hechas.length > 0 && <>
         <div style={{ fontSize: 13, fontWeight: 800, margin: "18px 0 8px" }}>✓ Confirmadas</div>
         <div className="card" style={{ padding: 0, overflowX: "auto" }}><table className="tbl" style={{ width: "100%", fontSize: 12.5 }}>
-          <thead><tr><th>Clienta</th><th>Números</th><th>Monto</th><th>Confirmado</th></tr></thead>
-          <tbody>{hechas.map(c => { const m = String(c.nota || "").match(/Pago confirmado por (.+?) el (\d\d\/\d\d \d\d:\d\d)/); return <tr key={c.pedido_id}><td>{c.nombre}</td><td>{c.nums.map(pad).join(", ")}</td><td>{fmt(c.nums.length * r.precio_numero)}</td><td>{m ? m[1] + " · " + m[2] : c.pago === "mp" ? "Mercado Pago (solo)" : "—"}</td></tr>; })}</tbody>
+          <thead><tr><th>Clienta</th><th>Números</th><th>Monto</th><th>Confirmado</th>{esDuena && <th></th>}</tr></thead>
+          <tbody>{hechas.map(c => { const m = String(c.nota || "").match(/Pago confirmado por (.+?) el (\d\d\/\d\d \d\d:\d\d)/); return <tr key={c.pedido_id}><td>{c.nombre}</td><td>{c.nums.map(pad).join(", ")}</td><td>{fmt(c.nums.length * r.precio_numero)}</td><td>{m ? m[1] + " · " + m[2] : c.pago === "mp" ? "Mercado Pago (solo)" : "—"}</td>{esDuena && <td><button className="btn btn-sm" disabled={haciendo === c.pedido_id} onClick={() => deshacer(c)} title="Si lo confirmaste por error">↩ Deshacer</button></td>}</tr>; })}</tbody>
         </table></div>
       </>}
     </div>
@@ -47499,7 +47506,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
       })()}
       {tab === "ofertas" && esDuenaT && (productos ? <OfertasTienda cfg={cfg} productos={productos} temaPal={temaPal} avisar={avisar} esJefe={esJefeT} onGuardado={cargarCfg} urlTienda={url} /> : <div className="skel" style={{ height: 200 }} />)}
       {tab === "rutinas" && esDuenaT && (productos ? <RutinasLocalAdmin cfg={cfg} productos={productos} temaPal={temaPal} avisar={avisar} esJefe={esJefeT} onGuardado={cargarCfg} urlTienda={url} /> : <div className="skel" style={{ height: 200 }} />)}
-      {tab === "transferencias" && <TransferenciasRifa temaPal={temaPal} avisar={avisar} />}
+      {tab === "transferencias" && <TransferenciasRifa temaPal={temaPal} avisar={avisar} esDuena={esDuenaT} />}
       {tab === "rifa" && esDuenaT && <RifaTienda temaPal={temaPal} avisar={avisar} urlTienda={url} />}
       {tab === "regalos" && esDuenaT && <RegalosTienda cfg={cfg} pedidos={pedidos} temaPal={temaPal} avisar={avisar} urlTienda={url} esJefe={esJefeT} onGuardado={cargarCfg} />}
       {tab === "resenas" && <ResenasTienda temaPal={temaPal} avisar={avisar} urlTienda={url} nombreTienda={cfg?.titulo} esJefe={esJefeT} alCambiar={setResPend} />}

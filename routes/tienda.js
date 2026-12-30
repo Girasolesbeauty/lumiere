@@ -1398,6 +1398,27 @@ router.put('/rifas/:id', async (req, res) => {
     res.json(await rifaAdmin((await pool.query('SELECT * FROM tienda_rifas WHERE id = $1', [r.id])).rows[0]));
   } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo guardar la rifa' }); }
 });
+// Deshacer la confirmacion de pago de una compra de la rifa (si se confirmo por error). Solo la duenia y antes del sorteo.
+router.put('/rifas/pedidos/:pid/deshacer-pago', async (req, res) => {
+  const yo = await soloJefe(req, res); if (!yo) return;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const p = (await client.query(`SELECT * FROM tienda_pedidos WHERE id = $1 AND tipo = 'rifa' FOR UPDATE`, [parseInt(req.params.pid) || 0])).rows[0];
+    if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No se encontró esa compra de la rifa' }); }
+    if (!p.pagado || p.estado === 'cancelado') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Esa compra no está marcada como pagada' }); }
+    const r = (await client.query('SELECT estado FROM tienda_rifas WHERE id = $1 FOR UPDATE', [p.rifa_id])).rows[0];
+    if (!r || r.estado === 'sorteada') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'La rifa ya se sorteó: el pago no se puede deshacer' }); }
+    const c = await tienda.leerConfig();
+    const horas = Math.min(48, Math.max(1, parseInt(c.horas_reserva) || 24));
+    await client.query(`UPDATE tienda_pedidos SET pagado = FALSE, pagado_en = NULL, estado = 'pendiente_pago', vence_en = NOW() + ($2 || ' hours')::interval, actualizado_en = NOW(),
+        nota = TRIM(regexp_replace(COALESCE(nota, ''), ' · ✓ Pago confirmado por [^·]*', '', 'g') || ' · ↩ Pago deshecho por ' || $3 || ' el ' || to_char(NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires', 'DD/MM HH24:MI'))
+      WHERE id = $1`, [p.id, String(horas), yo.nombre || 'la dueña']);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); console.error('[rifa deshacer]', e.message); res.status(500).json({ error: 'No se pudo deshacer el pago' }); }
+  finally { client.release(); }
+});
 router.post('/rifas/:id/sortear', async (req, res) => {
   try {
     const yo = await soloJefe(req, res); if (!yo) return;
