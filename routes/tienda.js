@@ -752,7 +752,7 @@ router.post('/pedidos/:id/reactivar', async (req, res) => {
       if (!rf || rf.estado === 'sorteada') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'La rifa ya se sorteó: devolvele la plata' }); }
       if (pago === 'retiro') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Elegí con qué pagó' }); }
       await rifas.liberar(client, rf.id);
-      const nums = (String(p.nota || '').match(/\d+/g) || []).map(Number).filter(n => n >= 1 && n <= rf.cantidad);
+      const nums = rifas.numerosDeNota(p.nota).filter(n => n >= 1 && n <= rf.cantidad);
       const tomados = (await client.query('SELECT numero FROM tienda_rifa_numeros WHERE rifa_id = $1 AND numero = ANY($2) AND pedido_id <> $3', [rf.id, nums, p.id])).rows.map(x => x.numero);
       if (!nums.length || tomados.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: tomados.length ? 'Los números ' + tomados.join(', ') + ' ya los compró otra persona: devolvele la plata o que elija otros' : 'No se encontraron los números de esta compra' }); }
       for (const n of nums) await client.query('INSERT INTO tienda_rifa_numeros (rifa_id, numero, pedido_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [rf.id, n, p.id]);
@@ -1337,7 +1337,11 @@ async function rifaAdmin(r) {
   const pub = await rifasLib.publica(r);
   let ganador = null;
   if (r.ganador_pedido_id) ganador = (await pool.query('SELECT id, codigo, nombre, telefono FROM tienda_pedidos WHERE id = $1', [r.ganador_pedido_id])).rows[0] || null;
-  return { ...r, precio_numero: Number(r.precio_numero), numeros: nums, recaudado: nums.filter(x => x.pagado).length * Number(r.precio_numero),
+  // Compras que vencieron o se cancelaron hace poco (por si la clienta transfirio tarde)
+  const vencidas = (await pool.query(`SELECT id AS pedido_id, codigo, nombre, telefono, nota, total, motivo, actualizado_en, creado_en FROM tienda_pedidos
+    WHERE rifa_id = $1 AND tipo = 'rifa' AND estado = 'cancelado' AND COALESCE(actualizado_en, creado_en) > NOW() - INTERVAL '3 days' ORDER BY COALESCE(actualizado_en, creado_en) DESC LIMIT 40`, [r.id]).catch(() => ({ rows: [] }))).rows
+    .map(x => ({ ...x, total: Number(x.total), nums: rifasLib.numerosDeNota(x.nota) }));
+  return { ...r, precio_numero: Number(r.precio_numero), numeros: nums, vencidas, recaudado: nums.filter(x => x.pagado).length * Number(r.precio_numero),
     pendientes: nums.filter(x => !x.pagado).length, producto: pub.producto, ganador };
 }
 router.get('/rifas', async (req, res) => {
@@ -1361,7 +1365,7 @@ const datosRifa = (b) => {
   const f = b.sorteo_en ? new Date(b.sorteo_en) : null;
   if (b.sorteo_en && isNaN(f)) throw new Error('Revisá la fecha del sorteo');
   return { titulo, texto: String(b.texto || '').trim().slice(0, 600) || null, producto_id: parseInt(b.producto_id) || null, premio: String(b.premio || '').trim().slice(0, 120) || null,
-    precio, cantidad, max, sorteo_en: f, acepta_mp: b.acepta_mp === true };
+    precio, cantidad, max, sorteo_en: f, acepta_mp: b.acepta_mp === true, minutos_pago: Math.min(2880, Math.max(5, parseInt(b.minutos_pago) || 10)) };
 };
 router.post('/rifas', async (req, res) => {
   try {
@@ -1370,8 +1374,8 @@ router.post('/rifas', async (req, res) => {
     let d; try { d = datosRifa(req.body || {}); } catch (e) { return res.status(400).json({ error: e.message }); }
     const abiertas = (await pool.query(`SELECT 1 FROM tienda_rifas WHERE estado IN ('borrador', 'activa', 'cerrada')`)).rows.length;
     if (abiertas) return res.status(400).json({ error: 'Ya hay una rifa sin sortear: terminala antes de armar otra' });
-    const r = (await pool.query(`INSERT INTO tienda_rifas (titulo, texto, producto_id, premio, precio_numero, cantidad, max_por_clienta, sorteo_en, acepta_mp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, d.acepta_mp])).rows[0];
+    const r = (await pool.query(`INSERT INTO tienda_rifas (titulo, texto, producto_id, premio, precio_numero, cantidad, max_por_clienta, sorteo_en, acepta_mp, minutos_pago) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, d.acepta_mp, d.minutos_pago])).rows[0];
     res.status(201).json(await rifaAdmin(r));
   } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo crear la rifa' }); }
 });
@@ -1392,8 +1396,8 @@ router.put('/rifas/:id', async (req, res) => {
       const vendidos = (await pool.query(`SELECT COUNT(*)::int AS n, COALESCE(MAX(numero), 0) AS mx FROM tienda_rifa_numeros n JOIN tienda_pedidos p ON p.id = n.pedido_id WHERE n.rifa_id = $1 AND p.estado <> 'cancelado'`, [r.id])).rows[0];
       if (vendidos.n > 0 && d.precio !== Math.round(Number(r.precio_numero))) return res.status(400).json({ error: 'Ya hay números vendidos: el precio no se puede cambiar' });
       if (d.cantidad < vendidos.mx) return res.status(400).json({ error: 'Ya se vendió el número ' + vendidos.mx + ': no podés tener menos números que eso' });
-      await pool.query(`UPDATE tienda_rifas SET titulo=$1, texto=$2, producto_id=$3, premio=$4, precio_numero=$5, cantidad=$6, max_por_clienta=$7, sorteo_en=$8, acepta_mp=$10 WHERE id=$9`,
-        [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, r.id, d.acepta_mp]);
+      await pool.query(`UPDATE tienda_rifas SET titulo=$1, texto=$2, producto_id=$3, premio=$4, precio_numero=$5, cantidad=$6, max_por_clienta=$7, sorteo_en=$8, acepta_mp=$10, minutos_pago=$11 WHERE id=$9`,
+        [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, r.id, d.acepta_mp, d.minutos_pago]);
     }
     res.json(await rifaAdmin((await pool.query('SELECT * FROM tienda_rifas WHERE id = $1', [r.id])).rows[0]));
   } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo guardar la rifa' }); }
@@ -1409,9 +1413,9 @@ router.put('/rifas/pedidos/:pid/deshacer-pago', async (req, res) => {
     if (!p.pagado || p.estado === 'cancelado') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Esa compra no está marcada como pagada' }); }
     const r = (await client.query('SELECT estado FROM tienda_rifas WHERE id = $1 FOR UPDATE', [p.rifa_id])).rows[0];
     if (!r || r.estado === 'sorteada') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'La rifa ya se sorteó: el pago no se puede deshacer' }); }
-    const c = await tienda.leerConfig();
-    const horas = Math.min(48, Math.max(1, parseInt(c.horas_reserva) || 24));
-    await client.query(`UPDATE tienda_pedidos SET pagado = FALSE, pagado_en = NULL, estado = 'pendiente_pago', vence_en = NOW() + ($2 || ' hours')::interval, actualizado_en = NOW(),
+    const rr = (await client.query('SELECT minutos_pago FROM tienda_rifas WHERE id = $1', [p.rifa_id])).rows[0];
+    const horas = rifasLib.minutosPago(rr);
+    await client.query(`UPDATE tienda_pedidos SET pagado = FALSE, pagado_en = NULL, estado = 'pendiente_pago', vence_en = NOW() + ($2 || ' minutes')::interval, actualizado_en = NOW(),
         nota = TRIM(regexp_replace(COALESCE(nota, ''), ' · ✓ Pago confirmado por [^·]*', '', 'g') || ' · ↩ Pago deshecho por ' || $3 || ' el ' || to_char(NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires', 'DD/MM HH24:MI'))
       WHERE id = $1`, [p.id, String(horas), yo.nombre || 'la dueña']);
     await client.query('COMMIT');

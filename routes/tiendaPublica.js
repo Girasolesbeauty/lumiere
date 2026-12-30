@@ -800,10 +800,10 @@ router.post('/:slug/rifa/comprar', async (req, res) => {
     const locales = (await client.query('SELECT id FROM locales WHERE COALESCE(activo, TRUE) ORDER BY id').catch(() => ({ rows: [{ id: 1 }] }))).rows.map(x => x.id);
     const localId = locales.includes(Number(b.local_id)) ? Number(b.local_id) : (locales[0] || 1);
     const codigo = crypto.randomBytes(4).toString('hex').toUpperCase();
-    const horas = pago === 'transferencia' ? Math.min(48, Math.max(1, parseInt(c.horas_reserva) || 24)) : tienda.horasPagoOnline(c);
+    const minutos = pago === 'transferencia' ? rifas.minutosPago(reserva.rifa) : Math.round(tienda.horasPagoOnline(c) * 60);
     pedido = (await client.query(`INSERT INTO tienda_pedidos (codigo, cliente_id, nombre, telefono, email, entrega, local_id, pago, subtotal, total, estado, stock_apartado, vence_en, tipo, rifa_id, nota)
-      VALUES ($1, $2, $3, $4, $5, 'rifa', $6, $7, $8, $8, 'pendiente_pago', FALSE, NOW() + ($9 || ' hours')::interval, 'rifa', $10, $11) RETURNING *`,
-      [codigo, clienteId, nombre, telefono, email, localId, pago, reserva.total, String(horas), reserva.rifa.id, '🎟️ Rifa: números ' + reserva.lista.join(', ')])).rows[0];
+      VALUES ($1, $2, $3, $4, $5, 'rifa', $6, $7, $8, $8, 'pendiente_pago', FALSE, NOW() + ($9 || ' minutes')::interval, 'rifa', $10, $11) RETURNING *`,
+      [codigo, clienteId, nombre, telefono, email, localId, pago, reserva.total, String(minutos), reserva.rifa.id, '🎟️ Rifa: números ' + reserva.lista.join(', ')])).rows[0];
     for (const n of reserva.lista) await client.query('INSERT INTO tienda_rifa_numeros (rifa_id, numero, pedido_id) VALUES ($1, $2, $3)', [reserva.rifa.id, n, pedido.id]);
     await client.query('COMMIT');
   } catch (e) {
