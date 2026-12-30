@@ -51,7 +51,14 @@ router.get('/config', async (req, res) => {
     const neg = (await pool.query('SELECT nombre_negocio FROM configuracion_negocio LIMIT 1').catch(() => ({ rows: [] }))).rows[0] || {};
     const sugerido = String(neg.nombre_negocio || 'mi-tienda').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'mi-tienda';
     const dominio = await tienda.dominioDe(req.negocio ? req.negocio.id : 1).catch(() => null);
-    res.json({ ...c, logo_original: Number(req.negocio ? req.negocio.id : 1) === 1 ? '/logos/girasoles-logo.svg' : null, ayuda_pago: tienda.ayudaPagoDe(c), ruleta: tienda.ruletaDe(c), amigo_invisible: tienda.amigoDe(c), preventa: tienda.preventaDe(c), misiones: misiones.misionesDe(c), misiones_tipos: misiones.TIPOS, rutinas: tienda.rutinasDe(c), referidos: tienda.referidosDe(c), puntos_dia: tienda.puntosDiaDe(c), legales: tienda.legalesDe(c), ofertas: tienda.ofertasDe(c), regalos: tienda.regalosDe(c), links: tienda.linksDe(c), muestras: tienda.muestrasDe(c), cumple: tienda.cumpleDe(c), express: tienda.expressDe(c), diagnostico: tienda.diagnosticoDe(c), packs: tienda.packsDe(c), regalos_hoy: tienda.temaRegaloHoy(tienda.regalosDe(c)), mp_conectado: mp, slug_sugerido: sugerido, dominio: dominio || '' });
+    let rifaInfo = {};
+    try {
+      await require('../lib/rifas').asegurar();
+      const rr = (await pool.query(`SELECT r.id, (SELECT COUNT(DISTINCT p.id) FROM tienda_pedidos p WHERE p.rifa_id = r.id AND p.tipo = 'rifa' AND NOT p.pagado AND p.estado <> 'cancelado') AS pend
+        FROM tienda_rifas r WHERE r.estado IN ('activa', 'cerrada') ORDER BY r.id DESC LIMIT 1`)).rows[0];
+      if (rr) rifaInfo = { rifa_activa: true, rifa_pendientes: Number(rr.pend) || 0 };
+    } catch (e) {}
+    res.json({ ...c, ...rifaInfo, logo_original: Number(req.negocio ? req.negocio.id : 1) === 1 ? '/logos/girasoles-logo.svg' : null, ayuda_pago: tienda.ayudaPagoDe(c), ruleta: tienda.ruletaDe(c), amigo_invisible: tienda.amigoDe(c), preventa: tienda.preventaDe(c), misiones: misiones.misionesDe(c), misiones_tipos: misiones.TIPOS, rutinas: tienda.rutinasDe(c), referidos: tienda.referidosDe(c), puntos_dia: tienda.puntosDiaDe(c), legales: tienda.legalesDe(c), ofertas: tienda.ofertasDe(c), regalos: tienda.regalosDe(c), links: tienda.linksDe(c), muestras: tienda.muestrasDe(c), cumple: tienda.cumpleDe(c), express: tienda.expressDe(c), diagnostico: tienda.diagnosticoDe(c), packs: tienda.packsDe(c), regalos_hoy: tienda.temaRegaloHoy(tienda.regalosDe(c)), mp_conectado: mp, slug_sugerido: sugerido, dominio: dominio || '' });
   } catch (e) { res.status(500).json({ error: 'No se pudo cargar la configuración' }); }
 });
 
@@ -695,7 +702,12 @@ router.put('/pedidos/:id/estado', async (req, res) => {
       const otro = ['transferencia', 'mp', 'gocuotas'].includes(req.body && req.body.pago) ? req.body.pago : null;
       await pool.query(`UPDATE tienda_pedidos SET pagado = TRUE, pagado_en = COALESCE(pagado_en, NOW()), estado = CASE WHEN estado = 'pendiente_pago' THEN 'confirmado' ELSE estado END, vence_en = NULL,
         pago = COALESCE($2, pago), pago_rechazo = CASE WHEN $2::text IS NULL THEN pago_rechazo ELSE NULL END, actualizado_en = NOW() WHERE id = $1`, [p.id, otro]);
-      if (p.tipo === 'rifa') await require('../lib/rifas').alPagar(p.id);
+      if (p.tipo === 'rifa') {
+        // Queda anotado quien confirmo la transferencia
+        const yo = await quienSesion(req);
+        await pool.query(`UPDATE tienda_pedidos SET nota = TRIM(COALESCE(nota, '') || ' · ✓ Pago confirmado por ' || $2 || ' el ' || to_char(NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires', 'DD/MM HH24:MI')) WHERE id = $1`, [p.id, yo.nombre || 'Local']).catch(() => {});
+        await require('../lib/rifas').alPagar(p.id);
+      }
     } else if (estado === 'paga_retiro') {
       // Le rechazaron el pago online y queda en pagar en el local al retirarlo (reservado el tiempo de siempre)
       if (p.pagado) return res.status(400).json({ error: 'Ese pedido ya está pagado' });
@@ -1320,7 +1332,7 @@ const soloJefe = async (req, res) => {
 async function rifaAdmin(r) {
   if (!r) return null;
   await rifasLib.liberar(pool, r.id);
-  const nums = (await pool.query(`SELECT n.numero, p.id AS pedido_id, p.codigo, p.nombre, p.telefono, p.pagado, p.pago, p.estado, p.vence_en, p.creado_en
+  const nums = (await pool.query(`SELECT n.numero, p.id AS pedido_id, p.codigo, p.nombre, p.telefono, p.pagado, p.pago, p.estado, p.vence_en, p.creado_en, p.pagado_en, p.nota
     FROM tienda_rifa_numeros n JOIN tienda_pedidos p ON p.id = n.pedido_id WHERE n.rifa_id = $1 ORDER BY n.numero`, [r.id])).rows;
   const pub = await rifasLib.publica(r);
   let ganador = null;

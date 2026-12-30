@@ -44127,6 +44127,69 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
   );
 }
 
+
+// Transferencias de la rifa por confirmar (lo usan las chicas del local, aparte de Pedidos)
+function TransferenciasRifa({ temaPal, avisar }) {
+  const tp = temaPal || PALETA_CLARA;
+  const [rifas, setRifas] = useState(null);
+  const [haciendo, setHaciendo] = useState(null);
+  const cargar = () => API.get("/tienda/rifas").then(r => setRifas(r.data || [])).catch(() => setRifas([]));
+  useEffect(() => { cargar(); const t = setInterval(() => { if (!document.hidden) cargar(); }, 20000); return () => clearInterval(t); }, []);
+  if (rifas === null) return <div className="card skel" style={{ height: 160 }} />;
+  const r = rifas.find(x => x.estado !== "sorteada");
+  if (!r) return <div className="card empty">No hay ninguna rifa en curso.</div>;
+  const pad = (n) => String(n).padStart(String(r.cantidad).length, "0");
+  const porPedido = (lista) => Object.values(lista.reduce((m, x) => { (m[x.pedido_id] = m[x.pedido_id] || { ...x, nums: [] }).nums.push(x.numero); return m; }, {}));
+  const pend = porPedido(r.numeros.filter(x => !x.pagado)).sort((a, b) => new Date(a.creado_en) - new Date(b.creado_en));
+  const hechas = porPedido(r.numeros.filter(x => x.pagado)).sort((a, b) => new Date(b.pagado_en || 0) - new Date(a.pagado_en || 0)).slice(0, 30);
+  const accion = async (c, ok) => {
+    const monto = fmt(c.nums.length * r.precio_numero);
+    if (!window.confirm(ok ? "¿Confirmás que llegó la transferencia de " + monto + " de " + c.nombre + "?\n\nRevisalo en la cuenta antes: el nombre y el monto tienen que coincidir." : "¿La transferencia de " + c.nombre + " NO llegó?\n\nSe cancela la compra y los números " + c.nums.map(pad).join(", ") + " vuelven a estar libres.")) return;
+    setHaciendo(c.pedido_id);
+    try {
+      await API.put("/tienda/pedidos/" + c.pedido_id + "/estado", ok ? { estado: "pagado" } : { estado: "cancelado", motivo: "La transferencia de la rifa no llegó" });
+      avisar(true, ok ? "✓ Pago confirmado: " + c.nombre + " ya está participando" : "Compra cancelada: los números quedaron libres");
+      cargar();
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+    setHaciendo(null);
+  };
+  const wa = (c) => { const d = String(c.telefono || "").replace(/\D/g, ""); return d ? "https://wa.me/" + (d.startsWith("54") ? d : "54" + d) + "?text=" + encodeURIComponent("¡Hola " + String(c.nombre).split(" ")[0] + "! Te escribimos de la rifa \"" + r.titulo + "\" por tus números " + c.nums.map(pad).join(", ") + ". ") : null; };
+  return (
+    <div>
+      <div className="card" style={{ padding: 14, marginBottom: 12, fontSize: 13, color: tp.textMuted }}>
+        🎟️ <b style={{ color: tp.text }}>{r.titulo}</b> · {fmt(r.precio_numero)} el número. Revisá en la cuenta que la transferencia haya llegado <b>con el monto justo</b> antes de confirmarla. Los números de las compras sin confirmar se liberan solos cuando vence el plazo.
+      </div>
+      <div style={{ fontSize: 13, fontWeight: 800, margin: "4px 0 8px" }}>💸 Por confirmar ({pend.length})</div>
+      {pend.length === 0 && <div className="card empty" style={{ marginBottom: 14 }}>No hay transferencias pendientes. ✨</div>}
+      {pend.map(c => (
+        <div key={c.pedido_id} className="card" style={{ padding: 14, marginBottom: 10, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontWeight: 800, fontSize: 15 }}>{c.nombre}</div>
+            <div style={{ fontSize: 12.5, color: tp.textMuted }}>{c.telefono} · compró el {new Date(c.creado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{c.vence_en ? " · se guardan hasta el " + new Date(c.vence_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</div>
+            <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>{c.nums.map(n => <span key={n} style={{ background: "#fde7c3", color: "#8a5a00", fontWeight: 800, borderRadius: 8, padding: "3px 9px" }}>{pad(n)}</span>)}</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontSize: 11, color: tp.textMuted }}>Tiene que llegar</div>
+            <div style={{ fontSize: 22, fontWeight: 900 }}>{fmt(c.nums.length * r.precio_numero)}</div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button className="btn btn-p btn-sm" disabled={haciendo === c.pedido_id} onClick={() => accion(c, true)}>✓ Llegó</button>
+            <button className="btn btn-sm" style={{ color: tp.red }} disabled={haciendo === c.pedido_id} onClick={() => accion(c, false)}>✕ No llegó</button>
+            {wa(c) && <a className="btn btn-sm" href={wa(c)} target="_blank" rel="noopener">💬</a>}
+          </div>
+        </div>
+      ))}
+      {hechas.length > 0 && <>
+        <div style={{ fontSize: 13, fontWeight: 800, margin: "18px 0 8px" }}>✓ Confirmadas</div>
+        <div className="card" style={{ padding: 0, overflowX: "auto" }}><table className="tbl" style={{ width: "100%", fontSize: 12.5 }}>
+          <thead><tr><th>Clienta</th><th>Números</th><th>Monto</th><th>Confirmado</th></tr></thead>
+          <tbody>{hechas.map(c => { const m = String(c.nota || "").match(/Pago confirmado por (.+?) el (\d\d\/\d\d \d\d:\d\d)/); return <tr key={c.pedido_id}><td>{c.nombre}</td><td>{c.nums.map(pad).join(", ")}</td><td>{fmt(c.nums.length * r.precio_numero)}</td><td>{m ? m[1] + " · " + m[2] : c.pago === "mp" ? "Mercado Pago (solo)" : "—"}</td></tr>; })}</tbody>
+        </table></div>
+      </>}
+    </div>
+  );
+}
+
 function RegalosTienda({ cfg, pedidos, temaPal, avisar, urlTienda, esJefe, onGuardado }) {
   const [r, setR] = useState(() => ({ ...(cfg.regalos || {}), montosTxt: ((cfg.regalos || {}).montos || []).join(", "), presTxt: ((cfg.regalos || {}).presupuestos || []).join(", ") }));
   const [hoy, setHoy] = useState(cfg.regalos_hoy || null);
@@ -46767,7 +46830,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
       </div>}
       <SelectorSonidoVenta />
       <div className="tabs to-tabs" style={{ marginBottom: 12 }}>
-        {[["pedidos", "📦 Pedidos" + (abiertos.length + nRevisar ? " (" + (abiertos.length + nRevisar) + ")" : "")], ["productos", "🛍 Productos"], ...(esDuenaT ? [["portada", "🏠 Portada y sectores"]] : []), ["clientas", "👥 Clientes web"], ["resenas", "⭐ Reseñas" + (resPend ? " (" + resPend + ")" : "")], ...(esDuenaT ? [["ofertas", "⚡ Ofertas y combos"], ["halloween", "🎃 Halloween"], ["adviento", "🎄 Adviento"], ["rutinas", "💁 Rutinas del local"], ["regalos", "🎁 Regalos"], ["rifa", "🎟️ Rifa"], ["config", "⚙️ Configuración"]] : [["halloween", "🎃 Halloween"]])].map(([k, t]) => <button key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{t}</button>)}
+        {[["pedidos", "📦 Pedidos" + (abiertos.length + nRevisar ? " (" + (abiertos.length + nRevisar) + ")" : "")], ...((cfg && cfg.rifa_activa) || tab === "transferencias" ? [["transferencias", "💸 Transferencias rifa" + (cfg && cfg.rifa_pendientes ? " (" + cfg.rifa_pendientes + ")" : "")]] : []), ["productos", "🛍 Productos"], ...(esDuenaT ? [["portada", "🏠 Portada y sectores"]] : []), ["clientas", "👥 Clientes web"], ["resenas", "⭐ Reseñas" + (resPend ? " (" + resPend + ")" : "")], ...(esDuenaT ? [["ofertas", "⚡ Ofertas y combos"], ["halloween", "🎃 Halloween"], ["adviento", "🎄 Adviento"], ["rutinas", "💁 Rutinas del local"], ["regalos", "🎁 Regalos"], ["rifa", "🎟️ Rifa"], ["config", "⚙️ Configuración"]] : [["halloween", "🎃 Halloween"]])].map(([k, t]) => <button key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{t}</button>)}
       </div>
 
       {tab === "productos" && productos && (() => { const pubs = productos.filter(p => p.publicado), falt = pubs.filter(p => !p.foto).length + pubs.filter(p => !(p.descripcion || "").trim()).length; return (
@@ -47426,6 +47489,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
       })()}
       {tab === "ofertas" && esDuenaT && (productos ? <OfertasTienda cfg={cfg} productos={productos} temaPal={temaPal} avisar={avisar} esJefe={esJefeT} onGuardado={cargarCfg} urlTienda={url} /> : <div className="skel" style={{ height: 200 }} />)}
       {tab === "rutinas" && esDuenaT && (productos ? <RutinasLocalAdmin cfg={cfg} productos={productos} temaPal={temaPal} avisar={avisar} esJefe={esJefeT} onGuardado={cargarCfg} urlTienda={url} /> : <div className="skel" style={{ height: 200 }} />)}
+      {tab === "transferencias" && <TransferenciasRifa temaPal={temaPal} avisar={avisar} />}
       {tab === "rifa" && esDuenaT && <RifaTienda temaPal={temaPal} avisar={avisar} urlTienda={url} />}
       {tab === "regalos" && esDuenaT && <RegalosTienda cfg={cfg} pedidos={pedidos} temaPal={temaPal} avisar={avisar} urlTienda={url} esJefe={esJefeT} onGuardado={cargarCfg} />}
       {tab === "resenas" && <ResenasTienda temaPal={temaPal} avisar={avisar} urlTienda={url} nombreTienda={cfg?.titulo} esJefe={esJefeT} alCambiar={setResPend} />}
