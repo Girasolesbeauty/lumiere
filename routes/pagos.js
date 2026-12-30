@@ -84,7 +84,7 @@ router.post('/webhook', async (req, res) => {
       if (!ref) { console.warn('[pagos] cobro sin referencia conocida'); return res.status(200).json({ ok: true, ignorado: true }); }
       const esperado = planes.precio(ref.plan, ref.periodo);
       const monto = Number(c.transaction_amount || (c.payment && c.payment.transaction_amount) || s.auto_recurring && s.auto_recurring.transaction_amount);
-      if (!esperado || Math.abs(monto - esperado.total) > 0.5) { console.error('[pagos] monto inesperado', monto, 'esperado', esperado && esperado.total, 'negocio', ref.negocioId); return res.status(200).json({ ok: true, monto_inesperado: true }); }
+      if (!esperado || !planes.montoValido(ref.plan, ref.periodo, monto)) { console.error('[pagos] monto inesperado', monto, 'esperado', esperado && esperado.total, 'negocio', ref.negocioId); return res.status(200).json({ ok: true, monto_inesperado: true }); }
       const r = await negocios.aplicarCobro({ negocioId: ref.negocioId, cobroId: c.id || id, suscripcionId: s.id, monto, plan: ref.plan, periodo: ref.periodo, meses: esperado.meses });
       await negocios.guardarSuscripcion(ref.negocioId, { id: s.id, estado: s.status });
       console.log('[pagos] cobro aplicado negocio', ref.negocioId, ref.plan, ref.periodo, r.repetido ? '(repetido)' : '');
