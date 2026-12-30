@@ -35304,7 +35304,7 @@ function TwTransferir({ pd, datos, linkWa, conTitulo = true, conPlazo = false })
   const [copiado, setCopiado] = useState(false);
   const nro = pd.numero || pd.codigo;
   const copiar = async () => { try { await navigator.clipboard.writeText(datos); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch (e) {} };
-  const waComp = linkWa ? linkWa("¡Hola! Te mando el comprobante de la transferencia del pedido N° " + nro + " (" + fmtTienda(pd.total) + ") 🧾") : null;
+  const waComp = linkWa ? linkWa(pd.rifa ? "¡Hola! Te mando el comprobante de la transferencia de la rifa \"" + pd.rifa.titulo + "\": números " + pd.rifa.numeros.join(", ") + " (" + fmtTienda(pd.total) + ") 🧾" : "¡Hola! Te mando el comprobante de la transferencia del pedido N° " + nro + " (" + fmtTienda(pd.total) + ") 🧾") : null;
   return (
     <div className="tw-transferir">
       {conTitulo && <div className="tw-tr-tit">💸 Falta tu transferencia de <b>{fmtTienda(pd.total)}</b> <span>· pedido N° {nro}</span></div>}
@@ -40146,8 +40146,8 @@ function TiendaPublica({ slug }) {
               {pedido.transferencia && pedido.estado !== "cancelado" && (
                 <div style={{ background: "#f6f6f6", borderRadius: 6, padding: 14, marginBottom: 14, fontSize: 15 }}>
                   <b>Transferí {fmtTienda(pedido.total)} a:</b>
-                  <TwTransferir pd={pedido} datos={pedido.transferencia} linkWa={(t) => wa(t, pedido.local_id)} conTitulo={false} />
-                  <div style={{ fontSize: 13, color: "#666" }}>Mandanos el comprobante por WhatsApp. Estos datos te quedan acá{logueada ? " y en tu cuenta" : ""} hasta que confirmemos el pago.{pedido.giftcard ? " Cuando lo confirmemos, vas a ver acá el código de la gift card." : ""}</div>
+                  <TwTransferir pd={pedido} datos={pedido.transferencia} linkWa={(t) => wa(t, pedido.local_id)} conTitulo={false} conPlazo={!!pedido.rifa} />
+                  <div style={{ fontSize: 13, color: "#666" }}>Mandanos el comprobante por WhatsApp.{pedido.rifa ? " Si no llega a tiempo, tus números vuelven a quedar libres." : ""} Estos datos te quedan acá{logueada ? " y en tu cuenta" : ""} hasta que confirmemos el pago.{pedido.giftcard ? " Cuando lo confirmemos, vas a ver acá el código de la gift card." : ""}</div>
                 </div>
               )}
               {pedido.pago === "retiro" && pedido.vence_en && !["cancelado", "entregado"].includes(pedido.estado) && (
