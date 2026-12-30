@@ -40922,6 +40922,7 @@ function TiendaPublica({ slug }) {
       {(cats.length > 0 || sectores.length > 0 || reingresados.length > 0 || reels.length > 0 || preventas.length > 0 || favs.length > 0 || tienda.regalos) && (
         <div className="tw-navbar">
           <nav className="tw-nav" aria-label="Categorías">
+            {tienda.rifa && <button className={"tw-nav-regalo tw-nav-rifa" + (cat === "rifa" && !q ? " on" : "")} style={{ "--r1": "#e83e8c", "--r2": "#c2185b" }} onClick={() => irCat("rifa")}>🎟️ RIFA</button>}
             <button className={!enLista ? "on" : ""} onClick={irInicio}>Inicio</button>
             {tienda.amigo_invisible && <button className={"tw-nav-ai" + (cat === "amigo" && !q ? " on" : "")} onClick={() => irCat("amigo")}>🎁 {tienda.amigo_invisible.titulo}</button>}
             {tienda.adviento && <button className="tw-hw-nav tw-adv-nav" onClick={() => { irCat(""); setTimeout(() => { const el = document.getElementById("tw-adviento"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); }}>🎄 ADVIENTO</button>}
@@ -40929,7 +40930,6 @@ function TiendaPublica({ slug }) {
             {tienda.cyber && <button className={"tw-cy-nav" + (cat === "cyber" && !q ? " on" : "") + (twCyBF(tienda.cyber) ? " bf" : "") + (twCyXM(tienda.cyber) ? " xm" : "")} onClick={() => irCat("cyber")}>{twCyXM(tienda.cyber) ? "🎄 " : ""}{twCyCorto(tienda.cyber)}</button>}
             {(tienda.packs || []).filter(pk => pk.tipo === "nxm").map(pk => <button key={pk.id} className={"tw-cy-nav" + (cat === "pack:" + pk.id && !q ? " on" : "") + (tienda.cyber && twCyBF(tienda.cyber) ? " bf" : "")} onClick={() => irCat("pack:" + pk.id)}>🎁 {pk.cantidad}x{pk.paga}</button>)}
             <button className={cat === "*" && !q ? "on" : ""} onClick={() => irCat("*")}>Todo</button>
-            {tienda.rifa && <button className={"tw-nav-regalo tw-nav-rifa" + (cat === "rifa" && !q ? " on" : "")} style={{ "--r1": "#e83e8c", "--r2": "#c2185b" }} onClick={() => irCat("rifa")}>🎟️ Rifa</button>}
             {tienda.regalos && (tienda.regalos.giftcards
               ? <button className={"tw-nav-regalo tw-nav-gc" + (cat === "regalos" && !q ? " on" : "")} onClick={() => irRegalos("gift")}>Gift Cards<i className="tw-nav-gc-chispa a" aria-hidden="true">✦</i><i className="tw-nav-gc-chispa b" aria-hidden="true">✦</i></button>
               : (() => { const t = twTemaRegalo(tienda.regalos); return <button className={"tw-nav-regalo" + (cat === "regalos" && !q ? " on" : "")} style={twVarsRegalo(t)} onClick={() => irRegalos()}>{t.emoji} {tienda.regalos.tema === "general" ? "Regalos" : t.nombre}</button>; })())}
