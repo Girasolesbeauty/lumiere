@@ -39106,12 +39106,12 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
   const tocar = (n) => {
     setAviso("");
     if (sel.includes(n)) return setSel(x => x.filter(y => y !== n));
-    if (sel.length >= rf.max_por_clienta) return setAviso("Podés elegir hasta " + rf.max_por_clienta + " número" + (rf.max_por_clienta === 1 ? "" : "s"));
+    if (rf.max_por_clienta > 0 && sel.length >= rf.max_por_clienta) return setAviso("Podés elegir hasta " + rf.max_por_clienta + " número" + (rf.max_por_clienta === 1 ? "" : "s"));
     setSel(x => [...x, n].sort((a, b) => a - b)); try { twSonar.pop(); } catch (e) {}
   };
   const alAzar = () => {
     const lib = []; for (let i = 1; i <= rf.cantidad; i++) if (!ocup.has(i) && !sel.includes(i)) lib.push(i);
-    if (!lib.length || sel.length >= rf.max_por_clienta) return;
+    if (!lib.length || (rf.max_por_clienta > 0 && sel.length >= rf.max_por_clienta)) return;
     setSel(x => [...x, lib[Math.floor(Math.random() * lib.length)]].sort((a, b) => a - b)); try { twSonar.pop(); } catch (e) {}
   };
   const comprar = async () => {
@@ -39142,7 +39142,7 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
           {rf.estado !== "sorteada" && <div className="tw-rf-precio"><b>{fmtTienda(rf.precio)}</b><span>cada número</span></div>}
           <div className="tw-rf-barra"><i style={{ width: Math.min(100, Math.round((rf.vendidos / rf.cantidad) * 100)) + "%" }} /></div>
           <div className="tw-rf-dato"><span><b>{rf.vendidos}</b> de {rf.cantidad} números vendidos</span>{rf.estado !== "sorteada" && <span>{libres > 0 ? "quedan " + libres : "¡agotados!"}</span>}</div>
-          {fechaSorteo && rf.estado !== "sorteada" && <div className="tw-rf-dato" style={{ marginTop: 12 }}><span>🗓️ Se sortea el <b>{fechaSorteo}</b></span></div>}
+          {rf.estado !== "sorteada" && <div className="tw-rf-dato" style={{ marginTop: 12 }}><span>{fechaSorteo ? <>🗓️ Se sortea el <b>{fechaSorteo}</b></> : libres > 0 ? <>🎲 Se sortea cuando se vendan los <b>{rf.cantidad} números</b>: ¡faltan {libres}!</> : <>🎲 ¡Se vendieron todos! Se viene el sorteo</>}</span></div>}
           {rf.sorteo_en && rf.estado !== "sorteada" && <TwRifaCuenta hasta={rf.sorteo_en} />}
         </div>
       </section>
@@ -39158,7 +39158,7 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
 
       <section className="tw-rf-sec">
         <h2>{abierta ? "Elegí tus números" : "Los números"}</h2>
-        {abierta && <div className="tw-rf-sub">Tocá los que quieras (hasta {rf.max_por_clienta} por persona). <button type="button" onClick={alAzar} style={{ background: "none", border: 0, color: "#c2185b", fontWeight: 800, cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>🎲 Elegime uno al azar</button></div>}
+        {abierta && <div className="tw-rf-sub">Tocá los que quieras{rf.max_por_clienta > 0 ? " (hasta " + rf.max_por_clienta + " por persona)" : ""}. <button type="button" onClick={alAzar} style={{ background: "none", border: 0, color: "#c2185b", fontWeight: 800, cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>🎲 Elegime uno al azar</button></div>}
         <div className="tw-rf-grilla">
           {Array.from({ length: rf.cantidad }, (_, i) => i + 1).map(n => {
             const gana = rf.ganador && rf.ganador.numero === n;
@@ -39186,8 +39186,8 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
       <section className="tw-rf-sec">
         <h2 style={{ marginBottom: 12 }}>¿Cómo funciona?</h2>
         <div className="tw-rf-pasos">
-          <div className="tw-rf-paso"><b>🎟️</b>Elegí tus números (hasta {rf.max_por_clienta}) y pagalos {rf.acepta_mp ? "con Mercado Pago o transferencia" : "por transferencia"}.</div>
-          <div className="tw-rf-paso"><b>🎲</b>{fechaSorteo ? "El " + fechaSorteo : "El día del sorteo"} el sistema elige al azar el número ganador entre todos los números pagados.</div>
+          <div className="tw-rf-paso"><b>🎟️</b>Elegí tus números{rf.max_por_clienta > 0 ? " (hasta " + rf.max_por_clienta + ")" : ""} y pagalos {rf.acepta_mp ? "con Mercado Pago o transferencia" : "por transferencia"}.</div>
+          <div className="tw-rf-paso"><b>🎲</b>{fechaSorteo ? "El " + fechaSorteo : "Cuando se vendan todos los números,"} el sistema elige al azar el número ganador entre todos los números pagados.</div>
           <div className="tw-rf-paso"><b>🏆</b>Publicamos el número ganador acá y le avisamos por WhatsApp a la ganadora.</div>
         </div>
       </section>
@@ -39203,7 +39203,7 @@ function TwRifaPedido({ pedido, base }) {
       <style>{CSS_RIFA}</style>
       <div style={{ fontSize: 14, color: "#777" }}>🎟️ {r.titulo}{r.premio ? " · Premio: " + r.premio : ""}</div>
       <div className="tw-rf-mis">{r.numeros.map(n => <span key={n} style={gano && n === r.ganador_numero ? { background: "linear-gradient(135deg,#ffd54f,#f9a825)", color: "#5d3a00" } : null}>{n}</span>)}</div>
-      {pedido.pagado && pedido.estado !== "cancelado" && r.estado !== "sorteada" && <div style={{ fontSize: 15 }}>✅ ¡Ya estás participando!{r.sorteo_en ? <> Se sortea el <b>{new Date(r.sorteo_en).toLocaleString("es-AR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false })}</b>.</> : null}</div>}
+      {pedido.pagado && pedido.estado !== "cancelado" && r.estado !== "sorteada" && <div style={{ fontSize: 15 }}>✅ ¡Ya estás participando!{!r.sorteo_en ? " Se sortea cuando se vendan todos los números: te avisamos." : null}{r.sorteo_en ? <> Se sortea el <b>{new Date(r.sorteo_en).toLocaleString("es-AR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false })}</b>.</> : null}</div>}
       {!pedido.pagado && pedido.estado !== "cancelado" && <div style={{ fontSize: 15 }}>Tus números quedan guardados hasta que pagues. Cuando se confirme el pago, ya estás participando.</div>}
       {r.estado === "sorteada" && <div style={{ fontSize: 16, fontWeight: 700, marginTop: 6 }}>{gano ? "🏆 ¡GANASTE! Te escribimos por WhatsApp para entregarte el premio" : "Salió el número " + r.ganador_numero + ". ¡Gracias por participar! 💗"}</div>}
     </div>
@@ -44019,6 +44019,7 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
   const [f, setF] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [show, setShow] = useState(null);
+  const [busP, setBusP] = useState("");
   const cargar = () => API.get("/tienda/rifas").then(r => setRifas(r.data || [])).catch(e => { setRifas([]); avisar(false, e.response?.data?.error || "No se pudieron leer las rifas"); });
   useEffect(() => { cargar(); API.get("/productos").then(r => setProds(r.data || [])).catch(() => {}); const t = setInterval(() => { if (!document.hidden) cargar(); }, 30000); return () => clearInterval(t); }, []);
   const actual = (rifas || []).find(r => r.estado !== "sorteada") || null;
@@ -44060,16 +44061,24 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
           <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 10 }}>{f.id ? "Editar rifa" : "Nueva rifa"}</div>
           <div className="g2" style={{ gap: 10 }}>
             <div className="fg"><div className="fl">Nombre de la rifa</div><input className="inp" value={f.titulo} onChange={e => set("titulo", e.target.value)} placeholder="Ej: La rifa del glow" /></div>
-            <div className="fg"><div className="fl">Producto de premio</div><select className="inp" value={f.producto_id} onChange={e => { const p = prods.find(x => String(x.id) === e.target.value); setF(x => ({ ...x, producto_id: e.target.value, premio: p ? p.nombre + (p.marca ? " de " + p.marca : "") : x.premio })); }}><option value="">— Elegí el producto (para la foto) —</option>{prods.filter(p => p.activo !== false).sort((a, b) => String(a.nombre).localeCompare(b.nombre)).map(p => <option key={p.id} value={p.id}>{p.nombre}{p.marca ? " · " + p.marca : ""}</option>)}</select></div>
+            <div className="fg" style={{ position: "relative" }}><div className="fl">Producto de premio</div>
+              {prodSel && !busP ? <div className="inp" style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ flex: 1 }}>{prodSel.nombre}{prodSel.marca ? " · " + prodSel.marca : ""}</span><button type="button" className="btn btn-sm" onClick={() => setBusP(" ")}>Cambiar</button></div>
+              : <input className="inp" autoFocus={!!busP} value={busP.trim() ? busP : ""} onChange={e => setBusP(e.target.value || " ")} placeholder="🔍 Buscá el producto (ej: led, coony)" />}
+              {busP.trim().length >= 2 && (() => { const q = busP.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); const l = prods.filter(p => p.activo !== false && (String(p.nombre || "") + " " + String(p.marca || "") + " " + String(p.codigo_barras || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(q)).slice(0, 12); return (
+                <div className="card" style={{ position: "absolute", zIndex: 30, left: 0, right: 0, top: "100%", maxHeight: 280, overflowY: "auto", padding: 4, boxShadow: "0 10px 30px rgba(0,0,0,.15)" }}>
+                  {l.length === 0 && <div style={{ padding: 10, fontSize: 13, color: tp.textMuted }}>No encontré productos con "{busP.trim()}"</div>}
+                  {l.map(p => <button key={p.id} type="button" onClick={() => { setF(x => ({ ...x, producto_id: p.id, premio: p.nombre + (p.marca ? " de " + p.marca : "") })); setBusP(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 10px", border: 0, background: "none", borderBottom: "1px solid " + tp.border, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, color: tp.text }}><b>{p.nombre}</b>{p.marca ? " · " + p.marca : ""} <span style={{ color: tp.textMuted }}>· {fmt(p.precio)}</span></button>)}
+                </div>); })()}
+            </div>
             <div className="fg"><div className="fl">Cómo se llama el premio en la tienda</div><input className="inp" value={f.premio} onChange={e => set("premio", e.target.value)} /></div>
-            <div className="fg"><div className="fl">Fecha y hora del sorteo</div><input className="inp" type="datetime-local" value={f.sorteo_en} onChange={e => set("sorteo_en", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Fecha del sorteo <span style={{ fontWeight: 400 }}>(opcional: vacía = cuando se vendan todos)</span></div><input className="inp" type="datetime-local" value={f.sorteo_en} onChange={e => set("sorteo_en", e.target.value)} /></div>
             <div className="fg"><div className="fl">Precio de cada número</div><input className="inp" type="number" min="1" value={f.precio_numero} onChange={e => set("precio_numero", e.target.value)} /></div>
             <div className="fg"><div className="fl">Cantidad de números</div><input className="inp" type="number" min="2" max="1000" value={f.cantidad} onChange={e => set("cantidad", e.target.value)} /></div>
-            <div className="fg"><div className="fl">Máximo por clienta</div><input className="inp" type="number" min="1" value={f.max_por_clienta} onChange={e => set("max_por_clienta", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Máximo por clienta</div><div style={{ display: "flex", gap: 10, alignItems: "center" }}>{Number(f.max_por_clienta) !== 0 && <input className="inp" type="number" min="1" value={f.max_por_clienta} onChange={e => set("max_por_clienta", e.target.value)} style={{ flex: 1 }} />}<label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, whiteSpace: "nowrap" }}><input type="checkbox" checked={Number(f.max_por_clienta) === 0} onChange={e => set("max_por_clienta", e.target.checked ? 0 : 3)} /> Sin máximo</label></div></div>
             <div className="fg"><div className="fl">Texto (opcional)</div><input className="inp" value={f.texto} onChange={e => set("texto", e.target.value)} placeholder="Ej: El premio se retira en el local o te lo enviamos" /></div>
           </div>
           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 8 }}><input type="checkbox" checked={!!f.acepta_mp} onChange={e => set("acepta_mp", e.target.checked)} /> Aceptar también Mercado Pago (si no, solo transferencia)</label>
-          <div style={{ fontSize: 12.5, color: tp.textMuted, margin: "8px 0 12px" }}>Si se venden todos: <b>{fmt(total)}</b>{prodSel && prodSel.precio ? <> · el premio vale {fmt(prodSel.precio)}</> : null}. La venta cierra sola a la hora del sorteo.</div>
+          <div style={{ fontSize: 12.5, color: tp.textMuted, margin: "8px 0 12px" }}>Si se venden todos: <b>{fmt(total)}</b>{prodSel && prodSel.precio ? <> · el premio vale {fmt(prodSel.precio)}</> : null}. {f.sorteo_en ? "La venta cierra sola a la hora del sorteo." : "Se sortea cuando se vendan todos los números."}</div>
           <div style={{ display: "flex", gap: 8 }}><button className="btn btn-p btn-sm" disabled={guardando} onClick={guardar}>{guardando ? "…" : "Guardar"}</button><button className="btn btn-sm" onClick={() => setF(null)}>Cancelar</button></div>
         </div>
       ) : !actual && <div className="card" style={{ padding: 20, textAlign: "center", marginBottom: 14 }}><div style={{ fontSize: 40 }}>🎟️</div><div style={{ margin: "6px 0 12px" }}>Armá una rifa: las clientas eligen sus números en la tienda online, los pagan y el sistema hace el sorteo.</div><button className="btn btn-p btn-sm" onClick={nueva}>+ Nueva rifa</button></div>}
@@ -44080,7 +44089,7 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
             <div style={{ flex: 1, minWidth: 220 }}>
               <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".1em", color: actual.estado === "activa" ? tp.green : tp.textMuted }}>{actual.estado === "activa" ? "● A LA VENTA EN LA TIENDA" : actual.estado === "cerrada" ? "VENTA CERRADA · FALTA SORTEAR" : "BORRADOR (no se ve en la tienda)"}</div>
               <div style={{ fontSize: 20, fontWeight: 800 }}>{actual.titulo}</div>
-              <div style={{ fontSize: 13, color: tp.textMuted }}>{actual.premio || "Sin premio"} · {fmt(actual.precio_numero)} el número · {actual.cantidad} números · hasta {actual.max_por_clienta} por clienta{actual.sorteo_en ? " · sorteo " + new Date(actual.sorteo_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</div>
+              <div style={{ fontSize: 13, color: tp.textMuted }}>{actual.premio || "Sin premio"} · {fmt(actual.precio_numero)} el número · {actual.cantidad} números · {actual.max_por_clienta > 0 ? "hasta " + actual.max_por_clienta + " por clienta" : "sin máximo por clienta"}{actual.sorteo_en ? " · sorteo " + new Date(actual.sorteo_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</div>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {actual.estado !== "activa" && <button className="btn btn-p btn-sm" onClick={() => estado(actual, "activa")}>▶ Poner a la venta</button>}
@@ -44103,6 +44112,7 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
             <thead><tr><th>Número</th><th>Clienta</th><th>WhatsApp</th><th>Pago</th><th>Pedido</th></tr></thead>
             <tbody>{actual.numeros.map(x => <tr key={x.numero}><td><b>{pad(x.numero, actual)}</b></td><td>{x.nombre}</td><td>{x.telefono}</td><td>{x.pagado ? <span style={{ color: tp.green, fontWeight: 700 }}>✓ Pagado</span> : <span style={{ color: "#b7791f", fontWeight: 700 }}>Esperando ({x.pago === "mp" ? "Mercado Pago" : "transferencia"})</span>}</td><td>#{x.codigo}</td></tr>)}</tbody>
           </table></div>}
+          {actual.numeros.length === actual.cantidad && <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: actual.pendientes ? "#fff6e5" : "#e8f7ee", fontSize: 14, fontWeight: 700 }}>{actual.pendientes ? "🎉 ¡Se vendieron todos los números! Faltan confirmar " + actual.pendientes + " transferencia(s) en 💸 Transferencias rifa y después sorteás." : "🎉 ¡Se vendieron y se pagaron todos los números! Ya podés sortear (si querés, grabá la pantalla para el video)."}</div>}
           <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
             <button className="btn btn-p" disabled={actual.estado === "borrador" || actual.numeros.length === actual.pendientes} onClick={() => sortear(actual)}>🎲 Sortear ahora</button>
           </div>

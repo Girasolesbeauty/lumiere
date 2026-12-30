@@ -1356,7 +1356,8 @@ const datosRifa = (b) => {
   if (titulo.length < 3) throw new Error('Ponele un nombre a la rifa');
   if (!(precio > 0)) throw new Error('Poné el precio de cada número');
   if (!(cantidad >= 2 && cantidad <= 1000)) throw new Error('La cantidad de números tiene que ser entre 2 y 1000');
-  if (!(max >= 1 && max <= cantidad)) throw new Error('El máximo por clienta tiene que ser entre 1 y la cantidad de números');
+  // 0 = sin maximo por clienta
+  if (!(max === 0 || (max >= 1 && max <= cantidad))) throw new Error('El máximo por clienta tiene que ser entre 1 y la cantidad de números');
   const f = b.sorteo_en ? new Date(b.sorteo_en) : null;
   if (b.sorteo_en && isNaN(f)) throw new Error('Revisá la fecha del sorteo');
   return { titulo, texto: String(b.texto || '').trim().slice(0, 600) || null, producto_id: parseInt(b.producto_id) || null, premio: String(b.premio || '').trim().slice(0, 120) || null,
