@@ -39179,7 +39179,7 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
           </div>
           <div className="tw-rf-pagos">{pagos.map(([k, t, d]) => <button key={k} type="button" className={"tw-rf-pago" + (form.pago === k ? " on" : "")} onClick={() => setForm(f => ({ ...f, pago: k }))}><b>{t}</b><small>{d}</small></button>)}</div>
           <button className="tw-rf-btn" disabled={enviando || !sel.length} onClick={comprar}>{enviando ? "Un segundo…" : sel.length ? "Comprar " + sel.length + " número" + (sel.length === 1 ? "" : "s") + " · " + fmtTienda(rf.precio * sel.length) : "Elegí tus números"}</button>
-          <div style={{ fontSize: 12, color: "#888", marginTop: 10, textAlign: "center" }}>Tus números quedan guardados mientras pagás. Si el pago no llega a tiempo, vuelven a estar libres.</div>
+          <div style={{ fontSize: 12, color: "#888", marginTop: 10, textAlign: "center" }}>Tus números quedan guardados {rf.minutos_pago >= 60 ? (rf.minutos_pago % 60 ? rf.minutos_pago + " minutos" : rf.minutos_pago / 60 + (rf.minutos_pago === 60 ? " hora" : " horas")) : rf.minutos_pago + " minutos"} para que transfieras. Si no llega a tiempo, vuelven a estar libres.</div>
         </section>
       )}
 
@@ -44025,8 +44025,8 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
   const actual = (rifas || []).find(r => r.estado !== "sorteada") || null;
   const pasadas = (rifas || []).filter(r => r.estado === "sorteada");
   const aFecha = (d) => { if (!d) return ""; const x = new Date(new Date(d).getTime() - 3 * 3600e3); return x.toISOString().slice(0, 16); };
-  const nueva = () => setF({ titulo: "", premio: "", producto_id: "", texto: "", precio_numero: 2000, cantidad: 50, max_por_clienta: 3, sorteo_en: "", acepta_mp: false });
-  const editar = (r) => setF({ id: r.id, titulo: r.titulo, premio: r.premio || "", producto_id: r.producto_id || "", texto: r.texto || "", precio_numero: r.precio_numero, cantidad: r.cantidad, max_por_clienta: r.max_por_clienta, sorteo_en: aFecha(r.sorteo_en), acepta_mp: r.acepta_mp === true });
+  const nueva = () => setF({ titulo: "", premio: "", producto_id: "", texto: "", precio_numero: 2000, cantidad: 50, max_por_clienta: 3, sorteo_en: "", acepta_mp: false, minutos_pago: 10 });
+  const editar = (r) => setF({ id: r.id, titulo: r.titulo, premio: r.premio || "", producto_id: r.producto_id || "", texto: r.texto || "", precio_numero: r.precio_numero, cantidad: r.cantidad, max_por_clienta: r.max_por_clienta, sorteo_en: aFecha(r.sorteo_en), acepta_mp: r.acepta_mp === true, minutos_pago: r.minutos_pago || 10 });
   const guardar = async () => {
     setGuardando(true);
     try {
@@ -44075,6 +44075,7 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
             <div className="fg"><div className="fl">Precio de cada número</div><input className="inp" type="number" min="1" value={f.precio_numero} onChange={e => set("precio_numero", e.target.value)} /></div>
             <div className="fg"><div className="fl">Cantidad de números</div><input className="inp" type="number" min="2" max="1000" value={f.cantidad} onChange={e => set("cantidad", e.target.value)} /></div>
             <div className="fg"><div className="fl">Máximo por clienta</div><div style={{ display: "flex", gap: 10, alignItems: "center" }}>{Number(f.max_por_clienta) !== 0 && <input className="inp" type="number" min="1" value={f.max_por_clienta} onChange={e => set("max_por_clienta", e.target.value)} style={{ flex: 1 }} />}<label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, whiteSpace: "nowrap" }}><input type="checkbox" checked={Number(f.max_por_clienta) === 0} onChange={e => set("max_por_clienta", e.target.checked ? 0 : 3)} /> Sin máximo</label></div></div>
+            <div className="fg"><div className="fl">Minutos para transferir</div><input className="inp" type="number" min="5" max="2880" value={f.minutos_pago} onChange={e => set("minutos_pago", e.target.value)} /></div>
             <div className="fg"><div className="fl">Texto (opcional)</div><input className="inp" value={f.texto} onChange={e => set("texto", e.target.value)} placeholder="Ej: El premio se retira en el local o te lo enviamos" /></div>
           </div>
           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 8 }}><input type="checkbox" checked={!!f.acepta_mp} onChange={e => set("acepta_mp", e.target.checked)} /> Aceptar también Mercado Pago (si no, solo transferencia)</label>
@@ -44163,6 +44164,13 @@ function TransferenciasRifa({ temaPal, avisar, esDuena }) {
     } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
     setHaciendo(null);
   };
+  const llegoIgual = async (c) => {
+    if (!window.confirm("¿Llegó la transferencia de " + fmt(c.total) + " de " + c.nombre + "?\n\nSi los números " + c.nums.map(pad).join(", ") + " siguen libres, vuelven a ser de ella y queda participando.")) return;
+    setHaciendo(c.pedido_id);
+    try { await API.post("/tienda/pedidos/" + c.pedido_id + "/reactivar", { pago: "transferencia" }); avisar(true, "✓ " + c.nombre + " recuperó sus números y ya está participando"); cargar(); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo"); }
+    setHaciendo(null);
+  };
   const deshacer = async (c) => {
     if (!window.confirm("¿Deshacer la confirmación del pago de " + c.nombre + " (números " + c.nums.map(pad).join(", ") + ")?\n\nLa compra vuelve a \"Por confirmar\": los números siguen guardados para ella hasta que vuelva a vencer el plazo.")) return;
     setHaciendo(c.pedido_id);
@@ -44196,6 +44204,20 @@ function TransferenciasRifa({ temaPal, avisar, esDuena }) {
           </div>
         </div>
       ))}
+      {(r.vencidas || []).length > 0 && <>
+        <div style={{ fontSize: 13, fontWeight: 800, margin: "18px 0 4px" }}>⏰ Vencidas o canceladas (últimos 3 días)</div>
+        <div style={{ fontSize: 12, color: tp.textMuted, marginBottom: 8 }}>Si alguna transfirió tarde, tocá "Llegó igual": recupera sus números si nadie más los compró.</div>
+        {r.vencidas.map(c => (
+          <div key={c.pedido_id} className="card" style={{ padding: 12, marginBottom: 8, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", opacity: .9 }}>
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div style={{ fontWeight: 700 }}>{c.nombre} <span style={{ fontWeight: 400, color: tp.textMuted, fontSize: 12 }}>· {c.telefono}</span></div>
+              <div style={{ fontSize: 12, color: tp.textMuted }}>Números {c.nums.map(pad).join(", ")} · {fmt(c.total)} · {c.motivo || "cancelada"}</div>
+            </div>
+            <button className="btn btn-sm" disabled={haciendo === c.pedido_id} onClick={() => llegoIgual(c)}>✓ Llegó igual</button>
+            {wa(c) && <a className="btn btn-sm" href={wa(c)} target="_blank" rel="noopener">💬</a>}
+          </div>
+        ))}
+      </>}
       {hechas.length > 0 && <>
         <div style={{ fontSize: 13, fontWeight: 800, margin: "18px 0 8px" }}>✓ Confirmadas</div>
         <div className="card" style={{ padding: 0, overflowX: "auto" }}><table className="tbl" style={{ width: "100%", fontSize: 12.5 }}>
