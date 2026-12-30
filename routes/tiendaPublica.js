@@ -787,9 +787,10 @@ router.post('/:slug/rifa/comprar', async (req, res) => {
   const email = String(b.email || '').trim().slice(0, 120) || null;
   if (nombre.length < 2) return res.status(400).json({ error: 'Escribí tu nombre y apellido' });
   if (telefono.replace(/[^0-9]/g, '').length < 8) return res.status(400).json({ error: 'Escribí tu WhatsApp (con código de área): por ahí te avisamos si ganás' });
-  const pago = ['mp', 'transferencia'].includes(b.pago) ? b.pago : null;
-  if (!pago || (pago === 'mp' && !(c.pago_mp && await mpDisponible())) || (pago === 'transferencia' && !c.pago_transferencia)) return res.status(400).json({ error: 'Elegí cómo vas a pagar' });
   await rifas.asegurar();
+  const rfPago = (await pool.query('SELECT acepta_mp FROM tienda_rifas WHERE id = $1', [parseInt(b.rifa_id) || 0])).rows[0];
+  const pago = ['mp', 'transferencia'].includes(b.pago) ? b.pago : null;
+  if (!pago || (pago === 'mp' && !(rfPago && rfPago.acepta_mp && c.pago_mp && await mpDisponible())) || (pago === 'transferencia' && !c.pago_transferencia)) return res.status(400).json({ error: pago === 'mp' ? 'Los números se pagan por transferencia' : 'Elegí cómo vas a pagar' });
   const client = await pool.connect();
   let pedido, reserva;
   try {

@@ -1348,7 +1348,7 @@ const datosRifa = (b) => {
   const f = b.sorteo_en ? new Date(b.sorteo_en) : null;
   if (b.sorteo_en && isNaN(f)) throw new Error('Revisá la fecha del sorteo');
   return { titulo, texto: String(b.texto || '').trim().slice(0, 600) || null, producto_id: parseInt(b.producto_id) || null, premio: String(b.premio || '').trim().slice(0, 120) || null,
-    precio, cantidad, max, sorteo_en: f };
+    precio, cantidad, max, sorteo_en: f, acepta_mp: b.acepta_mp === true };
 };
 router.post('/rifas', async (req, res) => {
   try {
@@ -1357,8 +1357,8 @@ router.post('/rifas', async (req, res) => {
     let d; try { d = datosRifa(req.body || {}); } catch (e) { return res.status(400).json({ error: e.message }); }
     const abiertas = (await pool.query(`SELECT 1 FROM tienda_rifas WHERE estado IN ('borrador', 'activa', 'cerrada')`)).rows.length;
     if (abiertas) return res.status(400).json({ error: 'Ya hay una rifa sin sortear: terminala antes de armar otra' });
-    const r = (await pool.query(`INSERT INTO tienda_rifas (titulo, texto, producto_id, premio, precio_numero, cantidad, max_por_clienta, sorteo_en) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en])).rows[0];
+    const r = (await pool.query(`INSERT INTO tienda_rifas (titulo, texto, producto_id, premio, precio_numero, cantidad, max_por_clienta, sorteo_en, acepta_mp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, d.acepta_mp])).rows[0];
     res.status(201).json(await rifaAdmin(r));
   } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo crear la rifa' }); }
 });
@@ -1379,8 +1379,8 @@ router.put('/rifas/:id', async (req, res) => {
       const vendidos = (await pool.query(`SELECT COUNT(*)::int AS n, COALESCE(MAX(numero), 0) AS mx FROM tienda_rifa_numeros n JOIN tienda_pedidos p ON p.id = n.pedido_id WHERE n.rifa_id = $1 AND p.estado <> 'cancelado'`, [r.id])).rows[0];
       if (vendidos.n > 0 && d.precio !== Math.round(Number(r.precio_numero))) return res.status(400).json({ error: 'Ya hay números vendidos: el precio no se puede cambiar' });
       if (d.cantidad < vendidos.mx) return res.status(400).json({ error: 'Ya se vendió el número ' + vendidos.mx + ': no podés tener menos números que eso' });
-      await pool.query(`UPDATE tienda_rifas SET titulo=$1, texto=$2, producto_id=$3, premio=$4, precio_numero=$5, cantidad=$6, max_por_clienta=$7, sorteo_en=$8 WHERE id=$9`,
-        [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, r.id]);
+      await pool.query(`UPDATE tienda_rifas SET titulo=$1, texto=$2, producto_id=$3, premio=$4, precio_numero=$5, cantidad=$6, max_por_clienta=$7, sorteo_en=$8, acepta_mp=$10 WHERE id=$9`,
+        [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, r.id, d.acepta_mp]);
     }
     res.json(await rifaAdmin((await pool.query('SELECT * FROM tienda_rifas WHERE id = $1', [r.id])).rows[0]));
   } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo guardar la rifa' }); }
