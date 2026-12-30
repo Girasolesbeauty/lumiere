@@ -39092,7 +39092,7 @@ function TwRifaCuenta({ hasta }) {
 function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
   const [rf, setRf] = useState(undefined);
   const [sel, setSel] = useState([]);
-  const [form, setForm] = useState(() => ({ nombre: datos.nombre || "", telefono: datos.telefono || "", email: datos.email || "", pago: tienda.pagos && tienda.pagos.mp ? "mp" : "transferencia" }));
+  const [form, setForm] = useState(() => ({ nombre: datos.nombre || "", telefono: datos.telefono || "", email: datos.email || "", pago: "transferencia" }));
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
   const cargar = () => pedir("/rifa").then(r => setRf(r || null)).catch(() => setRf(null));
@@ -39102,7 +39102,7 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
   const ocup = new Set(rf.ocupados || []);
   const abierta = rf.estado === "activa" && !(rf.sorteo_en && new Date(rf.sorteo_en) <= new Date());
   const libres = rf.cantidad - ocup.size;
-  const pagos = [tienda.pagos && tienda.pagos.mp && ["mp", "💳 Mercado Pago", "Tarjeta de crédito, débito o dinero en cuenta"], tienda.pagos && tienda.pagos.transferencia && ["transferencia", "🏦 Transferencia", "Te pasamos el alias y nos mandás el comprobante"]].filter(Boolean);
+  const pagos = [rf.acepta_mp && tienda.pagos && tienda.pagos.mp && ["mp", "💳 Mercado Pago", "Tarjeta de crédito, débito o dinero en cuenta"], tienda.pagos && tienda.pagos.transferencia && ["transferencia", "🏦 Transferencia", "Te pasamos el alias y nos mandás el comprobante"]].filter(Boolean);
   const tocar = (n) => {
     setAviso("");
     if (sel.includes(n)) return setSel(x => x.filter(y => y !== n));
@@ -39186,7 +39186,7 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
       <section className="tw-rf-sec">
         <h2 style={{ marginBottom: 12 }}>¿Cómo funciona?</h2>
         <div className="tw-rf-pasos">
-          <div className="tw-rf-paso"><b>🎟️</b>Elegí tus números (hasta {rf.max_por_clienta}) y pagalos con Mercado Pago o transferencia.</div>
+          <div className="tw-rf-paso"><b>🎟️</b>Elegí tus números (hasta {rf.max_por_clienta}) y pagalos {rf.acepta_mp ? "con Mercado Pago o transferencia" : "por transferencia"}.</div>
           <div className="tw-rf-paso"><b>🎲</b>{fechaSorteo ? "El " + fechaSorteo : "El día del sorteo"} el sistema elige al azar el número ganador entre todos los números pagados.</div>
           <div className="tw-rf-paso"><b>🏆</b>Publicamos el número ganador acá y le avisamos por WhatsApp a la ganadora.</div>
         </div>
@@ -44024,8 +44024,8 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
   const actual = (rifas || []).find(r => r.estado !== "sorteada") || null;
   const pasadas = (rifas || []).filter(r => r.estado === "sorteada");
   const aFecha = (d) => { if (!d) return ""; const x = new Date(new Date(d).getTime() - 3 * 3600e3); return x.toISOString().slice(0, 16); };
-  const nueva = () => setF({ titulo: "", premio: "", producto_id: "", texto: "", precio_numero: 2000, cantidad: 50, max_por_clienta: 3, sorteo_en: "" });
-  const editar = (r) => setF({ id: r.id, titulo: r.titulo, premio: r.premio || "", producto_id: r.producto_id || "", texto: r.texto || "", precio_numero: r.precio_numero, cantidad: r.cantidad, max_por_clienta: r.max_por_clienta, sorteo_en: aFecha(r.sorteo_en) });
+  const nueva = () => setF({ titulo: "", premio: "", producto_id: "", texto: "", precio_numero: 2000, cantidad: 50, max_por_clienta: 3, sorteo_en: "", acepta_mp: false });
+  const editar = (r) => setF({ id: r.id, titulo: r.titulo, premio: r.premio || "", producto_id: r.producto_id || "", texto: r.texto || "", precio_numero: r.precio_numero, cantidad: r.cantidad, max_por_clienta: r.max_por_clienta, sorteo_en: aFecha(r.sorteo_en), acepta_mp: r.acepta_mp === true });
   const guardar = async () => {
     setGuardando(true);
     try {
@@ -44068,6 +44068,7 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
             <div className="fg"><div className="fl">Máximo por clienta</div><input className="inp" type="number" min="1" value={f.max_por_clienta} onChange={e => set("max_por_clienta", e.target.value)} /></div>
             <div className="fg"><div className="fl">Texto (opcional)</div><input className="inp" value={f.texto} onChange={e => set("texto", e.target.value)} placeholder="Ej: El premio se retira en el local o te lo enviamos" /></div>
           </div>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 8 }}><input type="checkbox" checked={!!f.acepta_mp} onChange={e => set("acepta_mp", e.target.checked)} /> Aceptar también Mercado Pago (si no, solo transferencia)</label>
           <div style={{ fontSize: 12.5, color: tp.textMuted, margin: "8px 0 12px" }}>Si se venden todos: <b>{fmt(total)}</b>{prodSel && prodSel.precio ? <> · el premio vale {fmt(prodSel.precio)}</> : null}. La venta cierra sola a la hora del sorteo.</div>
           <div style={{ display: "flex", gap: 8 }}><button className="btn btn-p btn-sm" disabled={guardando} onClick={guardar}>{guardando ? "…" : "Guardar"}</button><button className="btn btn-sm" onClick={() => setF(null)}>Cancelar</button></div>
         </div>
