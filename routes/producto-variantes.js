@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
+const { puede } = require('../lib/quien');
 
 // Listar las variantes de un producto
 router.get('/:productoId/variantes', async (req, res) => {
@@ -35,6 +36,11 @@ router.post('/:productoId/variantes', async (req, res) => {
 router.put('/variantes/:id', async (req, res) => {
   try {
     const { valor, codigo_barras, imagen_url, stock_rg, stock_ush } = req.body;
+    // Cambiar el stock de una variante es un ajuste de stock: necesita el mismo permiso
+    const act = (await pool.query('SELECT stock_rg, stock_ush FROM producto_variantes WHERE id = $1', [req.params.id])).rows[0];
+    const cambiaStock = act && ((stock_rg !== undefined && parseInt(stock_rg) !== (act.stock_rg || 0)) || (stock_ush !== undefined && parseInt(stock_ush) !== (act.stock_ush || 0)));
+    if (cambiaStock && !(await puede(req, 'inventario.ajustar'))) return res.status(403).json({ error: 'No tenés permiso para cambiar el stock: pedí un ajuste' });
+    if ((stock_rg !== undefined && !(parseInt(stock_rg) >= 0)) || (stock_ush !== undefined && !(parseInt(stock_ush) >= 0))) return res.status(400).json({ error: 'El stock no puede ser negativo' });
     const r = await pool.query(
       `UPDATE producto_variantes SET
          valor = COALESCE($1, valor), codigo_barras = $2, imagen_url = $3,

@@ -123,7 +123,7 @@ router.post('/pedidos-locales/:id/autorizar', async (req, res) => {
   try {
     await client.query('BEGIN');
     const { usuario_nombre } = req.body;
-    const pedidoRes = await client.query('SELECT * FROM tiendanube_pedidos WHERE id = $1', [req.params.id]);
+    const pedidoRes = await client.query('SELECT * FROM tiendanube_pedidos WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!pedidoRes.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Pedido no encontrado' }); }
     const pedido = pedidoRes.rows[0];
     if (pedido.stock_descontado) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'El stock ya fue descontado' }); }
@@ -134,7 +134,7 @@ router.post('/pedidos-locales/:id/autorizar', async (req, res) => {
       let vinculo = null;
       if (item.variant_id) {
         const vRes = await client.query(
-          `SELECT producto_id FROM tiendanube_vinculos WHERE (tn_variant_id_rg = $1 OR tn_variant_id_ush = $1) AND activo = true`,
+          `SELECT producto_id, (tn_variant_id_ush = $1 AND tn_variant_id_rg IS DISTINCT FROM $1) AS es_ush FROM tiendanube_vinculos WHERE (tn_variant_id_rg = $1 OR tn_variant_id_ush = $1) AND activo = true`,
           [String(item.variant_id)]
         );
         if (vRes.rows.length) vinculo = vRes.rows[0];
@@ -147,10 +147,11 @@ router.post('/pedidos-locales/:id/autorizar', async (req, res) => {
         if (vRes.rows.length) vinculo = vRes.rows[0];
       }
       if (vinculo) {
-        await client.query(
-          'UPDATE productos SET stock = GREATEST(0, stock - $1) WHERE id = $2',
-          [item.cantidad || 1, vinculo.producto_id]
-        );
+        // Se descuenta del local de la publicacion (antes bajaba solo el total y el stock de
+        // cada local quedaba igual: el producto seguia apareciendo disponible en el local)
+        const col = vinculo.es_ush ? 'stock_ush' : 'stock_rg';
+        const cant = Math.max(parseInt(item.cantidad) || 1, 1);
+        await client.query(`UPDATE productos SET ${col} = COALESCE(${col}, 0) - $1 WHERE id = $2`, [cant, vinculo.producto_id]);
       }
     }
 

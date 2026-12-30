@@ -18,35 +18,11 @@ const getMovimientos = async (req, res) => {
   }
 };
 
-// Agregar movimiento manual (ingreso o ajuste)
+// Movimiento manual viejo: cambiaba el stock total sin dejar registro de quien ni por que, y sin
+// tocar el stock de cada local. Ya no se usa: los ajustes se hacen desde Inventario ("Ajustar
+// stock"), que pide motivo, controla el permiso y queda en el historial.
 const agregarMovimiento = async (req, res) => {
-  try {
-    const { producto_id, cantidad, tipo, referencia } = req.body;
-
-    if (tipo === 'ingreso') {
-      await pool.query(
-        'UPDATE productos SET stock = stock + $1 WHERE id = $2',
-        [cantidad, producto_id]
-      );
-    } else if (tipo === 'ajuste') {
-      await pool.query(
-        'UPDATE productos SET stock = $1 WHERE id = $2',
-        [cantidad, producto_id]
-      );
-    }
-
-    const producto = await pool.query(
-      'SELECT * FROM productos WHERE id = $1', [producto_id]
-    );
-
-    res.json({
-      mensaje: 'Movimiento registrado correctamente',
-      producto: producto.rows[0]
-    });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Error al registrar movimiento' });
-  }
+  res.status(410).json({ error: 'Para cambiar el stock usá "Ajustar stock" en Inventario (queda registrado quién y por qué)' });
 };
 
 // Inventario valorizado

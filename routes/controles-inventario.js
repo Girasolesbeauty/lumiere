@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const controller = require('../controllers/controlesInventarioController');
 
+router.get('/avisos-jefe', controller.avisosJefe);
+router.put('/:id/aviso-visto', controller.avisoVisto);
 router.get('/config', controller.getConfig);
 router.put('/config', controller.guardarConfig);
 router.get('/informe/faltantes', controller.informeFaltantes);

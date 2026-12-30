@@ -1,6 +1,6 @@
 const { Pool } = require('pg');
 const dotenv = require('dotenv');
-const { schemaActual } = require('../lib/contexto');
+const { schemaActual, negocioActual } = require('../lib/contexto');
 
 dotenv.config();
 
@@ -33,10 +33,14 @@ base.on('error', (err) => {
 // apunta para no repetir el cambio cuando ya esta bien.
 async function apuntar(client) {
   const schema = schemaActual();
-  if (client.__schema !== schema) {
+  // Quien hace el pedido ("id|ruta"): lo lee el registro automatico de movimientos de stock
+  const ctx = negocioActual();
+  const q = (ctx && ctx.quien) || '';
+  if (client.__schema !== schema || client.__quien !== q) {
     // El nombre del schema lo arma el servidor (nunca viene del usuario) y se valida al crearlo
-    await client.query('SET search_path TO "' + schema.replace(/"/g, '""') + '"');
+    await client.query("SELECT set_config('search_path', $1, false), set_config('lumiere.quien', $2, false)", ['"' + schema.replace(/"/g, '""') + '"', q]);
     client.__schema = schema;
+    client.__quien = q;
   }
   return client;
 }

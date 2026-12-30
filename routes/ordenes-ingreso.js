@@ -5,6 +5,7 @@ const { porNegocio } = require('../lib/contexto');
 const multer = require('multer');
 const { analizarFactura } = require('./facturas-proveedor');
 const { recalcularTransito, revisarTransitoUnaVez } = require('../lib/transito');
+const { quien, esJefe } = require('../lib/quien');
 const subirFactura = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 // Fecha estimada de ingreso de la orden (la tienda online la muestra en los productos en preventa)
@@ -186,8 +187,8 @@ router.put('/:id/quitar-local', async (req, res) => {
   try {
     await client.query('BEGIN');
     const { id } = req.params;
-    const { local, usuario_rol } = req.body;
-    if (usuario_rol !== 'jefe') {
+    const { local } = req.body;
+    if (!(await esJefe(req, client))) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Solo el jefe puede hacer esto' });
     }
@@ -206,9 +207,7 @@ router.put('/:id/quitar-local', async (req, res) => {
         if (local === 'rg') {
           if (item.revisado_rg) {
             await client.query(
-              `UPDATE productos SET stock_rg = GREATEST(COALESCE(stock_rg,0) - $1, 0),
-                 stock = GREATEST(COALESCE(stock_rg,0) - $1, 0) + COALESCE(stock_ush,0)
-               WHERE id = $2`,
+              `UPDATE productos SET stock_rg = COALESCE(stock_rg,0) - $1 WHERE id = $2`,
               [item.recibido_rg || 0, item.producto_id]
             );
           } else {
@@ -220,9 +219,7 @@ router.put('/:id/quitar-local', async (req, res) => {
         } else {
           if (item.revisado_ush) {
             await client.query(
-              `UPDATE productos SET stock_ush = GREATEST(COALESCE(stock_ush,0) - $1, 0),
-                 stock = COALESCE(stock_rg,0) + GREATEST(COALESCE(stock_ush,0) - $1, 0)
-               WHERE id = $2`,
+              `UPDATE productos SET stock_ush = COALESCE(stock_ush,0) - $1 WHERE id = $2`,
               [item.recibido_ush || 0, item.producto_id]
             );
           } else {
@@ -276,8 +273,7 @@ router.delete('/:id', async (req, res) => {
   try {
     await client.query('BEGIN');
     const { id } = req.params;
-    const { usuario_rol } = req.body;
-    if (usuario_rol !== 'jefe') {
+    if (!(await esJefe(req, client))) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Solo el jefe puede eliminar una orden' });
     }
@@ -327,12 +323,14 @@ router.post('/:ordenId/item-extra', async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Cantidad invalida' });
     }
+    if (cant > 100000) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Cantidad invalida' }); }
     const esRg = local === 'rg';
-    await client.query(
+    const yo = await quien(req, client);
+    const r0 = await client.query(
       `INSERT INTO ordenes_ingreso_items
         (orden_id, producto_id, producto_nombre, cantidad_total, cantidad_rg, cantidad_ush,
          costo_unitario, recibido_rg, recibido_ush, es_extra, revisado_rg, revisado_ush)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10,$11)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10,$11) RETURNING id`,
       [
         req.params.ordenId, producto_id || null, producto_nombre, cant,
         esRg ? cant : 0, esRg ? 0 : cant, costo_unitario || 0,
@@ -340,21 +338,12 @@ router.post('/:ordenId/item-extra', async (req, res) => {
         esRg, !esRg
       ]
     );
+    await client.query(`UPDATE ordenes_ingreso_items SET ${esRg ? 'recibido_por_rg' : 'recibido_por_ush'} = $1, ${esRg ? 'fecha_recepcion_rg' : 'fecha_recepcion_ush'} = NOW() WHERE id = $2`, [yo.nombre, r0.rows[0].id]);
     if (producto_id) {
       if (esRg) {
-        await client.query(
-          `UPDATE productos SET stock_rg = COALESCE(stock_rg,0) + $1,
-             stock = COALESCE(stock_rg,0) + $1 + COALESCE(stock_ush,0)
-           WHERE id = $2`,
-          [cant, producto_id]
-        );
+        await client.query('UPDATE productos SET stock_rg = COALESCE(stock_rg,0) + $1 WHERE id = $2', [cant, producto_id]);
       } else {
-        await client.query(
-          `UPDATE productos SET stock_ush = COALESCE(stock_ush,0) + $1,
-             stock = COALESCE(stock_rg,0) + COALESCE(stock_ush,0) + $1
-           WHERE id = $2`,
-          [cant, producto_id]
-        );
+        await client.query('UPDATE productos SET stock_ush = COALESCE(stock_ush,0) + $1 WHERE id = $2', [cant, producto_id]);
       }
     }
     // Si el extra trae costo (no es un regalo), también actualiza el costo del producto
@@ -374,9 +363,18 @@ router.put('/:ordenId/items/:itemId/recibir', async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { local, cantidad, nota, usuario_nombre } = req.body;
-    const cant = parseInt(cantidad) || 0;
-    const itemRes = await client.query('SELECT * FROM ordenes_ingreso_items WHERE id = $1', [req.params.itemId]);
+    const { local, cantidad, nota } = req.body;
+    const cant = parseInt(cantidad);
+    if (!Number.isInteger(cant) || cant < 0 || cant > 100000) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Cantidad invalida' });
+    }
+    if (local !== 'rg' && local !== 'ush') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Local invalido' }); }
+    // Quien recibe sale de la sesion (no de lo que manda la pantalla)
+    const usuario_nombre = (await quien(req, client)).nombre;
+    // FOR UPDATE: si llegan dos "Recibir" juntos (doble clic, reintento), el segundo espera al primero
+    // y ve lo que ya se cargo, asi nunca se suma dos veces
+    const itemRes = await client.query('SELECT * FROM ordenes_ingreso_items WHERE id = $1 AND orden_id = $2 FOR UPDATE', [req.params.itemId, req.params.ordenId]);
     const item = itemRes.rows[0];
     if (!item) {
       await client.query('ROLLBACK');
@@ -394,12 +392,8 @@ router.put('/:ordenId/items/:itemId/recibir', async (req, res) => {
         [cant, nota || null, usuario_nombre || null, req.params.itemId]
       );
       if (item.producto_id && diffRg !== 0) {
-        await client.query(
-          `UPDATE productos SET stock_rg = GREATEST(COALESCE(stock_rg,0) + $1, 0),
-             stock = GREATEST(COALESCE(stock_rg,0) + $1, 0) + COALESCE(stock_ush,0)
-           WHERE id = $2`,
-          [diffRg, item.producto_id]
-        );
+        // Sin piso en 0: si se corrige para abajo, se resta exactamente lo que se habia sumado de mas
+        await client.query('UPDATE productos SET stock_rg = COALESCE(stock_rg,0) + $1 WHERE id = $2', [diffRg, item.producto_id]);
       }
     } else {
       const diffUsh = cant - (item.recibido_ush || 0);
@@ -408,12 +402,7 @@ router.put('/:ordenId/items/:itemId/recibir', async (req, res) => {
         [cant, nota || null, usuario_nombre || null, req.params.itemId]
       );
       if (item.producto_id && diffUsh !== 0) {
-        await client.query(
-          `UPDATE productos SET stock_ush = GREATEST(COALESCE(stock_ush,0) + $1, 0),
-             stock = COALESCE(stock_rg,0) + GREATEST(COALESCE(stock_ush,0) + $1, 0)
-           WHERE id = $2`,
-          [diffUsh, item.producto_id]
-        );
+        await client.query('UPDATE productos SET stock_ush = COALESCE(stock_ush,0) + $1 WHERE id = $2', [diffUsh, item.producto_id]);
       }
     }
 
@@ -446,6 +435,120 @@ router.put('/:ordenId/items/:itemId/recibir', async (req, res) => {
   } finally {
     client.release();
   }
+});
+
+// ── Cambiar el reparto entre locales al recibir ─────────────────────────────────────────────
+// La vendedora que recibe puede quedarse con mas unidades de las que le tocaban (se le restan al
+// otro local, de lo que todavia no recibio) o dejarle unidades al otro local. Solo se mueve lo que
+// el otro local todavia no recibio. Queda registrado quien lo hizo, cuando y cuanto.
+async function nombreDeLocal(db, n) {
+  try { const r = (await db.query('SELECT nombre FROM locales WHERE id = $1', [n])).rows[0]; if (r && r.nombre) return r.nombre; } catch (e) {}
+  return 'Local ' + n;
+}
+router.put('/:ordenId/items/:itemId/repartir', async (req, res) => {
+  const client = await pool.connect();
+  const fallar = async (st, msg) => { await client.query('ROLLBACK'); return res.status(st).json({ error: msg }); };
+  try {
+    await client.query('BEGIN');
+    const local = req.body.local, unidades = parseInt(req.body.unidades);
+    if (local !== 'rg' && local !== 'ush') return fallar(400, 'Local invalido');
+    if (!Number.isInteger(unidades) || unidades === 0 || Math.abs(unidades) > 100000) return fallar(400, 'Cantidad invalida');
+    await client.query(`CREATE TABLE IF NOT EXISTS ordenes_ingreso_repartos (id SERIAL PRIMARY KEY, orden_id INTEGER, item_id INTEGER, producto_id INTEGER,
+      desde_local SMALLINT, hacia_local SMALLINT, unidades INTEGER, usuario_id INTEGER, usuario_nombre TEXT, creado_en TIMESTAMP DEFAULT NOW())`);
+    const item = (await client.query('SELECT * FROM ordenes_ingreso_items WHERE id = $1 AND orden_id = $2 FOR UPDATE', [req.params.itemId, req.params.ordenId])).rows[0];
+    if (!item) return fallar(404, 'Item no encontrado');
+    if (!item.producto_id) return fallar(400, 'Este renglón no está vinculado a un producto');
+    const yo = await quien(req, client);
+    const otro = local === 'rg' ? 'ush' : 'rg';
+    const C = (l) => 'cantidad_' + l, R = (l) => 'revisado_' + l;
+    const nLoc = local === 'rg' ? 1 : 2, nOtro = local === 'rg' ? 2 : 1;
+    const [nomLoc, nomOtro] = [await nombreDeLocal(client, nLoc), await nombreDeLocal(client, nOtro)];
+
+    // Renglones del mismo producto que el otro local todavia no recibio: este mismo renglon y
+    // los de la orden "hermana" (al cargar una factura se arma una orden por local)
+    const o = (await client.query('SELECT id, proveedor_id, numero_factura FROM ordenes_ingreso WHERE id = $1', [item.orden_id])).rows[0];
+    const hermanas = String((o && o.numero_factura) || '').trim()
+      ? (await client.query(`SELECT id FROM ordenes_ingreso WHERE proveedor_id IS NOT DISTINCT FROM $1 AND TRIM(numero_factura) = TRIM($2) AND COALESCE(estado, '') <> 'anulada'`, [o.proveedor_id, o.numero_factura])).rows.map(x => x.id)
+      : [item.orden_id];
+    const delOtro = (await client.query(`SELECT * FROM ordenes_ingreso_items WHERE orden_id = ANY($1) AND producto_id = $2 AND NOT COALESCE(${R(otro)}, FALSE)
+      AND (id = $3 OR COALESCE(${C(otro)}, 0) > 0) ORDER BY (id = $3) DESC, id FOR UPDATE`, [hermanas, item.producto_id, item.id])).rows;
+
+    const cambiarItem = async (it, campos) => {
+      const n = { ...it, ...campos };
+      n.cantidad_total = (parseInt(n.cantidad_rg) || 0) + (parseInt(n.cantidad_ush) || 0);
+      if (n.cantidad_total <= 0 && !(it.recibido_rg > 0 || it.recibido_ush > 0) && it.id !== item.id) {
+        await client.query('DELETE FROM ordenes_ingreso_items WHERE id = $1', [it.id]);
+      } else {
+        await client.query('UPDATE ordenes_ingreso_items SET cantidad_rg = $1, cantidad_ush = $2, cantidad_total = $3, en_transito_ush = $2 WHERE id = $4',
+          [n.cantidad_rg || 0, n.cantidad_ush || 0, n.cantidad_total, it.id]);
+      }
+      Object.assign(it, n);
+    };
+
+    if (unidades > 0) {
+      // Me quedo con mas: salen de lo que el otro local todavia no recibio
+      const disponible = delOtro.reduce((t, it) => t + (parseInt(it[C(otro)]) || 0), 0);
+      if (unidades > disponible) return fallar(400, disponible > 0
+        ? `${nomOtro} tiene ${disponible} u. pendientes de este producto: no se pueden pasar ${unidades}`
+        : `${nomOtro} no tiene unidades pendientes de este producto para pasarte`);
+      let falta = unidades;
+      for (const it of delOtro) {
+        if (!falta) break;
+        const saco = Math.min(falta, parseInt(it[C(otro)]) || 0);
+        if (!saco) continue;
+        falta -= saco;
+        if (it.id === item.id) await cambiarItem(item, { [C(otro)]: (item[C(otro)] || 0) - saco, [C(local)]: (item[C(local)] || 0) + saco });
+        else { await cambiarItem(it, { [C(otro)]: (it[C(otro)] || 0) - saco }); await cambiarItem(item, { [C(local)]: (item[C(local)] || 0) + saco }); }
+      }
+    } else {
+      // Le dejo unidades al otro local: salen de lo que me tocaba (todavia sin recibir)
+      const doy = -unidades;
+      if (item[R(local)]) return fallar(400, 'Este producto ya lo recibiste: para pasarle unidades a ' + nomOtro + ' usá un traspaso');
+      if (doy > (parseInt(item[C(local)]) || 0)) return fallar(400, `Te tocaban ${item[C(local)] || 0} u.: no podés pasar ${doy}`);
+      // Van al renglon del otro local que todavia no recibio (en esta orden o en la hermana); si no hay, a este mismo renglon
+      const destino = delOtro.find(it => it.id !== item.id && (parseInt(it[C(otro)]) || 0) > 0) || item;
+      if (destino.id === item.id && item[R(otro)]) return fallar(400, nomOtro + ' ya recibió este producto: usá un traspaso');
+      if (destino.id === item.id) await cambiarItem(item, { [C(local)]: item[C(local)] - doy, [C(otro)]: (item[C(otro)] || 0) + doy });
+      else { await cambiarItem(item, { [C(local)]: item[C(local)] - doy }); await cambiarItem(destino, { [C(otro)]: (destino[C(otro)] || 0) + doy }); }
+    }
+
+    // Las preventas de clientas del otro local se cubren con lo que le llega: no se le puede sacar eso
+    await recalcularTransito(client, [item.producto_id]);
+    const pr = (await client.query('SELECT COALESCE(stock_transito_rg,0) AS t1, COALESCE(stock_transito_ush,0) AS t2, COALESCE(reservado_rg,0) AS r1, COALESCE(reservado_ush,0) AS r2 FROM productos WHERE id = $1', [item.producto_id])).rows[0];
+    if (pr && (pr.t1 < pr.r1 || pr.t2 < pr.r2)) return fallar(400, 'No se puede: hay preventas de clientas que se cubren con estas unidades');
+
+    const desde = unidades > 0 ? nOtro : nLoc, hacia = unidades > 0 ? nLoc : nOtro, cuantas = Math.abs(unidades);
+    await client.query(`INSERT INTO ordenes_ingreso_repartos (orden_id, item_id, producto_id, desde_local, hacia_local, unidades, usuario_id, usuario_nombre)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [item.orden_id, item.id, item.producto_id, desde, hacia, cuantas, yo.id, yo.nombre]);
+    const nombres = { [nLoc]: nomLoc, [nOtro]: nomOtro };
+    const texto = `⇄ ${cuantas} u. pasaron de ${nombres[desde]} a ${nombres[hacia]}${yo.nombre ? ' (' + yo.nombre + ')' : ''}`;
+    await client.query(`UPDATE ordenes_ingreso_items SET nota_inconsistencia = CASE WHEN COALESCE(nota_inconsistencia, '') = '' THEN $1 ELSE nota_inconsistencia || ' · ' || $1 END WHERE id = $2`, [texto, item.id]);
+    await client.query(`UPDATE ordenes_ingreso o SET total = COALESCE((SELECT SUM(costo_unitario * cantidad_total) FROM ordenes_ingreso_items i WHERE i.orden_id = o.id), 0) WHERE o.id = ANY($1)`, [hermanas]);
+    await client.query('COMMIT');
+    const items = (await pool.query('SELECT * FROM ordenes_ingreso_items WHERE orden_id = $1 ORDER BY es_extra, id', [req.params.ordenId])).rows;
+    res.json({ ok: true, mensaje: texto, items });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[repartir]', error);
+    res.status(500).json({ error: 'No se pudo cambiar el reparto: ' + error.message });
+  } finally {
+    client.release();
+  }
+});
+
+// Cuanto le queda pendiente al otro local de cada producto de la orden (para ofrecer el cambio de reparto)
+router.get('/:id/pendiente-otro-local', async (req, res) => {
+  try {
+    const local = req.query.local === 'ush' ? 'ush' : 'rg', otro = local === 'rg' ? 'ush' : 'rg';
+    const o = (await pool.query('SELECT id, proveedor_id, numero_factura FROM ordenes_ingreso WHERE id = $1', [req.params.id])).rows[0];
+    if (!o) return res.status(404).json({ error: 'Orden no encontrada' });
+    const hermanas = String(o.numero_factura || '').trim()
+      ? (await pool.query(`SELECT id FROM ordenes_ingreso WHERE proveedor_id IS NOT DISTINCT FROM $1 AND TRIM(numero_factura) = TRIM($2) AND COALESCE(estado, '') <> 'anulada'`, [o.proveedor_id, o.numero_factura])).rows.map(x => x.id)
+      : [o.id];
+    const r = await pool.query(`SELECT producto_id, SUM(COALESCE(cantidad_${otro}, 0))::int AS pendiente FROM ordenes_ingreso_items
+      WHERE orden_id = ANY($1) AND producto_id IS NOT NULL AND NOT COALESCE(revisado_${otro}, FALSE) GROUP BY producto_id`, [hermanas]);
+    res.json(Object.fromEntries(r.rows.map(x => [x.producto_id, x.pendiente])));
+  } catch (e) { res.status(500).json({ error: 'No se pudo calcular' }); }
 });
 
 // Historial de stock recibido (items ya revisados, con fecha y quien)

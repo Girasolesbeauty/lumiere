@@ -3,10 +3,18 @@ const router = express.Router();
 const pool = require('../config/database');
 const { recalcularNivel } = require('../lib/niveles');
 
-const validar = (req) => {
-  const { motivo, usuario_rol, puede_anular } = req.body;
-  if (!motivo || !motivo.trim()) return 'El motivo es obligatorio';
-  if (usuario_rol && usuario_rol !== 'jefe' && puede_anular !== true) return 'No tenés permiso para anular';
+const { quien, puede } = require('../lib/quien');
+
+// El permiso se controla aca, con la sesion: antes se usaba lo que mandaba la pantalla
+// ("usuario_rol", "puede_anular") y si no mandaba nada, cualquiera podia anular.
+// Quien anula tambien sale de la sesion (queda registrado en la anulacion).
+const validar = async (req) => {
+  const { motivo } = req.body || {};
+  if (!motivo || !String(motivo).trim()) return 'El motivo es obligatorio';
+  if (!(await puede(req, 'ventas.anular'))) return 'No tenés permiso para anular';
+  const yo = await quien(req);
+  req.body.usuario_id = yo.id;
+  req.body.usuario_nombre = yo.nombre;
   return null;
 };
 
@@ -21,10 +29,10 @@ const registrarAnulacion = async (client, tipo, refId, refCodigo, motivo, usuari
 router.post('/venta/:id', async (req, res) => {
   const client = await pool.connect();
   try {
-    const err = validar(req); if (err) return res.status(400).json({ error: err });
+    const err = await validar(req); if (err) return res.status(err.startsWith('No tenés permiso') ? 403 : 400).json({ error: err });
     await client.query('BEGIN');
     const { motivo, usuario_id, usuario_nombre } = req.body;
-    const ventaRes = await client.query('SELECT * FROM ventas WHERE id = $1', [req.params.id]);
+    const ventaRes = await client.query('SELECT * FROM ventas WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (ventaRes.rows.length === 0) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Venta no encontrada' }); }
     const venta = ventaRes.rows[0];
     if (venta.anulada) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Esta venta ya fue anulada' }); }
@@ -128,10 +136,10 @@ router.post('/venta/:id', async (req, res) => {
 router.post('/giftcard/:id', async (req, res) => {
   const client = await pool.connect();
   try {
-    const err = validar(req); if (err) return res.status(400).json({ error: err });
+    const err = await validar(req); if (err) return res.status(err.startsWith('No tenés permiso') ? 403 : 400).json({ error: err });
     await client.query('BEGIN');
     const { motivo, usuario_id, usuario_nombre } = req.body;
-    const gcRes = await client.query('SELECT * FROM gift_cards WHERE id = $1', [req.params.id]);
+    const gcRes = await client.query('SELECT * FROM gift_cards WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (gcRes.rows.length === 0) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Gift card no encontrada' }); }
     const gc = gcRes.rows[0];
     if (gc.anulada) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Ya esta anulada' }); }
@@ -159,7 +167,7 @@ router.post('/giftcard/:id', async (req, res) => {
 
 router.post('/movimiento/:id', async (req, res) => {
   try {
-    const err = validar(req); if (err) return res.status(400).json({ error: err });
+    const err = await validar(req); if (err) return res.status(err.startsWith('No tenés permiso') ? 403 : 400).json({ error: err });
     const { motivo, usuario_id, usuario_nombre } = req.body;
 
     // Buscar en ambas tablas
@@ -205,18 +213,22 @@ router.post('/movimiento/:id', async (req, res) => {
 router.post('/ajuste-stock/:id', async (req, res) => {
   const client = await pool.connect();
   try {
-    const err = validar(req); if (err) return res.status(400).json({ error: err });
+    const err = await validar(req); if (err) return res.status(err.startsWith('No tenés permiso') ? 403 : 400).json({ error: err });
     await client.query('BEGIN');
     const { motivo, usuario_id, usuario_nombre } = req.body;
-    const ajRes = await client.query('SELECT * FROM ajustes_stock WHERE id = $1', [req.params.id]);
+    const ajRes = await client.query('SELECT * FROM ajustes_stock WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (ajRes.rows.length === 0) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Ajuste no encontrado' }); }
     const aj = ajRes.rows[0];
+    // Un ajuste se revierte una sola vez (antes se podia revertir varias veces y el stock se movia cada vez)
+    if (/^REVERSION: /.test(aj.motivo || '')) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Esto ya es una reversión: no se puede revertir' }); }
+    const yaRev = await client.query(`SELECT 1 FROM anulaciones WHERE tipo = 'ajuste_stock' AND referencia_id = $1 LIMIT 1`, [aj.id]);
+    if (yaRev.rows.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Este ajuste ya fue revertido' }); }
 
     // El ajuste se hizo sobre el stock de UN local: la reversion va sobre ese mismo local.
     // (Antes tocaba solo el stock total y el del local quedaba con el ajuste puesto.)
     const col = Number(aj.local_id) === 2 ? 'stock_ush' : 'stock_rg';
     const otra = col === 'stock_ush' ? 'stock_rg' : 'stock_ush';
-    const stockActual = (await client.query(`SELECT COALESCE(${col}, 0) AS s FROM productos WHERE id = $1`, [aj.producto_id])).rows[0]?.s || 0;
+    const stockActual = (await client.query(`SELECT COALESCE(${col}, 0) AS s FROM productos WHERE id = $1 FOR UPDATE`, [aj.producto_id])).rows[0]?.s || 0;
     const nuevoStock = stockActual - aj.diferencia;
     if (nuevoStock < 0) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'No se puede revertir, dejaria stock negativo' }); }
 
@@ -239,10 +251,10 @@ router.post('/ajuste-stock/:id', async (req, res) => {
 router.post('/orden-ingreso/:id', async (req, res) => {
   const client = await pool.connect();
   try {
-    const err = validar(req); if (err) return res.status(400).json({ error: err });
+    const err = await validar(req); if (err) return res.status(err.startsWith('No tenés permiso') ? 403 : 400).json({ error: err });
     await client.query('BEGIN');
     const { motivo, usuario_id, usuario_nombre } = req.body;
-    const ordRes = await client.query('SELECT * FROM ordenes_ingreso WHERE id = $1', [req.params.id]);
+    const ordRes = await client.query('SELECT * FROM ordenes_ingreso WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (ordRes.rows.length === 0) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Orden no encontrada' }); }
     const ord = ordRes.rows[0];
     if (ord.estado === 'anulada') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Ya esta anulada' }); }

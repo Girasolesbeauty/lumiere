@@ -3787,6 +3787,21 @@ function POS({ localId, usuario, paletaActual }) {
     } catch (e) {}
   };
 
+  // El stock que se ve en Ventas se actualiza solo: después de cada venta, cada minuto y al volver
+  // a la pantalla. Antes se cargaba una vez al abrir y, si la pantalla quedaba abierta todo el día,
+  // seguía mostrando el stock de la mañana aunque otra vendedora (o la tienda online) ya hubiera
+  // vendido esas unidades.
+  const recargarStockPos = () => {
+    const localParam = localId === 2 ? "ush" : "rg";
+    API.get("/productos?local=" + localParam).then(res => { if (Array.isArray(res.data)) setProductos(res.data); }).catch(() => {});
+  };
+  useEffect(() => {
+    const t = setInterval(() => { if (!document.hidden) recargarStockPos(); }, 60000);
+    const alVolver = () => { if (!document.hidden) recargarStockPos(); };
+    document.addEventListener("visibilitychange", alVolver);
+    window.addEventListener("focus", alVolver);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", alVolver); window.removeEventListener("focus", alVolver); };
+  }, [localId]);
   useEffect(() => {
     const localParam = localId === 2 ? "ush" : "rg";
     API.get("/productos?local=" + localParam).then(res => setProductos(res.data || [])).catch(() => setProductos([]));
@@ -3933,6 +3948,7 @@ function POS({ localId, usuario, paletaActual }) {
   // Al terminar una venta: guarda el recibo, imprime (si el negocio usa ticket impreso)
   // y muestra la confirmacion grande.
   const finalizarVenta = (datosRecibo, extra = {}) => {
+    recargarStockPos();
     setUltimoRecibo(datosRecibo);
     if (modoTicket === "imprimir") imprimirRecibo(datosRecibo);
     setTelefonoTicket(extra.telefono || "");
@@ -9740,6 +9756,22 @@ function Inventario({ localId, usuario, paletaActual, modo = "productos" }) {
   };
 
   useEffect(() => { cargar(); }, [localId, filtroEstadoProd]);
+  // Al volver a esta pantalla (o cada 2 minutos) se actualiza el stock sin recargar todo:
+  // si quedaba abierta, mostraba el stock viejo aunque ya se hubiera vendido
+  useEffect(() => {
+    const silencioso = () => {
+      if (document.hidden) return;
+      API.get("/productos?local=" + (Number(localId) === 2 ? "ush" : "rg") + "&estado=" + filtroEstadoProd).then(r => {
+        if (!Array.isArray(r.data)) return;
+        setProductos(r.data);
+        setAlertas(r.data.filter(p => (Number(localId) === 2 ? (p.stock_ush || 0) : (p.stock_rg || 0)) <= (p.stock_minimo || 5)));
+      }).catch(() => {});
+    };
+    const t = setInterval(silencioso, 120000);
+    document.addEventListener("visibilitychange", silencioso);
+    window.addEventListener("focus", silencioso);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", silencioso); window.removeEventListener("focus", silencioso); };
+  }, [localId, filtroEstadoProd]);
 
   const cargarTransito = async () => {
     try {
@@ -25238,6 +25270,161 @@ function CorregirConFactura({ orden, productos, temaPal, onCerrar, onListo }) {
     </div>
   );
 }
+
+// De qué parte del sistema salió cada movimiento de stock (la base anota la dirección del pedido)
+function origenMovimiento(ruta) {
+  const r = String(ruta || "");
+  const id = (re) => { const m = r.match(re); return m ? " #" + m[1] : ""; };
+  const reglas = [
+    [/^ALTA$/, "Alta del producto"], [/^SISTEMA$/, "Automático del sistema"],
+    [/\/anulaciones\/venta\/(\d+)/, "Anulación de venta", /venta\/(\d+)/], [/\/anulaciones\/ajuste-stock/, "Reversión de un ajuste"],
+    [/\/ventas\/online/, "Venta online"], [/^POST \/api\/ventas\/?$/, "Venta en el local"], [/\/ventas\/(\d+)\/cambiar-local/, "Venta pasada al otro local"], [/\/ventas\//, "Venta (modificación)"],
+    [/\/ordenes-ingreso\/(\d+)\/items\/\d+\/recibir/, "Recepción de orden de ingreso", /ordenes-ingreso\/(\d+)/], [/\/ordenes-ingreso\/(\d+)\/item-extra/, "Extra en orden de ingreso", /ordenes-ingreso\/(\d+)/],
+    [/\/ordenes-ingreso\/(\d+)\/quitar-local/, "Se quitó un local de una orden", /ordenes-ingreso\/(\d+)/], [/\/ordenes-ingreso\/(\d+)\/items\/\d+\/cambiar-producto/, "Cambio de producto en una orden", /ordenes-ingreso\/(\d+)/], [/\/ordenes-ingreso/, "Orden de ingreso"],
+    [/ajustes-pendientes/, "Ajuste aprobado"], [/ajustar-stock/, "Ajuste manual"], [/controles-inventario/, "Control de inventario"],
+    [/\/traspasos/, "Traspaso entre locales"], [/\/cambios/, "Cambio o devolución"], [/\/tienda/, "Tienda online"], [/\/tiendanube/, "Tiendanube"],
+    [/\/comisiones/, "Comisión pagada en productos"], [/canjes-empleados/, "Canje de empleada"], [/\/testers/, "Tester"], [/\/kits/, "Armado de kit"],
+    [/influencer/, "Regalo a influencer"], [/\/retos/, "Premio de reto"], [/producto-variantes/, "Edición de variante"], [/\/productos\/importar/, "Importación de productos"],
+    [/\/productos/, "Edición de producto"],
+  ];
+  for (const [re, txt, reId] of reglas) if (re.test(r)) return txt + (reId ? id(reId) : "");
+  return r.replace(/^(POST|PUT|DELETE|PATCH) \/api\//, "").slice(0, 60) || "—";
+}
+
+function LibretaStock({ paletaActual }) {
+  const temaPal = paletaActual || PALETA_CLARA;
+  const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+  const [f, setF] = useState({ desde: hoy.slice(0, 8) + "01", hasta: hoy, local_id: "", tipo: "", producto_id: "", usuario_id: "" });
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState("");
+  const [productos, setProductos] = useState([]);
+  const [usuarios, setUsuarios] = useState([]);
+  const [busca, setBusca] = useState("");
+  useEffect(() => {
+    API.get("/productos").then(r => setProductos(r.data || [])).catch(() => {});
+    API.get("/auth/usuarios").then(r => setUsuarios(r.data || [])).catch(() => {});
+  }, []);
+  useEffect(() => {
+    let vivo = true; setDatos(null); setError("");
+    API.get("/movimientos-stock", { params: { ...f, limite: 1000 } }).then(r => vivo && setDatos(r.data)).catch(e => vivo && setError(e.response?.data?.error || "No se pudieron cargar los movimientos"));
+    return () => { vivo = false; };
+  }, [f]);
+  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const sugeridos = busca.trim().length >= 2 ? productos.filter(p => (p.nombre + " " + (p.marca || "")).toLowerCase().includes(busca.toLowerCase())).slice(0, 8) : [];
+  const prodSel = productos.find(p => String(p.id) === String(f.producto_id));
+  const movs = datos?.movimientos || [];
+  const entradas = movs.filter(m => m.diferencia > 0).reduce((t, m) => t + m.diferencia, 0);
+  const salidas = movs.filter(m => m.diferencia < 0).reduce((t, m) => t - m.diferencia, 0);
+  const fechaHora = (d) => new Date(d).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const descargar = () => {
+    const filas = [["Fecha", "Producto", "Local", "Antes", "Después", "Diferencia", "Quién", "Desde dónde"]].concat(movs.map(m => [fechaHora(m.creado_en), (m.producto_nombre || "") + (m.variante_valor ? " (" + m.variante_valor + ")" : ""), nombreLocal(m.local_id), m.antes, m.despues, m.diferencia, m.usuario_nombre || "", origenMovimiento(m.ruta)]));
+    const csv = filas.map(l => l.map(x => '"' + String(x ?? "").replace(/"/g, '""') + '"').join(";")).join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = "movimientos-stock.csv"; a.click();
+  };
+  return (
+    <div className="fade">
+      <div className="ph"><div><div className="pt">Movimientos de stock</div><div className="ps">todo lo que entró y salió de cada producto, quién lo hizo y desde dónde</div></div>
+        {movs.length > 0 && <button className="btn btn-sm" onClick={descargar}>⬇ Descargar</button>}</div>
+      <div className="card" style={{ padding: 12, marginBottom: 12, fontSize: 12, color: temaPal.textMuted, lineHeight: 1.5 }}>
+        El sistema anota solo cada cambio de stock: ventas, anulaciones, órdenes de ingreso, ajustes, traspasos, cambios y todo lo demás. Si el stock de un producto no coincide con lo que hay en el local, buscalo acá: si no aparece ningún movimiento que lo explique, la diferencia es de afuera del sistema (un error al cobrar, una pérdida o un faltante).
+        {datos?.desde_registro && <> El registro empezó el <b>{new Date(datos.desde_registro).toLocaleDateString("es-AR")}</b>.</>}
+      </div>
+      <div className="card" style={{ padding: 12, marginBottom: 12, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <label style={{ fontSize: 11 }}>Desde<br /><input className="inp" type="date" value={f.desde} onChange={e => set("desde", e.target.value)} /></label>
+        <label style={{ fontSize: 11 }}>Hasta<br /><input className="inp" type="date" value={f.hasta} onChange={e => set("hasta", e.target.value)} /></label>
+        {!UN_SOLO_LOCAL && <label style={{ fontSize: 11 }}>Local<br /><select className="inp" value={f.local_id} onChange={e => set("local_id", e.target.value)}><option value="">Los dos</option><option value="1">{nombreLocal(1)}</option><option value="2">{nombreLocal(2)}</option></select></label>}
+        <label style={{ fontSize: 11 }}>Tipo<br /><select className="inp" value={f.tipo} onChange={e => set("tipo", e.target.value)}><option value="">Todos</option><option value="salidas">Solo salidas</option><option value="entradas">Solo entradas</option><option value="ajustes">Solo ajustes y correcciones</option></select></label>
+        <label style={{ fontSize: 11 }}>Quién<br /><select className="inp" value={f.usuario_id} onChange={e => set("usuario_id", e.target.value)}><option value="">Todas las personas</option>{usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}</select></label>
+        <div style={{ fontSize: 11, position: "relative", minWidth: 240, flex: 1 }}>Producto<br />
+          {prodSel ? <div style={{ display: "flex", gap: 6, alignItems: "center" }}><b style={{ fontSize: 13 }}>{prodSel.nombre}</b><button className="icon-btn" onClick={() => { set("producto_id", ""); setBusca(""); }} aria-label="Quitar producto">✕</button></div>
+            : <input className="inp" placeholder="🔎 Todos (escribí para buscar uno)" value={busca} onChange={e => setBusca(e.target.value)} />}
+          {!prodSel && sugeridos.length > 0 && <div className="card" style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "100%", padding: 4 }}>
+            {sugeridos.map(p => <div key={p.id} style={{ padding: "6px 8px", cursor: "pointer", fontSize: 12 }} onClick={() => { set("producto_id", String(p.id)); setBusca(""); }}>{p.nombre} <span style={{ color: temaPal.textMuted }}>{p.marca}</span></div>)}
+          </div>}
+        </div>
+      </div>
+      {error && <div className="card empty" style={{ color: temaPal.red }}>{error}</div>}
+      {!error && !datos && <div className="card skel" style={{ height: 160 }} />}
+      {datos && <>
+        <div className="g4" style={{ marginBottom: 12 }}>
+          <MCard label="Movimientos" value={String(movs.length)} sub={movs.length >= 1000 ? "se muestran los últimos 1000" : ""} color="var(--acento-texto)" />
+          <MCard label="Unidades que entraron" value={"+" + entradas} color="#2d7a4f" />
+          <MCard label="Unidades que salieron" value={"-" + salidas} color="#c0392b" />
+        </div>
+        <div className="card" style={{ padding: 0, overflow: "auto" }}>
+          {movs.length === 0 ? <div className="empty">No hay movimientos con estos filtros.</div> :
+          <table className="tbl" style={{ width: "100%", fontSize: 12 }}>
+            <thead><tr><th>Fecha</th><th>Producto</th>{!UN_SOLO_LOCAL && <th>Local</th>}<th style={{ textAlign: "right" }}>Antes</th><th style={{ textAlign: "right" }}>Movimiento</th><th style={{ textAlign: "right" }}>Quedó</th><th>Quién</th><th>Desde dónde</th></tr></thead>
+            <tbody>{movs.map(m => <tr key={m.id}>
+              <td style={{ whiteSpace: "nowrap" }}>{fechaHora(m.creado_en)}</td>
+              <td><span style={{ cursor: "pointer", textDecoration: "underline dotted" }} title="Ver solo este producto" onClick={() => set("producto_id", String(m.producto_id))}>{m.producto_nombre || "#" + m.producto_id}</span>{m.variante_valor && <span className="tag tag-neutral" style={{ marginLeft: 4 }}>{m.variante_valor}</span>}</td>
+              {!UN_SOLO_LOCAL && <td>{nombreLocal(m.local_id)}</td>}
+              <td style={{ textAlign: "right" }}>{m.antes}</td>
+              <td style={{ textAlign: "right", fontWeight: 800, color: m.diferencia > 0 ? "#2d7a4f" : "#c0392b" }}>{m.diferencia > 0 ? "+" + m.diferencia : m.diferencia}</td>
+              <td style={{ textAlign: "right", color: m.despues < 0 ? "#c0392b" : undefined, fontWeight: m.despues < 0 ? 800 : 400 }}>{m.despues}</td>
+              <td>{m.usuario_nombre || <span style={{ color: temaPal.textMuted }}>—</span>}</td>
+              <td>{origenMovimiento(m.ruta)}</td>
+            </tr>)}</tbody>
+          </table>}
+        </div>
+      </>}
+    </div>
+  );
+}
+
+
+// Cartel SOLO para la dueña: cuando se termina un control de inventario, cuánta plata se perdió
+// en faltantes. El servidor solo se lo manda al jefe; a las vendedoras no les llega nada.
+function AvisoControlJefe({ usuario, paletaActual }) {
+  const tp = paletaActual || PALETA_CLARA;
+  const [avisos, setAvisos] = useState([]);
+  const esDuenia = !!usuario && !usuario.solo_lectura && (usuario.rol === "jefe" || usuario.rol_id === 1);
+  useEffect(() => {
+    if (!esDuenia) return;
+    const cargar = () => { if (!document.hidden) API.get("/controles-inventario/avisos-jefe").then(r => setAvisos(Array.isArray(r.data) ? r.data : [])).catch(() => {}); };
+    cargar();
+    const t = setInterval(cargar, 120000);
+    return () => clearInterval(t);
+  }, [esDuenia]);
+  const c = avisos[0];
+  if (!esDuenia || !c) return null;
+  const visto = (ir) => {
+    API.put("/controles-inventario/" + c.id + "/aviso-visto").catch(() => {});
+    setAvisos(a => a.slice(1));
+    if (ir) irASeccion("control-inv");
+  };
+  const perdio = parseFloat(c.valor_faltante) || 0, sobro = parseFloat(c.valor_sobrante) || 0;
+  const faltantes = c.faltantes || [];
+  return (
+    <div className="pos-overlay" style={{ zIndex: 3000 }}>
+      <div className="card pop-in" role="dialog" aria-label="Resultado del control de inventario" style={{ width: 520, maxWidth: "95vw", maxHeight: "92vh", overflowY: "auto", background: tp.card, textAlign: "left" }}>
+        <div style={{ fontSize: 12, color: tp.textMuted, fontWeight: 700, letterSpacing: ".06em" }}>SOLO LO VES VOS · CONTROL DE INVENTARIO #{c.id}</div>
+        <div style={{ fontSize: 13, marginTop: 4 }}>
+          {!UN_SOLO_LOCAL && <b>{nombreLocal(c.local_id)}</b>}{!UN_SOLO_LOCAL && " · "}{new Date(c.finalizado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{c.usuario_nombre ? " · contó " + c.usuario_nombre : ""} · {c.total_items} productos
+        </div>
+        <div style={{ margin: "14px 0", padding: 14, borderRadius: 12, background: perdio > 0 ? tp.redDim || "#fdecea" : tp.greenDim || "#e8f5ee", textAlign: "center" }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: perdio > 0 ? tp.red : tp.green }}>{perdio > 0 ? "Se perdió en faltantes" : "No faltó nada"}</div>
+          <div style={{ fontSize: 30, fontWeight: 900, color: perdio > 0 ? tp.red : tp.green }}>{fmt(perdio)}</div>
+          {perdio > 0 && <div style={{ fontSize: 12, color: tp.textMuted }}>{c.unidades_faltantes} unidades · {c.items_faltantes} productos (a costo)</div>}
+          {sobro > 0 && <div style={{ fontSize: 12, color: tp.textMuted, marginTop: 4 }}>Sobraron {c.unidades_sobrantes} u. ({fmt(sobro)})</div>}
+        </div>
+        {faltantes.length > 0 && <div style={{ fontSize: 12.5 }}>
+          <div style={{ fontWeight: 800, marginBottom: 6 }}>Lo que más faltó</div>
+          {faltantes.map((f, i) => <div key={i} style={{ display: "flex", gap: 8, padding: "5px 0", borderTop: "1px solid " + tp.border }}>
+            <div style={{ flex: 1, minWidth: 0 }}><b>{f.producto_nombre}</b> <span style={{ color: tp.red, fontWeight: 700 }}>{f.diferencia}</span>{f.motivo && <div style={{ fontSize: 11, color: tp.textMuted }}>Explicó: {f.motivo}{f.explicacion ? " — " + f.explicacion : ""}</div>}</div>
+            <div style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{fmt(f.valor)}</div>
+          </div>)}
+        </div>}
+        <div style={{ fontSize: 11.5, color: tp.textMuted, marginTop: 10 }}>Para ver si un faltante tiene explicación (una venta, un traspaso, un ajuste), buscá el producto en Inventario → Movimientos de stock.</div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
+          <button className="btn btn-sm" onClick={() => visto(true)}>Ver el control</button>
+          <button className="btn btn-p btn-sm" onClick={() => visto(false)}>Entendido{avisos.length > 1 ? " (" + (avisos.length - 1) + " más)" : ""}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function OrdenesIngreso({ localId, usuario, permisosActivos, paletaActual }) {
   const temaPal = paletaActual || PALETA_CLARA;
   const localActual = Number(localId) === 2 ? "ush" : "rg";
@@ -25540,8 +25727,35 @@ function OrdenesIngreso({ localId, usuario, permisosActivos, paletaActual }) {
     } catch (e) { setMensaje("Error: " + (e?.response?.data?.error || e.message)); }
   };
 
+  // Cuanto le falta recibir al otro local de cada producto (para poder quedarse con unidades de mas)
+  const [pendOtro, setPendOtro] = useState({});
+  const cargarPendOtro = (ordenId) => { if (UN_SOLO_LOCAL) return; API.get("/ordenes-ingreso/" + ordenId + "/pendiente-otro-local", { params: { local: localActual } }).then(r => setPendOtro(r.data || {})).catch(() => setPendOtro({})); };
+  const otroLocalNombre = nombreLocal(localActual === "rg" ? 2 : 1);
+  // Cambiar el reparto: unidades > 0 = me quedo con mas (se le restan al otro local); < 0 = se las dejo al otro local
+  const repartir = async (item, unidades) => {
+    try {
+      const r = await API.put("/ordenes-ingreso/" + ordenDetalle.id + "/items/" + item.id + "/repartir", { local: localActual, unidades });
+      if (r.data?.items) setItemsDetalle(r.data.items);
+      cargarPendOtro(ordenDetalle.id);
+      setMensaje("✓ " + (r.data?.mensaje || "Reparto cambiado"));
+      return true;
+    } catch (e) { setMensaje("No se pudo cambiar el reparto: " + (e.response?.data?.error || e.message)); return false; }
+  };
+  const cambiarReparto = async (item) => {
+    const pend = parseInt(pendOtro[item.producto_id]) || 0;
+    const mio = esperadoLocal(item) || 0;
+    const t = prompt("¿Cuántas unidades más te quedás de " + item.producto_nombre + "?\n\n" +
+      "Se le restan a " + otroLocalNombre + " (tiene " + pend + " pendientes de recibir).\n" +
+      "Para DEJARLE unidades a " + otroLocalNombre + ", poné el número con un menos adelante (ej: -2). Te tocan " + mio + ".");
+    if (t === null || String(t).trim() === "") return;
+    const n = parseInt(t);
+    if (!n) return setMensaje("Poné un número distinto de 0");
+    await repartir(item, n);
+  };
+
   const verDetalle = async (orden) => {
     setOrdenDetalle(orden);
+    cargarPendOtro(orden.id);
     try {
       const res = await API.get("/ordenes-ingreso/" + orden.id + "/items");
       setItemsDetalle(res.data || []);
@@ -25563,6 +25777,15 @@ function OrdenesIngreso({ localId, usuario, permisosActivos, paletaActual }) {
     if (isNaN(cant) || cant < 0) return setMensaje("Cantidad invalida");
     setConfirmandoId(item.id);
     try {
+      // Contó más de lo que le tocaba y el otro local todavía tiene de ese producto por recibir:
+      // se le ofrece quedarse con esas unidades (se le restan al otro local y queda registrado)
+      const deMas = cant - (esperadoLocal(item) || 0), pend = parseInt(pendOtro[item.producto_id]) || 0;
+      if (!UN_SOLO_LOCAL && !item.es_extra && !revisadoLocal(item) && deMas > 0 && pend > 0) {
+        const n = Math.min(deMas, pend);
+        if (window.confirm("Contaste " + deMas + " de más de " + item.producto_nombre + ".\n\n¿Te quedás con " + n + " u. que eran para " + otroLocalNombre + "?\n(Aceptar = sí, se las restamos a " + otroLocalNombre + " · Cancelar = no, queda como diferencia)")) {
+          if (!(await repartir(item, n))) { setConfirmandoId(null); return; }
+        }
+      }
       await API.put("/ordenes-ingreso/" + ordenDetalle.id + "/items/" + item.id + "/recibir", {
         local: localActual, cantidad: cant, nota: notaItem[item.id] || null, usuario_nombre: usuario?.nombre || null
       });
@@ -26168,6 +26391,7 @@ function OrdenesIngreso({ localId, usuario, permisosActivos, paletaActual }) {
                       <button className={"btn btn-sm " + (listo ? "btn-g" : "btn-p")} disabled={confirmandoId === it.id} onClick={() => confirmarItem(it)} style={{ minWidth: 92 }}>
                         {confirmandoId === it.id ? "..." : listo ? "Recontar" : "Confirmar"}
                       </button>
+                      {!UN_SOLO_LOCAL && !it.es_extra && it.producto_id && !listo && <button className="chip-btn" onClick={() => cambiarReparto(it)} title={"Quedarte con más unidades (se le restan a " + otroLocalNombre + ") o dejarle unidades a " + otroLocalNombre}>⇄ Reparto</button>}
                       <button className="chip-btn" onClick={() => editarItemOrden(it)} aria-label={"Editar " + it.producto_nombre} title="Editar el producto, las cantidades o el costo">✏️ Editar</button>
                       <button className="icon-btn peligro" onClick={() => eliminarItemOrden(it)} aria-label={"Eliminar " + it.producto_nombre + " de la orden"} title="Sacar de la orden">✕</button>
                     </div>
@@ -32230,7 +32454,8 @@ const NAV_SECTIONS = [
     { id: "mas-vendidos", icon: "🏆", label: "Más vendidos", k: "top ranking mas vendidos productos estrella proveedor periodo" },
     { id: "rotacion", icon: "♻️", label: "Rotación", k: "abc lentos parados liquidar" },
     { id: "inconsistencias", icon: "🔍", label: "Inconsistencias", k: "errores diferencias" },
-    { id: "historial-ajustes", icon: "📝", label: "Historial de ajustes", k: "inventario ajustes cambios stock movimientos" }] },
+    { id: "historial-ajustes", icon: "📝", label: "Historial de ajustes", k: "inventario ajustes cambios stock movimientos" },
+    { id: "movimientos-stock", icon: "🔎", label: "Movimientos de stock", k: "movimientos stock auditoria control robo faltante diferencia entradas salidas quien kardex libreta" }] },
   { section: "CAJA", color: "#2d7a4f", items: [
     { id: "caja", icon: "💵", label: "Caja", k: "movimientos efectivo" },
     { id: "cierre", icon: "🔒", label: "Cierre de Caja", k: "cerrar arqueo" },
@@ -48744,7 +48969,8 @@ function Usuarios({ usuario: usuarioActual, paletaActual }) {
       ["Valorización", [["valorizacion.ver", "Ver la valorización (plata en mercadería, incluye costos)"]]],
       ["Rotación", [["rotacion.ver", "Ver la rotación y los más vendidos (incluye costos)"]]],
       ["Inconsistencias", [["inconsistencias.ver", "Ver inconsistencias de stock"]]],
-      ["Historial de ajustes", [["historial_ajustes.ver", "Ver el historial de ajustes de stock"]]] ] },
+      ["Historial de ajustes", [["historial_ajustes.ver", "Ver el historial de ajustes de stock"]]],
+      ["Movimientos de stock", [["movimientos_stock.ver", "Ver todo lo que entró y salió del stock y quién lo hizo"]]] ] },
     { grupo: "CAJA", secciones: [
       ["Caja", [["caja.ver", "Ver la caja"]]],
       ["Cierre de Caja", [["cierre_caja.ver", "Hacer el cierre de caja"]]],
@@ -50007,7 +50233,7 @@ function AppWrapper() {
  const mapaModulos = {
       "pos": "pos.ver", "tienda-online": "tienda.ver", "presupuestos": "pos.ver", "mesas": "pos.ver", "cocina": "pos.ver", "agenda": "pos.ver", "pacientes": "pos.ver", "recordatorios": "pos.ver", "obras": "inventario.ver", "resumen-obras": "inventario.ver", "licitaciones": "inventario.ver", "stock-obras": "inventario.ver", "compras-obras": "compras.ver", "dashboard": "dashboard.ver",
       "ventas-online": "ventas_online.ver", "buscar-precio": "buscar_precio.ver", "cambio-devolucion": "cambios.ver",
-      "inventory": "inventario.ver", "rotacion": "rotacion.ver", "mas-vendidos": "rotacion.ver", "ordenes": "ordenes.ver", "inconsistencias": "inconsistencias.ver", "kits": "kits.ver", "etiquetas": "inventario.ver", "listas-precios": "inventario.ver", "stock-alertas": "inventario.ver", "traspasos": "inventario.ver", "valorizacion": "valorizacion.ver", "historial-ajustes": "historial_ajustes.ver", "salud-stock": "salud_stock.ver", "vencimientos": "inventario.ver", "insumos": "insumos.ver", "control-inv": "control_inv.ver", "config-insumos": "inventario.ver", "config-ticket": "inventario.ver",
+      "inventory": "inventario.ver", "rotacion": "rotacion.ver", "mas-vendidos": "rotacion.ver", "ordenes": "ordenes.ver", "inconsistencias": "inconsistencias.ver", "kits": "kits.ver", "etiquetas": "inventario.ver", "listas-precios": "inventario.ver", "stock-alertas": "inventario.ver", "traspasos": "inventario.ver", "valorizacion": "valorizacion.ver", "historial-ajustes": "historial_ajustes.ver", "movimientos-stock": "movimientos_stock.ver", "salud-stock": "salud_stock.ver", "vencimientos": "inventario.ver", "insumos": "insumos.ver", "control-inv": "control_inv.ver", "config-insumos": "inventario.ver", "config-ticket": "inventario.ver",
       "compras": "compras.ver", "reclamos-proveedores": "compras.ver",
       "clients": "clientes.ver", "cuenta-corriente": "clientes.ver", "pedidos": "pedidos.ver", "fidelizacion": "fidelizacion.ver", "tareas": "tareas.ver",
       "finance": "finanzas.flujo", "balance-anual": "finanzas.flujo", "agenda-pagos": "agenda_pagos.ver", "decisiones": "decisiones.ver", "gerente": "gerente.ver", "comprobantes": "comprobantes.ver",
@@ -50090,6 +50316,7 @@ function AppWrapper() {
     if (id === "traspasos") return <Inventario key="traspasos" modo="traspasos" localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "valorizacion") return <Inventario key="valorizacion" modo="valorizacion" localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
     if (id === "historial-ajustes") return <Inventario key="ajustes" modo="ajustes" localId={local.id} usuario={usuario} paletaActual={paletaActual} />;
+    if (id === "movimientos-stock") return <LibretaStock paletaActual={paletaActual} />;
     if (id === "salud-stock") return <SaludStock paletaActual={paletaActual} localId={local.id} />;
     if (id === "agenda-pagos") return <AgendaPagos usuario={usuario} paletaActual={paletaActual} />;
     if (id === "vencimientos") return <Vencimientos paletaActual={paletaActual} localId={local.id} usuario={usuario} />;
@@ -50183,6 +50410,7 @@ function AppWrapper() {
   return (
     <>
       <style>{getBaseCss(paletaActual)}</style>
+      <AvisoControlJefe usuario={usuario} paletaActual={paletaActual} />
       <div className="mobile-topbar">
         <button className="mobile-menu-btn" data-tour="menu-hamburguesa" onClick={() => setMenuAbierto(true)} aria-label="Abrir menu">☰</button>
         <LogoLumiere alto={24} color={paletaActual.logoText} />

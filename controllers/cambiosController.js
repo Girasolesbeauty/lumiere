@@ -1,4 +1,5 @@
 const pool = require('../config/database');
+const { quien } = require('../lib/quien');
 
 function generarCodigoGC() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -131,9 +132,12 @@ const procesarCambio = async (req, res) => {
     await client.query('BEGIN');
     const b = req.body || {};
     const {
-      venta_origen_id, venta_origen_numero, local_id, usuario_id, usuario_nombre, usuario_rol,
+      venta_origen_id, venta_origen_numero, local_id,
       resolucion_diferencia, medio_pago, beneficiario_nombre, motivo, cliente_id
     } = b;
+    // Quien hace el cambio y su rol salen de la sesion (no de lo que manda la pantalla)
+    const yo = await quien(req, client);
+    const usuario_id = yo.id, usuario_nombre = yo.nombre, usuario_rol = yo.rol;
 
     // Formato viejo (un producto por uno) -> formato nuevo
     let devueltos = Array.isArray(b.devueltos) ? b.devueltos : [];
@@ -154,7 +158,7 @@ const procesarCambio = async (req, res) => {
     // Sin comprobante: solo jefa/admin, al precio actual.
     let ventaOrigen = null;
     if (venta_origen_id) {
-      const vr = await client.query('SELECT * FROM ventas WHERE id = $1', [venta_origen_id]);
+      const vr = await client.query('SELECT * FROM ventas WHERE id = $1 FOR UPDATE', [venta_origen_id]);
       if (!vr.rows.length) return fallar(404, 'Venta original no encontrada');
       ventaOrigen = await ventaConItems(client, vr.rows[0]);
       for (const d of devueltos) {

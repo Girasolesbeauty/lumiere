@@ -197,12 +197,8 @@ async function procesarPagoComision(client, { local_id, monto, forma_pago, produ
       const cant = parseInt(cantidad_canje) || 1;
       const localNum = local_id === '2' || local_id === 2 ? 2 : 1;
       const colStock = localNum === 2 ? 'stock_ush' : 'stock_rg';
-      await client.query(
-        `UPDATE productos SET ${colStock} = GREATEST(COALESCE(${colStock},0) - $1, 0),
-           stock = GREATEST(COALESCE(stock_rg,0) + COALESCE(stock_ush,0) - $1, 0)
-         WHERE id = $2`,
-        [cant, producto_canje_id]
-      );
+      // Sin piso en 0: si sale mercaderia, se descuenta entera (el piso escondia faltantes)
+      await client.query(`UPDATE productos SET ${colStock} = COALESCE(${colStock},0) - $1 WHERE id = $2`, [cant, producto_canje_id]);
       await client.query(
         `INSERT INTO ajustes_stock (producto_id, stock_anterior, stock_nuevo, diferencia, motivo, local_id)
          SELECT id, ${colStock} + $1, ${colStock}, -$1, 'Pago de comision en canje', $2 FROM productos WHERE id = $3`,

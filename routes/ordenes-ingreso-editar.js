@@ -21,7 +21,7 @@ router.put('/:ordenId/items/:itemId/editar', async (req, res) => {
     const { itemId } = req.params;
     const { cantidad_total, cantidad_rg, cantidad_ush, costo_unitario, producto_id, producto_nombre } = req.body;
 
-    const itRes = await client.query('SELECT * FROM ordenes_ingreso_items WHERE id = $1', [itemId]);
+    const itRes = await client.query('SELECT * FROM ordenes_ingreso_items WHERE id = $1 FOR UPDATE', [itemId]);
     if (itRes.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Item no encontrado' });
@@ -41,6 +41,10 @@ router.put('/:ordenId/items/:itemId/editar', async (req, res) => {
     const nuevaUsh = (cantidad_ush !== undefined && cantidad_ush !== null) ? parseInt(cantidad_ush) : (item.cantidad_ush || 0);
     const nuevaTotal = (cantidad_total !== undefined && cantidad_total !== null) ? parseInt(cantidad_total) : (nuevaRg + nuevaUsh);
     const nuevoCosto = (costo_unitario !== undefined && costo_unitario !== null) ? parseFloat(costo_unitario) : item.costo_unitario;
+    if (![nuevaRg, nuevaUsh, nuevaTotal].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Cantidad invalida' });
+    }
 
     // Validar que no se reduzca el transito por debajo de lo ya reservado (preventas).
     // Solo aplica si NO se cambia de producto (si cambia, el producto viejo pierde todo su transito
@@ -95,7 +99,7 @@ router.delete('/:ordenId/items/:itemId', async (req, res) => {
     await client.query('BEGIN');
     const { itemId } = req.params;
 
-    const itRes = await client.query('SELECT * FROM ordenes_ingreso_items WHERE id = $1', [itemId]);
+    const itRes = await client.query('SELECT * FROM ordenes_ingreso_items WHERE id = $1 FOR UPDATE', [itemId]);
     if (itRes.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Item no encontrado' });
@@ -163,15 +167,14 @@ router.put('/:ordenId/items/:itemId/cambiar-producto', async (req, res) => {
       await ajustarTransito(client, item.producto_id, 'rg', -camRg);
       await ajustarTransito(client, item.producto_id, 'ush', -camUsh);
       if (recRg || recUsh) {
-        await client.query(`UPDATE productos SET stock_rg = GREATEST(COALESCE(stock_rg,0) - $1, 0), stock_ush = GREATEST(COALESCE(stock_ush,0) - $2, 0),
-          stock = GREATEST(COALESCE(stock_rg,0) - $1, 0) + GREATEST(COALESCE(stock_ush,0) - $2, 0) WHERE id = $3`, [recRg, recUsh, item.producto_id]);
+        // Sin piso en 0: lo que se le habia sumado al producto equivocado se le resta entero
+        await client.query(`UPDATE productos SET stock_rg = COALESCE(stock_rg,0) - $1, stock_ush = COALESCE(stock_ush,0) - $2 WHERE id = $3`, [recRg, recUsh, item.producto_id]);
       }
     }
     await ajustarTransito(client, nuevoId, 'rg', camRg);
     await ajustarTransito(client, nuevoId, 'ush', camUsh);
     if (recRg || recUsh) {
-      await client.query(`UPDATE productos SET stock_rg = COALESCE(stock_rg,0) + $1, stock_ush = COALESCE(stock_ush,0) + $2,
-        stock = COALESCE(stock_rg,0) + $1 + COALESCE(stock_ush,0) + $2 WHERE id = $3`, [recRg, recUsh, nuevoId]);
+      await client.query(`UPDATE productos SET stock_rg = COALESCE(stock_rg,0) + $1, stock_ush = COALESCE(stock_ush,0) + $2 WHERE id = $3`, [recRg, recUsh, nuevoId]);
     }
     await client.query('UPDATE ordenes_ingreso_items SET producto_id = $1, producto_nombre = $2 WHERE id = $3', [nuevoId, np.nombre, item.id]);
     await client.query('COMMIT');
