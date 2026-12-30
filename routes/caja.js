@@ -148,7 +148,7 @@ const calcularCierre = async (localId, fecha) => {
     web === 'FALSE' ? { rows: [] } : pool.query(`
       SELECT id, codigo, (to_jsonb(tienda_pedidos.*) ->> 'numero') AS numero, nombre, total, pago, pagado, estado, ${HORA_AR('creado_en')} AS hora, ${DIA_AR('creado_en')} AS dia, (pagado_en IS NOT NULL AND pago IN ('mp', 'transferencia', 'gocuotas')) AS cobrado_online
       FROM tienda_pedidos
-      WHERE local_id = $1 AND estado IN ('pendiente_pago', 'confirmado', 'preparado', 'en_caja') AND ${DIA_AR('creado_en')} <= $2::date AND COALESCE(tipo, '') <> 'giftcard'
+      WHERE local_id = $1 AND estado IN ('pendiente_pago', 'confirmado', 'preparado', 'en_caja') AND ${DIA_AR('creado_en')} <= $2::date AND COALESCE(tipo, '') NOT IN ('giftcard', 'rifa')
       ORDER BY creado_en DESC LIMIT 30`, [localId, fecha]).catch(() => ({ rows: [] })),
     // Lo que se cobro online ese dia (Mercado Pago o transferencia confirmada): cuenta en el cierre de ese dia,
     // aunque todavia no lo hayan retirado. Cuando despues se registra la venta en la caja, esa venta ya no se vuelve a sumar.
@@ -160,7 +160,7 @@ const calcularCierre = async (localId, fecha) => {
         -- si el pedido ya se registró como venta, cuenta en el local de esa venta (si no, en el local del pedido):
         -- así coincide con la venta que la caja de ese local muestra como "cobrada online" y no queda sin sumar en ningún lado
         AND COALESCE((SELECT vv.local_id FROM ventas vv WHERE vv.id = tienda_pedidos.venta_id AND COALESCE(vv.anulada, FALSE) = FALSE), local_id) = $1
-        AND COALESCE(tipo, '') <> 'giftcard'
+        AND COALESCE(tipo, '') NOT IN ('giftcard', 'rifa')
       ORDER BY pagado_en`, [localId, fecha]).catch(() => ({ rows: [] })),
     // Diferencias de pedidos web pagados online a los que se les cambio un producto: lo que se cobro o devolvio
     // aparte ese dia (con su medio de pago). Los creditos a favor (gift card) no mueven plata.

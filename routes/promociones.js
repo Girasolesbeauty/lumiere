@@ -155,7 +155,7 @@ async function advSorteoDatos(req) {
       COALESCE(c.nombre, tp.nombre) AS nombre, COALESCE(c.telefono, to_jsonb(tp.*) ->> 'telefono') AS telefono,
       to_char((tp.creado_en AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'America/Argentina/Buenos_Aires', 'HH24:MI') AS hora
     FROM tienda_pedidos tp LEFT JOIN clientes c ON c.id = tp.cliente_id
-    WHERE ${DIA_AR_S('tp.creado_en')} = $1::date AND tp.estado <> 'cancelado' AND COALESCE(tp.tipo, '') <> 'giftcard'
+    WHERE ${DIA_AR_S('tp.creado_en')} = $1::date AND tp.estado <> 'cancelado' AND COALESCE(tp.tipo, '') NOT IN ('giftcard', 'rifa')
       AND (tp.pagado_en IS NOT NULL OR tp.venta_id IS NOT NULL) AND tp.total >= $2
     ORDER BY tp.creado_en`, [fecha, minimo]).catch(() => ({ rows: [] }))).rows : [];
   const participantes = [...ventas, ...pedidos].map(x => ({ ...x, total: Number(x.total) || 0, nombre: x.nombre || 'Sin cliente cargado' }));

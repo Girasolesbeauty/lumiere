@@ -695,6 +695,7 @@ router.put('/pedidos/:id/estado', async (req, res) => {
       const otro = ['transferencia', 'mp', 'gocuotas'].includes(req.body && req.body.pago) ? req.body.pago : null;
       await pool.query(`UPDATE tienda_pedidos SET pagado = TRUE, pagado_en = COALESCE(pagado_en, NOW()), estado = CASE WHEN estado = 'pendiente_pago' THEN 'confirmado' ELSE estado END, vence_en = NULL,
         pago = COALESCE($2, pago), pago_rechazo = CASE WHEN $2::text IS NULL THEN pago_rechazo ELSE NULL END, actualizado_en = NOW() WHERE id = $1`, [p.id, otro]);
+      if (p.tipo === 'rifa') await require('../lib/rifas').alPagar(p.id);
     } else if (estado === 'paga_retiro') {
       // Le rechazaron el pago online y queda en pagar en el local al retirarlo (reservado el tiempo de siempre)
       if (p.pagado) return res.status(400).json({ error: 'Ese pedido ya está pagado' });
@@ -703,8 +704,8 @@ router.put('/pedidos/:id/estado', async (req, res) => {
       await pool.query(`UPDATE tienda_pedidos SET pago = 'retiro', pago_rechazo = NULL, estado = 'confirmado', vence_en = NOW() + ($2 || ' hours')::interval, actualizado_en = NOW() WHERE id = $1`, [p.id, String(horas)]);
       // Gift card: con el pago se emite en Lumiere y el pedido queda entregado
       if (p.tipo === 'giftcard') await tienda.emitirGiftCard(p.id);
-    } else if (p.tipo === 'giftcard') {
-      return res.status(400).json({ error: 'Las gift cards se entregan solas cuando se confirma el pago' });
+    } else if (p.tipo === 'giftcard' || p.tipo === 'rifa') {
+      return res.status(400).json({ error: p.tipo === 'rifa' ? 'Los números de la rifa quedan confirmados solos cuando se marca el pago' : 'Las gift cards se entregan solas cuando se confirma el pago' });
     } else if (estado === 'preparado' || estado === 'confirmado') {
       if (p.estado === 'pendiente_pago' && estado === 'preparado') return res.status(400).json({ error: 'Todavía no está pagado: marcá el pago primero (o cancelalo)' });
       await pool.query(`UPDATE tienda_pedidos SET estado = $1, actualizado_en = NOW() WHERE id = $2`, [estado, p.id]);
@@ -731,6 +732,22 @@ router.post('/pedidos/:id/reactivar', async (req, res) => {
     if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No se encontró el pedido' }); }
     if (p.estado !== 'cancelado') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Ese pedido no está cancelado ni vencido' }); }
     if (pago === 'retiro' && p.entrega !== 'retiro') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Es con envío: elegí con qué pagó' }); }
+    // Compra de rifa que venció y la clienta pagó después: vuelve a tener sus números si siguen libres
+    if (p.tipo === 'rifa') {
+      const rifas = require('../lib/rifas');
+      await rifas.asegurar(client);
+      const rf = (await client.query('SELECT * FROM tienda_rifas WHERE id = $1 FOR UPDATE', [p.rifa_id])).rows[0];
+      if (!rf || rf.estado === 'sorteada') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'La rifa ya se sorteó: devolvele la plata' }); }
+      if (pago === 'retiro') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Elegí con qué pagó' }); }
+      await rifas.liberar(client, rf.id);
+      const nums = (String(p.nota || '').match(/\d+/g) || []).map(Number).filter(n => n >= 1 && n <= rf.cantidad);
+      const tomados = (await client.query('SELECT numero FROM tienda_rifa_numeros WHERE rifa_id = $1 AND numero = ANY($2) AND pedido_id <> $3', [rf.id, nums, p.id])).rows.map(x => x.numero);
+      if (!nums.length || tomados.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: tomados.length ? 'Los números ' + tomados.join(', ') + ' ya los compró otra persona: devolvele la plata o que elija otros' : 'No se encontraron los números de esta compra' }); }
+      for (const n of nums) await client.query('INSERT INTO tienda_rifa_numeros (rifa_id, numero, pedido_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [rf.id, n, p.id]);
+      await client.query(`UPDATE tienda_pedidos SET estado = 'entregado', pagado = TRUE, pagado_en = COALESCE(pagado_en, NOW()), pago = $2, motivo = NULL, cancelado_por = NULL, vence_en = NULL, actualizado_en = NOW() WHERE id = $1`, [p.id, pago === 'efectivo' ? p.pago : pago]);
+      await client.query('COMMIT');
+      return res.json(await pedidoCompleto(p.id));
+    }
     // ¿Sigue habiendo stock de lo que pidió? (lo de preventa va sobre lo que viene en camino)
     const col = tienda.colLocal(p.local_id);
     const falta = (await client.query(`SELECT i.nombre, i.cantidad, COALESCE(v.${col}, pr.${col}, 0) AS hay FROM tienda_pedido_items i
@@ -781,6 +798,7 @@ router.post('/pedidos/:id/a-caja', async (req, res) => {
     if (['entregado', 'cancelado'].includes(p.estado)) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Ese pedido ya está cerrado' }); }
     if (p.estado === 'pendiente_pago' && p.pago !== 'retiro') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Todavía no figura pagado. Si ya te pagó, marcá "Pago recibido" primero.' }); }
     if (p.tipo === 'giftcard') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Es una gift card: se emite sola cuando se confirma el pago' }); }
+    if (p.tipo === 'rifa') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Es una compra de números de la rifa: no pasa por la caja' }); }
     if ((await client.query('SELECT 1 FROM tienda_pedido_items WHERE pedido_id = $1 AND preventa LIMIT 1', [p.id])).rows.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Tiene productos en preventa que todavía no llegaron. Cuando lleguen, tocá "Llegó la preventa".' }); }
     if (p.stock_apartado) await tienda.moverStock(client, p, +1);
     await client.query(`UPDATE tienda_pedidos SET estado = 'en_caja', stock_apartado = FALSE, actualizado_en = NOW() WHERE id = $1`, [p.id]);
@@ -1290,6 +1308,101 @@ router.post('/ofertas/desde-kit', async (req, res) => {
     res.json({ combo, nuevo: true });
   } catch (e) { console.error('[tienda] combo desde kit:', e.message); res.status(500).json({ error: 'No se pudo armar el combo del kit' }); }
 });
+// ── Rifa ───────────────────────────────────────────────────────────────────────────────────
+// Solo la duenia (jefe) arma la rifa y la sortea. Se controla con la sesion, no con la pantalla.
+const rifasLib = require('../lib/rifas');
+const { esJefe: esJefeSesion, quien: quienSesion } = require('../lib/quien');
+const soloJefe = async (req, res) => {
+  const yo = await quienSesion(req);
+  if (yo.solo_lectura || !(await esJefeSesion(req))) { res.status(403).json({ error: 'Solo la dueña puede manejar la rifa' }); return null; }
+  return yo;
+};
+async function rifaAdmin(r) {
+  if (!r) return null;
+  await rifasLib.liberar(pool, r.id);
+  const nums = (await pool.query(`SELECT n.numero, p.id AS pedido_id, p.codigo, p.nombre, p.telefono, p.pagado, p.pago, p.estado, p.vence_en, p.creado_en
+    FROM tienda_rifa_numeros n JOIN tienda_pedidos p ON p.id = n.pedido_id WHERE n.rifa_id = $1 ORDER BY n.numero`, [r.id])).rows;
+  const pub = await rifasLib.publica(r);
+  let ganador = null;
+  if (r.ganador_pedido_id) ganador = (await pool.query('SELECT id, codigo, nombre, telefono FROM tienda_pedidos WHERE id = $1', [r.ganador_pedido_id])).rows[0] || null;
+  return { ...r, precio_numero: Number(r.precio_numero), numeros: nums, recaudado: nums.filter(x => x.pagado).length * Number(r.precio_numero),
+    pendientes: nums.filter(x => !x.pagado).length, producto: pub.producto, ganador };
+}
+router.get('/rifas', async (req, res) => {
+  try {
+    await rifasLib.asegurar();
+    const rs = (await pool.query('SELECT * FROM tienda_rifas ORDER BY id DESC LIMIT 10')).rows;
+    const out = [];
+    for (const r of rs) out.push(await rifaAdmin(r));
+    res.json(out);
+  } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudieron leer las rifas' }); }
+});
+const datosRifa = (b) => {
+  const titulo = String(b.titulo || '').trim().slice(0, 80);
+  const precio = Math.round(Number(b.precio_numero));
+  const cantidad = parseInt(b.cantidad), max = parseInt(b.max_por_clienta);
+  if (titulo.length < 3) throw new Error('Ponele un nombre a la rifa');
+  if (!(precio > 0)) throw new Error('Poné el precio de cada número');
+  if (!(cantidad >= 2 && cantidad <= 1000)) throw new Error('La cantidad de números tiene que ser entre 2 y 1000');
+  if (!(max >= 1 && max <= cantidad)) throw new Error('El máximo por clienta tiene que ser entre 1 y la cantidad de números');
+  const f = b.sorteo_en ? new Date(b.sorteo_en) : null;
+  if (b.sorteo_en && isNaN(f)) throw new Error('Revisá la fecha del sorteo');
+  return { titulo, texto: String(b.texto || '').trim().slice(0, 600) || null, producto_id: parseInt(b.producto_id) || null, premio: String(b.premio || '').trim().slice(0, 120) || null,
+    precio, cantidad, max, sorteo_en: f };
+};
+router.post('/rifas', async (req, res) => {
+  try {
+    if (!(await soloJefe(req, res))) return;
+    await rifasLib.asegurar();
+    let d; try { d = datosRifa(req.body || {}); } catch (e) { return res.status(400).json({ error: e.message }); }
+    const abiertas = (await pool.query(`SELECT 1 FROM tienda_rifas WHERE estado IN ('borrador', 'activa', 'cerrada')`)).rows.length;
+    if (abiertas) return res.status(400).json({ error: 'Ya hay una rifa sin sortear: terminala antes de armar otra' });
+    const r = (await pool.query(`INSERT INTO tienda_rifas (titulo, texto, producto_id, premio, precio_numero, cantidad, max_por_clienta, sorteo_en) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en])).rows[0];
+    res.status(201).json(await rifaAdmin(r));
+  } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo crear la rifa' }); }
+});
+router.put('/rifas/:id', async (req, res) => {
+  try {
+    if (!(await soloJefe(req, res))) return;
+    await rifasLib.asegurar();
+    const r = (await pool.query('SELECT * FROM tienda_rifas WHERE id = $1', [req.params.id])).rows[0];
+    if (!r) return res.status(404).json({ error: 'No se encontró la rifa' });
+    if (r.estado === 'sorteada') return res.status(400).json({ error: 'La rifa ya se sorteó' });
+    const b = req.body || {};
+    if (b.estado) {
+      if (!['activa', 'cerrada', 'borrador'].includes(b.estado)) return res.status(400).json({ error: 'Estado no válido' });
+      await pool.query('UPDATE tienda_rifas SET estado = $1 WHERE id = $2', [b.estado, r.id]);
+    } else {
+      let d; try { d = datosRifa(b); } catch (e) { return res.status(400).json({ error: e.message }); }
+      // Con numeros vendidos no se puede cambiar el precio ni achicar la rifa (seria injusto para quien ya compro)
+      const vendidos = (await pool.query(`SELECT COUNT(*)::int AS n, COALESCE(MAX(numero), 0) AS mx FROM tienda_rifa_numeros n JOIN tienda_pedidos p ON p.id = n.pedido_id WHERE n.rifa_id = $1 AND p.estado <> 'cancelado'`, [r.id])).rows[0];
+      if (vendidos.n > 0 && d.precio !== Math.round(Number(r.precio_numero))) return res.status(400).json({ error: 'Ya hay números vendidos: el precio no se puede cambiar' });
+      if (d.cantidad < vendidos.mx) return res.status(400).json({ error: 'Ya se vendió el número ' + vendidos.mx + ': no podés tener menos números que eso' });
+      await pool.query(`UPDATE tienda_rifas SET titulo=$1, texto=$2, producto_id=$3, premio=$4, precio_numero=$5, cantidad=$6, max_por_clienta=$7, sorteo_en=$8 WHERE id=$9`,
+        [d.titulo, d.texto, d.producto_id, d.premio, d.precio, d.cantidad, d.max, d.sorteo_en, r.id]);
+    }
+    res.json(await rifaAdmin((await pool.query('SELECT * FROM tienda_rifas WHERE id = $1', [r.id])).rows[0]));
+  } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo guardar la rifa' }); }
+});
+router.post('/rifas/:id/sortear', async (req, res) => {
+  try {
+    const yo = await soloJefe(req, res); if (!yo) return;
+    const r = await rifasLib.sortear(parseInt(req.params.id), yo.nombre);
+    res.json(await rifaAdmin(r));
+  } catch (e) { if (e.st) return res.status(e.st).json({ error: e.message }); console.error('[rifas] sortear', e.message); res.status(500).json({ error: 'No se pudo sortear' }); }
+});
+router.delete('/rifas/:id', async (req, res) => {
+  try {
+    if (!(await soloJefe(req, res))) return;
+    await rifasLib.asegurar();
+    const vend = (await pool.query(`SELECT COUNT(*)::int AS n FROM tienda_rifa_numeros n JOIN tienda_pedidos p ON p.id = n.pedido_id WHERE n.rifa_id = $1 AND p.estado <> 'cancelado'`, [req.params.id])).rows[0].n;
+    if (vend) return res.status(400).json({ error: 'Ya hay números vendidos: no se puede borrar' });
+    await pool.query(`DELETE FROM tienda_rifas WHERE id = $1 AND estado <> 'sorteada'`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'No se pudo borrar' }); }
+});
+
 router.put('/regalos', async (req, res) => {
   try {
     if (!esJefe(req)) return res.status(403).json({ error: 'Solo el dueño o encargado' });

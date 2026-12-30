@@ -34584,6 +34584,8 @@ button.tw-reponer-chip{width:calc(100% - 40px);font:inherit;cursor:pointer;color
 .tw-rg-caja.sacude{animation:twRgSacude .5s ease-in-out infinite}
 @keyframes twRgSacude{0%,100%{transform:rotate(0)}25%{transform:rotate(-8deg) scale(1.04)}75%{transform:rotate(8deg) scale(1.04)}}
 @media(max-width:760px){.tw-rg-hero{grid-template-columns:1fr;padding:28px 22px 22px;margin-top:18px}.tw-rg-hero-art{height:150px;order:-1;margin:-6px 0 -4px}.tw-rg-caja{width:110px;height:110px}.tw-rg-mini{left:12%}.tw-rg-faltan{width:68px;height:68px;right:8%}.tw-rg-faltan b{font-size:26px}.tw-rg-b1,.tw-rg-b2{flex:1 1 100%;text-align:center}}
+.tw-rifa-banner{display:flex;align-items:center;gap:14px;width:100%;margin:14px 0 4px;padding:14px 18px;border:0;border-radius:20px;background:linear-gradient(100deg,#ffe0ec,#ffd1e3 60%,#ffeef5);color:#7a1c45;cursor:pointer;font-family:inherit;box-shadow:0 8px 24px rgba(194,24,91,.12);animation:twRgLatidoS 2.6s ease-in-out infinite}
+.tw-rifa-banner b{display:block;font-size:17px}.tw-rifa-banner small{display:block;font-size:13px;color:#a0436d}.tw-rifa-banner-ic{font-size:34px}
 .tw-nav .tw-nav-regalo{background:linear-gradient(90deg,var(--r1,#ff4f87),var(--r2,#ff9b85))!important;color:#fff!important;opacity:1!important;text-shadow:0 1px 2px rgba(0,0,0,.25);border-radius:999px;font-weight:900;padding-left:14px!important;padding-right:14px!important;animation:twRgLatidoS 2.2s ease-in-out infinite}
 @keyframes twRgLatidoS{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
 /* Gift Cards en el menú: texto simple con dos brillitos dorados que titilan (como Sephora) */
@@ -36290,7 +36292,7 @@ function twSlugs(lista) {
 // Producto que pide la direccion: /nombre-del-producto (dominio propio) o ?producto=... (link de Lumiere)
 // Direccion de cada seccion: /preventa, /regalos, /videos, /favoritos, /todo, /nuevamente-en-stock y, con una
 // letra adelante para no chocar con los productos, /c/categoria, /s/sector, /m/marca (sin dominio: ?seccion=...)
-const TW_SECC_FIJAS = { halloween: "halloween", cyber: "cyber", preventa: "preventa", regalos: "regalos", rutina: "rutina", diagnostico: "diagnostico", amigo: "amigo-invisible", videos: "videos", favoritos: "favoritos", "*": "todo", reingreso: "nuevamente-en-stock", ofertas: "ofertas", adviento: "oferta-adviento", mini: "mini-size" };
+const TW_SECC_FIJAS = { halloween: "halloween", cyber: "cyber", preventa: "preventa", regalos: "regalos", rifa: "rifa", rutina: "rutina", diagnostico: "diagnostico", amigo: "amigo-invisible", videos: "videos", favoritos: "favoritos", "*": "todo", reingreso: "nuevamente-en-stock", ofertas: "ofertas", adviento: "oferta-adviento", mini: "mini-size" };
 const TW_SECC_RUTAS = Object.fromEntries(Object.entries(TW_SECC_FIJAS).map(([k, v]) => [v, k]));
 const twSeccionDeUrl = () => {
   try {
@@ -39026,6 +39028,188 @@ function TwCinta({ frases }) {
   return <div className="tw-cinta" role="marquee" aria-label={frases.join(". ")}><div className="tw-cinta-pista" style={{ "--dur": dur }}>{copia(0)}{copia(1)}</div></div>;
 }
 
+
+// ── Rifa de la tienda: la clienta elige sus números, paga y el sistema sortea ──
+const CSS_RIFA = `
+.tw-rf{max-width:980px;margin:0 auto;padding:10px 0 40px;--rf:#c2185b;--rf2:#7a1c45}
+.tw-rf-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:26px;align-items:center;background:radial-gradient(ellipse at 30% 30%,#ffd1e3,#ffeef5 70%);border-radius:28px;padding:26px;position:relative;overflow:hidden}
+.tw-rf-foto{aspect-ratio:1;border-radius:22px;background:#fff;box-shadow:0 14px 40px rgba(194,24,91,.18);overflow:hidden;position:relative}
+.tw-rf-foto img{width:100%;height:100%;object-fit:cover;display:block}
+.tw-rf-foto .tw-rf-sello{position:absolute;top:12px;left:12px;background:var(--rf);color:#fff;font-weight:800;font-size:12px;letter-spacing:.12em;padding:6px 12px;border-radius:30px}
+.tw-rf-ceja{font-size:12px;font-weight:800;letter-spacing:.16em;color:var(--rf)}
+.tw-rf h1{font-size:34px;line-height:1.05;margin:6px 0 10px;color:var(--rf2)}
+.tw-rf-premio{font-size:16px;color:#444;margin-bottom:14px}
+.tw-rf-precio{display:flex;align-items:baseline;gap:8px;margin-bottom:14px}
+.tw-rf-precio b{font-size:40px;color:var(--rf2);line-height:1}
+.tw-rf-precio span{font-size:15px;color:#666}
+.tw-rf-barra{height:12px;border-radius:10px;background:#fff;overflow:hidden;box-shadow:inset 0 0 0 1px #f3c5d8}
+.tw-rf-barra i{display:block;height:100%;background:linear-gradient(90deg,#e83e8c,#c2185b);border-radius:10px;transition:width .6s}
+.tw-rf-dato{font-size:13px;color:#666;margin-top:6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.tw-rf-cuenta{display:flex;gap:8px;margin-top:14px}
+.tw-rf-cuenta div{background:#fff;border-radius:14px;padding:8px 10px;min-width:58px;text-align:center;box-shadow:0 6px 16px rgba(194,24,91,.1)}
+.tw-rf-cuenta b{display:block;font-size:22px;color:var(--rf2);line-height:1.1}
+.tw-rf-cuenta small{font-size:10px;letter-spacing:.1em;color:#888;text-transform:uppercase}
+.tw-rf-sec{margin-top:26px}
+.tw-rf-sec h2{font-size:20px;margin:0 0 4px;color:var(--rf2)}
+.tw-rf-sub{font-size:13px;color:#777;margin-bottom:12px}
+.tw-rf-grilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px}
+.tw-rf-n{aspect-ratio:1;border-radius:16px;border:2px solid #f3c5d8;background:#fff;font-size:18px;font-weight:800;color:var(--rf2);cursor:pointer;transition:transform .15s,background .15s;font-family:inherit;position:relative}
+.tw-rf-n:hover:not(:disabled){transform:translateY(-2px);border-color:var(--rf)}
+.tw-rf-n.on{background:var(--rf);border-color:var(--rf);color:#fff;transform:scale(1.06);box-shadow:0 8px 18px rgba(194,24,91,.35)}
+.tw-rf-n:disabled{background:#f4f1f2;border-color:#eee;color:#bbb;cursor:not-allowed;text-decoration:line-through}
+.tw-rf-n.gana{background:linear-gradient(135deg,#ffd54f,#f9a825);border-color:#f9a825;color:#5d3a00;text-decoration:none;transform:scale(1.12);box-shadow:0 8px 22px rgba(249,168,37,.5)}
+.tw-rf-ley{display:flex;gap:14px;font-size:12px;color:#777;margin-top:10px;flex-wrap:wrap}
+.tw-rf-ley i{display:inline-block;width:14px;height:14px;border-radius:5px;vertical-align:-2px;margin-right:5px;border:2px solid #f3c5d8;background:#fff}
+.tw-rf-caja{background:#fff;border:1px solid #f1d3df;border-radius:22px;padding:20px;box-shadow:0 10px 30px rgba(194,24,91,.08)}
+.tw-rf-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tw-rf-campos input{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #e5cdd7;border-radius:12px;font-size:15px;font-family:inherit}
+.tw-rf-pagos{display:flex;gap:10px;margin:12px 0;flex-wrap:wrap}
+.tw-rf-pago{flex:1;min-width:170px;text-align:left;padding:12px 14px;border:2px solid #f1d3df;border-radius:14px;background:#fff;cursor:pointer;font-family:inherit}
+.tw-rf-pago.on{border-color:var(--rf);background:#fff4f8}
+.tw-rf-pago b{display:block;font-size:15px;color:var(--rf2)}
+.tw-rf-pago small{font-size:12px;color:#777}
+.tw-rf-btn{width:100%;padding:16px;border:0;border-radius:16px;background:linear-gradient(90deg,#e83e8c,#c2185b);color:#fff;font-size:17px;font-weight:800;cursor:pointer;font-family:inherit;box-shadow:0 10px 24px rgba(194,24,91,.3)}
+.tw-rf-btn:disabled{opacity:.5;cursor:default}
+.tw-rf-aviso{background:#fdecea;color:#c0392b;border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;margin-bottom:10px}
+.tw-rf-pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.tw-rf-paso{background:#fff7fa;border-radius:18px;padding:16px;font-size:14px;color:#555}
+.tw-rf-paso b{display:block;font-size:26px;margin-bottom:4px}
+.tw-rf-ganador{text-align:center;background:linear-gradient(160deg,#fff8e1,#ffe7f0);border:2px solid #f9c74f;border-radius:26px;padding:26px}
+.tw-rf-ganador .num{font-size:86px;font-weight:900;line-height:1;color:var(--rf2)}
+.tw-rf-mis{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0}
+.tw-rf-mis span{background:var(--rf);color:#fff;font-weight:800;font-size:22px;border-radius:14px;padding:10px 16px}
+@media(max-width:720px){.tw-rf-hero{grid-template-columns:1fr;padding:16px}.tw-rf h1{font-size:28px}.tw-rf-campos{grid-template-columns:1fr}.tw-rf-pasos{grid-template-columns:1fr}.tw-rf-grilla{grid-template-columns:repeat(auto-fill,minmax(52px,1fr))}}
+`;
+const twRifaNum = (n, total) => String(n).padStart(String(total || 0).length, "0");
+function TwRifaCuenta({ hasta }) {
+  const [, tic] = useState(0);
+  useEffect(() => { const t = setInterval(() => tic(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  const ms = new Date(hasta) - Date.now();
+  if (!(ms > 0)) return null;
+  const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60, sg = Math.floor(ms / 1e3) % 60;
+  return <div className="tw-rf-cuenta" aria-label="Falta para el sorteo">{[[d, "días"], [h, "horas"], [m, "min"], [sg, "seg"]].map(([v, t]) => <div key={t}><b>{String(v).padStart(2, "0")}</b><small>{t}</small></div>)}</div>;
+}
+function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
+  const [rf, setRf] = useState(undefined);
+  const [sel, setSel] = useState([]);
+  const [form, setForm] = useState(() => ({ nombre: datos.nombre || "", telefono: datos.telefono || "", email: datos.email || "", pago: tienda.pagos && tienda.pagos.mp ? "mp" : "transferencia" }));
+  const [aviso, setAviso] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const cargar = () => pedir("/rifa").then(r => setRf(r || null)).catch(() => setRf(null));
+  useEffect(() => { cargar(); const t = setInterval(() => { if (!document.hidden) cargar(); }, 20000); return () => clearInterval(t); }, []);
+  if (rf === undefined) return <div className="tw-skel" style={{ height: 420, marginTop: 20 }} />;
+  if (!rf) return <div className="tw-cartel" style={{ textAlign: "center" }}><div style={{ fontSize: 40 }}>🎟️</div><p>Ahora no hay ninguna rifa. ¡Seguinos para enterarte de la próxima!</p></div>;
+  const ocup = new Set(rf.ocupados || []);
+  const abierta = rf.estado === "activa" && !(rf.sorteo_en && new Date(rf.sorteo_en) <= new Date());
+  const libres = rf.cantidad - ocup.size;
+  const pagos = [tienda.pagos && tienda.pagos.mp && ["mp", "💳 Mercado Pago", "Tarjeta de crédito, débito o dinero en cuenta"], tienda.pagos && tienda.pagos.transferencia && ["transferencia", "🏦 Transferencia", "Te pasamos el alias y nos mandás el comprobante"]].filter(Boolean);
+  const tocar = (n) => {
+    setAviso("");
+    if (sel.includes(n)) return setSel(x => x.filter(y => y !== n));
+    if (sel.length >= rf.max_por_clienta) return setAviso("Podés elegir hasta " + rf.max_por_clienta + " número" + (rf.max_por_clienta === 1 ? "" : "s"));
+    setSel(x => [...x, n].sort((a, b) => a - b)); try { twSonar.pop(); } catch (e) {}
+  };
+  const alAzar = () => {
+    const lib = []; for (let i = 1; i <= rf.cantidad; i++) if (!ocup.has(i) && !sel.includes(i)) lib.push(i);
+    if (!lib.length || sel.length >= rf.max_por_clienta) return;
+    setSel(x => [...x, lib[Math.floor(Math.random() * lib.length)]].sort((a, b) => a - b)); try { twSonar.pop(); } catch (e) {}
+  };
+  const comprar = async () => {
+    setAviso("");
+    if (!sel.length) return setAviso("Elegí al menos un número");
+    if (form.nombre.trim().length < 2) return setAviso("Escribí tu nombre y apellido");
+    if (form.telefono.replace(/\D/g, "").length < 8) return setAviso("Escribí tu WhatsApp con código de área: por ahí te avisamos si ganás");
+    if (!form.pago) return setAviso("Elegí cómo vas a pagar");
+    setEnviando(true);
+    try { setDatos(d => ({ ...d, nombre: form.nombre, telefono: form.telefono, email: form.email })); localStorage.setItem("tienda_datos", JSON.stringify({ ...datos, nombre: form.nombre, telefono: form.telefono, email: form.email })); } catch (e) {}
+    try {
+      const x = await pedir("/rifa/comprar", { method: "POST", body: JSON.stringify({ rifa_id: rf.id, numeros: sel, nombre: form.nombre, telefono: form.telefono, email: form.email, pago: form.pago, volver_a: window.location.href }) });
+      try { const k = "tw_pedidos_" + slug, l = JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify([x.codigo, ...l.filter(c => c !== x.codigo)].slice(0, 5))); } catch (e) {}
+      if (x.link_pago) { window.location.href = x.link_pago; return; }
+      window.location.href = (modoRuta ? "/" : window.location.pathname) + "?tienda=" + encodeURIComponent(slug) + "&pedido=" + x.codigo;
+    } catch (e) { setAviso(e.message); setEnviando(false); cargar(); setSel([]); }
+  };
+  const fechaSorteo = rf.sorteo_en ? new Date(rf.sorteo_en).toLocaleString("es-AR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false }) : null;
+  return (
+    <div className="tw-rf"><style>{CSS_RIFA}</style>
+      <section className="tw-rf-hero">
+        <div className="tw-rf-foto">{rf.foto ? <img src={base + "/foto/" + rf.foto} alt={rf.premio || rf.titulo} /> : <div style={{ fontSize: 90, display: "grid", placeItems: "center", height: "100%" }}>🎁</div>}<span className="tw-rf-sello">🎟️ RIFA</span></div>
+        <div>
+          <div className="tw-rf-ceja">{rf.estado === "sorteada" ? "YA SE SORTEÓ" : abierta ? "PARTICIPÁ Y GANÁ" : "VENTA CERRADA"}</div>
+          <h1>{rf.titulo}</h1>
+          {rf.premio && <div className="tw-rf-premio">🎁 Premio: <b>{rf.premio}</b>{rf.producto && rf.producto.precio ? <> · vale {fmtTienda(rf.producto.precio)}</> : null}</div>}
+          {rf.texto && <div className="tw-rf-premio">{rf.texto}</div>}
+          {rf.estado !== "sorteada" && <div className="tw-rf-precio"><b>{fmtTienda(rf.precio)}</b><span>cada número</span></div>}
+          <div className="tw-rf-barra"><i style={{ width: Math.min(100, Math.round((rf.vendidos / rf.cantidad) * 100)) + "%" }} /></div>
+          <div className="tw-rf-dato"><span><b>{rf.vendidos}</b> de {rf.cantidad} números vendidos</span>{rf.estado !== "sorteada" && <span>{libres > 0 ? "quedan " + libres : "¡agotados!"}</span>}</div>
+          {fechaSorteo && rf.estado !== "sorteada" && <div className="tw-rf-dato" style={{ marginTop: 12 }}><span>🗓️ Se sortea el <b>{fechaSorteo}</b></span></div>}
+          {rf.sorteo_en && rf.estado !== "sorteada" && <TwRifaCuenta hasta={rf.sorteo_en} />}
+        </div>
+      </section>
+
+      {rf.estado === "sorteada" && rf.ganador && (
+        <section className="tw-rf-sec tw-rf-ganador">
+          <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: ".14em", color: "#c2185b" }}>🏆 NÚMERO GANADOR</div>
+          <div className="num">{twRifaNum(rf.ganador.numero, rf.cantidad)}</div>
+          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 6 }}>¡Felicitaciones {rf.ganador.nombre}! 🎉</div>
+          <div style={{ fontSize: 13, color: "#777", marginTop: 8 }}>Sorteado por el sistema el {new Date(rf.sorteado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} entre los {(rf.participantes || []).length} números pagados.</div>
+        </section>
+      )}
+
+      <section className="tw-rf-sec">
+        <h2>{abierta ? "Elegí tus números" : "Los números"}</h2>
+        {abierta && <div className="tw-rf-sub">Tocá los que quieras (hasta {rf.max_por_clienta} por persona). <button type="button" onClick={alAzar} style={{ background: "none", border: 0, color: "#c2185b", fontWeight: 800, cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>🎲 Elegime uno al azar</button></div>}
+        <div className="tw-rf-grilla">
+          {Array.from({ length: rf.cantidad }, (_, i) => i + 1).map(n => {
+            const gana = rf.ganador && rf.ganador.numero === n;
+            return <button key={n} type="button" className={"tw-rf-n" + (sel.includes(n) ? " on" : "") + (gana ? " gana" : "")} disabled={!gana && (!abierta || ocup.has(n))} onClick={() => abierta && tocar(n)} aria-pressed={sel.includes(n)} aria-label={"Número " + n + (ocup.has(n) ? " (vendido)" : "")}>{twRifaNum(n, rf.cantidad)}</button>;
+          })}
+        </div>
+        <div className="tw-rf-ley"><span><i />Libre</span><span><i style={{ background: "#c2185b", borderColor: "#c2185b" }} />Elegido</span><span><i style={{ background: "#f4f1f2", borderColor: "#eee" }} />Vendido</span></div>
+      </section>
+
+      {abierta && (
+        <section className="tw-rf-sec tw-rf-caja">
+          <h2 style={{ marginBottom: 12 }}>{sel.length ? "Tus números: " + sel.map(n => twRifaNum(n, rf.cantidad)).join(" · ") : "Elegí tus números arriba"}</h2>
+          {aviso && <div className="tw-rf-aviso" role="alert">{aviso}</div>}
+          <div className="tw-rf-campos">
+            <input placeholder="Nombre y apellido" value={form.nombre} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} aria-label="Nombre y apellido" autoComplete="name" />
+            <input placeholder="WhatsApp (con código de área)" value={form.telefono} onChange={e => setForm(f => ({ ...f, telefono: e.target.value }))} aria-label="WhatsApp" inputMode="tel" autoComplete="tel" />
+            <input placeholder="Email (opcional)" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} aria-label="Email" style={{ gridColumn: "1 / -1" }} autoComplete="email" />
+          </div>
+          <div className="tw-rf-pagos">{pagos.map(([k, t, d]) => <button key={k} type="button" className={"tw-rf-pago" + (form.pago === k ? " on" : "")} onClick={() => setForm(f => ({ ...f, pago: k }))}><b>{t}</b><small>{d}</small></button>)}</div>
+          <button className="tw-rf-btn" disabled={enviando || !sel.length} onClick={comprar}>{enviando ? "Un segundo…" : sel.length ? "Comprar " + sel.length + " número" + (sel.length === 1 ? "" : "s") + " · " + fmtTienda(rf.precio * sel.length) : "Elegí tus números"}</button>
+          <div style={{ fontSize: 12, color: "#888", marginTop: 10, textAlign: "center" }}>Tus números quedan guardados mientras pagás. Si el pago no llega a tiempo, vuelven a estar libres.</div>
+        </section>
+      )}
+
+      <section className="tw-rf-sec">
+        <h2 style={{ marginBottom: 12 }}>¿Cómo funciona?</h2>
+        <div className="tw-rf-pasos">
+          <div className="tw-rf-paso"><b>🎟️</b>Elegí tus números (hasta {rf.max_por_clienta}) y pagalos con Mercado Pago o transferencia.</div>
+          <div className="tw-rf-paso"><b>🎲</b>{fechaSorteo ? "El " + fechaSorteo : "El día del sorteo"} el sistema elige al azar el número ganador entre todos los números pagados.</div>
+          <div className="tw-rf-paso"><b>🏆</b>Publicamos el número ganador acá y le avisamos por WhatsApp a la ganadora.</div>
+        </div>
+      </section>
+    </div>
+  );
+}
+// Lo que se ve en "Seguimiento del pedido" cuando la compra es de números de la rifa
+function TwRifaPedido({ pedido, base }) {
+  const r = pedido.rifa;
+  const gano = r.estado === "sorteada" && r.numeros.includes(r.ganador_numero);
+  return (
+    <div style={{ margin: "4px 0 16px", textAlign: "center" }}>
+      <style>{CSS_RIFA}</style>
+      <div style={{ fontSize: 14, color: "#777" }}>🎟️ {r.titulo}{r.premio ? " · Premio: " + r.premio : ""}</div>
+      <div className="tw-rf-mis">{r.numeros.map(n => <span key={n} style={gano && n === r.ganador_numero ? { background: "linear-gradient(135deg,#ffd54f,#f9a825)", color: "#5d3a00" } : null}>{n}</span>)}</div>
+      {pedido.pagado && pedido.estado !== "cancelado" && r.estado !== "sorteada" && <div style={{ fontSize: 15 }}>✅ ¡Ya estás participando!{r.sorteo_en ? <> Se sortea el <b>{new Date(r.sorteo_en).toLocaleString("es-AR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false })}</b>.</> : null}</div>}
+      {!pedido.pagado && pedido.estado !== "cancelado" && <div style={{ fontSize: 15 }}>Tus números quedan guardados hasta que pagues. Cuando se confirme el pago, ya estás participando.</div>}
+      {r.estado === "sorteada" && <div style={{ fontSize: 16, fontWeight: 700, marginTop: 6 }}>{gano ? "🏆 ¡GANASTE! Te escribimos por WhatsApp para entregarte el premio" : "Salió el número " + r.ganador_numero + ". ¡Gracias por participar! 💗"}</div>}
+    </div>
+  );
+}
+
 function TiendaPublica({ slug }) {
   const base = (API.defaults.baseURL || "") + "/tienda-publica/" + encodeURIComponent(slug);
   // "Ver como cliente" desde Lumiere: la llave llega en la direccion (#vista=...), queda solo en esta pestaña y no toca la cuenta propia
@@ -39930,19 +40114,20 @@ function TiendaPublica({ slug }) {
         <div className="tw-main">
           {!pedido ? <div className="tw-cartel"><div className="tw-skel" style={{ height: 160 }} /></div> : pedido.error ? <div className="tw-cartel">{pedido.error}</div> : (
             <div className="tw-cartel tw-rv in" style={{ animation: "twSube .6s ease both" }}>
-              {pedido.estado !== "cancelado" && !pedido.ruleta && !pedido.giftcard && <TwGirasol />}
+              {pedido.estado !== "cancelado" && !pedido.ruleta && !pedido.giftcard && !pedido.rifa && <TwGirasol />}
               {pedido.ruleta && <TwRuleta ruleta={pedido.ruleta} codigo={pedido.codigo} pedir={pedir} />}
-              {pedido.estado !== "cancelado" && !pedido.giftcard && <TwPuntos monto={pedido.subtotal - (pedido.descuento || 0)} />}
+              {pedido.estado !== "cancelado" && !pedido.giftcard && !pedido.rifa && <TwPuntos monto={pedido.subtotal - (pedido.descuento || 0)} />}
               <div style={{ fontSize: 12, letterSpacing: ".12em", textTransform: "uppercase", color: "#777", fontWeight: 700 }}>Pedido N° {nroPedido(pedido)}</div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: e[1], margin: "6px 0 14px" }}>{pedido.giftcard && pedido.giftcard.codigo ? "¡Tu gift card está lista! 🎁" : pedido.giftcard && pedido.estado === "pendiente_pago" ? "Esperando el pago de tu gift card" : pedido.estado === "pendiente_pago" && pedido.pago === "retiro" ? "¡Recibimos tu pedido!" : e[0]}</div>
-              {!pedido.giftcard && pedido.estado !== "cancelado" && <TwSeguimiento estado={pedido.estado} entrega={pedido.entrega} local={pedido.local?.nombre} festejar />}
+              <div style={{ fontSize: 26, fontWeight: 800, color: e[1], margin: "6px 0 14px" }}>{pedido.rifa ? (pedido.estado === "cancelado" ? "Esta compra se canceló" : pedido.pagado ? "¡Ya estás participando! 🎟️" : "Esperando el pago de tus números") : pedido.giftcard && pedido.giftcard.codigo ? "¡Tu gift card está lista! 🎁" : pedido.giftcard && pedido.estado === "pendiente_pago" ? "Esperando el pago de tu gift card" : pedido.estado === "pendiente_pago" && pedido.pago === "retiro" ? "¡Recibimos tu pedido!" : e[0]}</div>
+              {!pedido.giftcard && !pedido.rifa && pedido.estado !== "cancelado" && <TwSeguimiento estado={pedido.estado} entrega={pedido.entrega} local={pedido.local?.nombre} festejar />}
               {pedido.express_min && ["confirmado", "pendiente_pago"].includes(pedido.estado) && <div className="tw-express grande">⚡ <b>Retiro express:</b> {pedido.listo_express ? <>lo tenés listo aprox. a las <b>{new Date(pedido.listo_express).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}</b>. Te avisamos por WhatsApp.</> : <>lo preparamos en ~{pedido.express_min} min apenas se confirme el pago.</>}</div>}
               {pedido.giftcard && <TwGiftCardPedido pedido={pedido} tienda={tienda} slug={slug} />}
+              {pedido.rifa && <TwRifaPedido pedido={pedido} base={base} />}
               {pedido.estado === "pendiente_pago" && pedido.pago === "gocuotas" && params.get("gc") === "no" && <div style={{ background: "#fdecea", color: "#c0392b", borderRadius: 6, padding: 12, fontSize: 14, fontWeight: 600, marginBottom: 12 }}>El pago con GoCuotas no se completó. Podés volver a intentarlo.</div>}
               {pedido.estado === "pendiente_pago" && pedido.pago === "gocuotas" && params.get("gc") !== "no" && <div style={{ fontSize: 14, color: "#555", marginBottom: 12 }}>Si ya pagaste con GoCuotas, en unos minutos se confirma solo.</div>}
               {pedido.estado === "pendiente_pago" && pedido.pago === "mp" && (pedido.pago_rechazado || ["rejected", "null"].includes(params.get("collection_status") || params.get("status") || "")) && <div style={{ background: "#fdecea", color: "#c0392b", borderRadius: 6, padding: 12, fontSize: 14, fontWeight: 600, marginBottom: 12 }}>El pago con Mercado Pago no se completó. Podés volver a intentarlo{tienda.ayuda_pago ? " o elegir otra opción de abajo" : ""}.</div>}
               {pedido.estado === "pendiente_pago" && pedido.link_pago && <a className="tw-btn full" style={{ marginBottom: 14 }} href={pedido.link_pago}>{pedido.pago === "gocuotas" ? "Pagar con GoCuotas" : "Pagar con Mercado Pago"}</a>}
-              {pedido.estado === "pendiente_pago" && !pedido.pagado && ["mp", "gocuotas", "transferencia"].includes(pedido.pago) && !pedido.giftcard && tienda.ayuda_pago && (
+              {pedido.estado === "pendiente_pago" && !pedido.pagado && ["mp", "gocuotas", "transferencia"].includes(pedido.pago) && !pedido.giftcard && !pedido.rifa && tienda.ayuda_pago && (
                 <TwAyudaPago pedido={pedido} ayuda={tienda.ayuda_pago} linkWa={(t) => wa(t, pedido.local_id)}
                   falla={pedido.pago_rechazado || params.get("gc") === "no" || ["rejected", "null"].includes(params.get("collection_status") || params.get("status") || "")}
                   nombreLocal={pedido.local && pedido.local.nombre}
@@ -39970,7 +40155,7 @@ function TiendaPublica({ slug }) {
                   ⏰ Te guardamos los productos hasta el <b>{new Date(pedido.vence_en).toLocaleString("es-AR", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })}</b>. Si no llegás, escribinos y te esperamos un poco más.
                 </div>
               )}
-              {!pedido.giftcard && <div style={{ fontSize: 15, marginBottom: 12 }}>{pedido.entrega === "retiro" ? <>📍 Retirás en <b>{pedido.local?.nombre}</b>{pedido.local?.direccion ? " (" + pedido.local.direccion + ")" : ""}{pedido.pago === "retiro" && !pedido.pagado ? " · pagás al retirar" : ""}</> : <>🛵 Envío a <b>{pedido.direccion}</b> ({pedido.zona})</>}</div>}
+              {!pedido.giftcard && !pedido.rifa && <div style={{ fontSize: 15, marginBottom: 12 }}>{pedido.entrega === "retiro" ? <>📍 Retirás en <b>{pedido.local?.nombre}</b>{pedido.local?.direccion ? " (" + pedido.local.direccion + ")" : ""}{pedido.pago === "retiro" && !pedido.pagado ? " · pagás al retirar" : ""}</> : <>🛵 Envío a <b>{pedido.direccion}</b> ({pedido.zona})</>}</div>}
               {pedido.giftcard && <div className="tw-linea"><span>🎁 Gift card para {pedido.giftcard.para}</span><span>{fmtTienda(pedido.giftcard.monto)}</span></div>}
               {pedido.items.some(i => i.preventa) && !["cancelado", "entregado"].includes(pedido.estado) && <div className="tw-preventa-aviso"><b>⏳ Esperando que llegue tu preventa</b><span>Algunos productos todavía no llegaron al local. Te avisamos por WhatsApp apenas estén para que retires todo junto.</span></div>}
               {pedido.items.map((i, k) => <div key={k} className="tw-linea"><span>{i.cantidad} × {i.nombre}{i.variante_valor ? " (" + i.variante_valor + ")" : ""}{i.preventa ? <span className="tw-item-pre" style={{ display: "inline-block", marginLeft: 6 }}>⏳ preventa</span> : null}</span><span>{fmtTienda(i.precio * i.cantidad)}</span></div>)}
@@ -40040,7 +40225,7 @@ function TiendaPublica({ slug }) {
   // Banner que lleva a varios productos: se muestran esos (en el orden elegido)
   const idsBanner = (bn) => String(bn.valor || "").split(",").map(Number).filter(Boolean);
   const bannerCat = cat.startsWith("b:") ? (tienda.banners_img || []).find(bn => bn.id === cat.slice(2) && bn.destino === "productos") : null;
-  if (productos !== null && ((cat === "cyber" && !tienda.cyber) || (cat === "halloween" && !tienda.halloween) || (cat.startsWith("b:") && (!bannerCat || !visibles.some(p => idsBanner(bannerCat).includes(p.id)))) || (cat === "preventa" && !preventas.length) || (cat.startsWith("s:") && !sector) || (cat === "reingreso" && !reingresados.length) || (cat === "ofertas" && !ofertasLista.length) || (cat === "adviento" && !advLista.length) || (cat === "mini" && !miniLista.length) || (cat === "videos" && !reels.length) || (cat === "regalos" && !tienda.regalos) || (cat === "amigo" && !tienda.amigo_invisible) || (cat === "diagnostico" && !tienda.diagnostico) || (cat.startsWith("pack:") && !packCat) || (cat && cat !== "*" && cat !== "cyber" && cat !== "halloween" && !cat.startsWith("s:") && !cat.startsWith("m:") && !cat.startsWith("pack:") && !cat.startsWith("b:") && cat !== "reingreso" && cat !== "ofertas" && cat !== "adviento" && cat !== "mini" && cat !== "videos" && cat !== "regalos" && cat !== "rutina" && cat !== "diagnostico" && cat !== "amigo" && cat !== "preventa" && cat !== "favoritos" && !cats.includes(cat)) || (cat.startsWith("m:") && !visibles.some(p => (p.marca || "") === cat.slice(2))))) { setTimeout(() => setCat(""), 0); }
+  if (productos !== null && ((cat === "cyber" && !tienda.cyber) || (cat === "halloween" && !tienda.halloween) || (cat.startsWith("b:") && (!bannerCat || !visibles.some(p => idsBanner(bannerCat).includes(p.id)))) || (cat === "preventa" && !preventas.length) || (cat.startsWith("s:") && !sector) || (cat === "reingreso" && !reingresados.length) || (cat === "ofertas" && !ofertasLista.length) || (cat === "adviento" && !advLista.length) || (cat === "mini" && !miniLista.length) || (cat === "videos" && !reels.length) || (cat === "regalos" && !tienda.regalos) || (cat === "rifa" && !tienda.rifa) || (cat === "amigo" && !tienda.amigo_invisible) || (cat === "diagnostico" && !tienda.diagnostico) || (cat.startsWith("pack:") && !packCat) || (cat && cat !== "*" && cat !== "cyber" && cat !== "halloween" && !cat.startsWith("s:") && !cat.startsWith("m:") && !cat.startsWith("pack:") && !cat.startsWith("b:") && cat !== "reingreso" && cat !== "ofertas" && cat !== "adviento" && cat !== "mini" && cat !== "videos" && cat !== "regalos" && cat !== "rifa" && cat !== "rutina" && cat !== "diagnostico" && cat !== "amigo" && cat !== "preventa" && cat !== "favoritos" && !cats.includes(cat)) || (cat.startsWith("m:") && !visibles.some(p => (p.marca || "") === cat.slice(2))))) { setTimeout(() => setCat(""), 0); }
   const enSector = (sc, p) => sc.productos.includes(p.id) || sc.categorias.includes(p.categoria);
   const delSector = sector ? visibles.filter(p => enSector(sector, p)) : [];
   const catsSector = sector ? [...new Set(delSector.map(p => p.categoria).filter(Boolean))].sort() : [];
@@ -40744,6 +40929,7 @@ function TiendaPublica({ slug }) {
             {tienda.cyber && <button className={"tw-cy-nav" + (cat === "cyber" && !q ? " on" : "") + (twCyBF(tienda.cyber) ? " bf" : "") + (twCyXM(tienda.cyber) ? " xm" : "")} onClick={() => irCat("cyber")}>{twCyXM(tienda.cyber) ? "🎄 " : ""}{twCyCorto(tienda.cyber)}</button>}
             {(tienda.packs || []).filter(pk => pk.tipo === "nxm").map(pk => <button key={pk.id} className={"tw-cy-nav" + (cat === "pack:" + pk.id && !q ? " on" : "") + (tienda.cyber && twCyBF(tienda.cyber) ? " bf" : "")} onClick={() => irCat("pack:" + pk.id)}>🎁 {pk.cantidad}x{pk.paga}</button>)}
             <button className={cat === "*" && !q ? "on" : ""} onClick={() => irCat("*")}>Todo</button>
+            {tienda.rifa && <button className={"tw-nav-regalo tw-nav-rifa" + (cat === "rifa" && !q ? " on" : "")} style={{ "--r1": "#e83e8c", "--r2": "#c2185b" }} onClick={() => irCat("rifa")}>🎟️ Rifa</button>}
             {tienda.regalos && (tienda.regalos.giftcards
               ? <button className={"tw-nav-regalo tw-nav-gc" + (cat === "regalos" && !q ? " on" : "")} onClick={() => irRegalos("gift")}>Gift Cards<i className="tw-nav-gc-chispa a" aria-hidden="true">✦</i><i className="tw-nav-gc-chispa b" aria-hidden="true">✦</i></button>
               : (() => { const t = twTemaRegalo(tienda.regalos); return <button className={"tw-nav-regalo" + (cat === "regalos" && !q ? " on" : "")} style={twVarsRegalo(t)} onClick={() => irRegalos()}>{t.emoji} {tienda.regalos.tema === "general" ? "Regalos" : t.nombre}</button>; })())}
@@ -40763,6 +40949,8 @@ function TiendaPublica({ slug }) {
       <main className="tw-main">
         {productos === null ? (
           <><div className="tw-skel" style={{ height: 400, marginTop: 20 }} /><div className="tw-grid" style={{ marginTop: 30 }}>{[1, 2, 3, 4, 5].map(i => <div key={i}><div className="tw-skel" style={{ aspectRatio: "1" }} /><div className="tw-skel" style={{ height: 14, marginTop: 12, width: "60%" }} /></div>)}</div></>
+        ) : cat === "rifa" && !q && tienda.rifa ? (
+          <TwRifa tienda={tienda} pedir={pedir} base={base} slug={slug} modoRuta={modoRuta} datos={datos} setDatos={setDatos} />
         ) : cat === "regalos" && !q && tienda.regalos ? (
           <TwRegalos r={tienda.regalos} tienda={tienda} modo={regModo} setModo={setRegModo} productos={visibles} dispo={dispo} foto={foto} ciudades={ciudades.length ? ciudades : tienda.retiro} lid={lid}
             datos={datos} setDatos={setDatos} pedir={pedir} slug={slug} modoRuta={modoRuta} onAgregar={agregarRegalo} onAbrir={abrir} onCompartir={compartirSeccion} copiado={seccionCopiada} />
@@ -40821,6 +41009,10 @@ function TiendaPublica({ slug }) {
           <div className="tw-cartel" style={{ textAlign: "center" }}><div style={{ fontSize: 40 }}>✿</div><h2>{tienda.titulo}</h2><p>Pronto vas a encontrar nuestros productos acá.</p></div>
         ) : (
           <>
+            {tienda.rifa && tienda.rifa.estado !== "borrador" && <button type="button" className="tw-rifa-banner" onClick={() => irCat("rifa")}>
+              <span className="tw-rifa-banner-ic" aria-hidden="true">🎟️</span>
+              <span style={{ flex: 1, textAlign: "left" }}><b>{tienda.rifa.titulo}</b><small>{tienda.rifa.estado === "sorteada" ? "Ya se sorteó: mirá el número ganador" : tienda.rifa.estado === "activa" ? "Elegí tus números y participá" : "La venta de números cerró: se viene el sorteo"}</small></span>
+              <span aria-hidden="true" style={{ fontSize: 22 }}>›</span></button>}
             {tienda.adviento_pronto && <TwAdvPronto pr={tienda.adviento_pronto} marca={tienda.titulo} />}
             {tienda.adviento && <TwAdviento adv={tienda.adviento} slug={slug} visibles={visibles} tarjeta={tarjeta} foto={foto} onAbrir={abrir} renderCombo={(ids, cerrar) => { const cbs = ids.map(id => ((tienda.ofertas || {}).combos || []).find(x => x.id === id)).filter(Boolean); return cbs.length ? <div className={"tw-adv-combo" + (cbs.length > 1 ? " varios" : "")}><TwCombos base={base} pagoKits={pagoKitsMejor} combos={cbs} productos={visibles} foto={foto} dispo={dispo} onAgregar={(its) => { cerrar(); agregarRegalo(its); }} onAbrir={(p) => { cerrar(); abrir(p); }} /></div> : null; }} onVerTodos={(d) => { if (advHoyD && d.dia === advHoyD.dia && advLista.length) { irCat("adviento"); try { window.scrollTo({ top: 0 }); } catch (e) {} return; } const c = d.categorias || []; setCat(c.length === 1 && !(d.proveedores || []).length ? c[0] : "*"); try { window.scrollTo({ top: 0 }); } catch (e) {} }} cuenta={{ logueada, pedir, ingresar: () => { setPaso("cuenta"); setTimeout(() => setMotivoCuenta("Ingresá a tu cuenta para juntar los sellos del Calendario de Adviento"), 50); } }} />}
             {ganoAviso && createPortal(<div className="tw" style={{ minHeight: 0, background: "transparent" }}>
@@ -43772,6 +43964,168 @@ function RutinasLocalAdmin({ cfg, productos, temaPal, avisar, esJefe, onGuardado
   );
 }
 
+
+// ── Rifa (panel de la dueña): armarla, ver quién compró cada número y sortear ──
+function RifaSorteoShow({ rifa, onCerrar }) {
+  // Animación del sorteo (para mostrar en vivo o grabar la pantalla): los números pasan cada vez
+  // más lento hasta frenar en el ganador, que ya eligió el servidor
+  const part = (rifa.participantes || []).length ? rifa.participantes : [rifa.ganador_numero];
+  const pad = (n) => String(n).padStart(String(rifa.cantidad).length, "0");
+  const [n, setN] = useState(part[0]);
+  const [fin, setFin] = useState(false);
+  const [vuelta, setVuelta] = useState(0);
+  useEffect(() => {
+    setFin(false);
+    let t = 0, k = 0, vivo = true; const pasos = 46;
+    const sig = () => {
+      if (!vivo) return;
+      k++;
+      if (k >= pasos) { setN(rifa.ganador_numero); setFin(true); return; }
+      setN(part[Math.floor(Math.random() * part.length)]);
+      const x = k / pasos; t = setTimeout(sig, 45 + Math.pow(x, 3) * 520);
+    };
+    t = setTimeout(sig, 900);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [vuelta]);
+  const conf = fin ? Array.from({ length: 70 }, (_, i) => i) : [];
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 5000, background: "radial-gradient(ellipse at 50% 40%,#ffb3d0,#ffd9e8 45%,#fff2f7 85%)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontFamily: "Jost, sans-serif", color: "#7a1c45", overflow: "hidden" }}>
+      <style>{`@keyframes rfCae{from{transform:translateY(-10vh) rotate(0)}to{transform:translateY(110vh) rotate(720deg)}}@keyframes rfPop{0%{transform:scale(.6)}60%{transform:scale(1.15)}100%{transform:scale(1)}}@keyframes rfLate{from{transform:scale(1)}to{transform:scale(1.04)}}`}</style>
+      {conf.map(i => <i key={i} style={{ position: "absolute", top: 0, left: (i * 137) % 100 + "%", width: 12, height: 18, borderRadius: 3, background: ["#c2185b", "#f9a825", "#fff", "#e83e8c", "#7a1c45"][i % 5], animation: `rfCae ${2.2 + (i % 7) * 0.35}s linear ${(i % 10) * 0.12}s infinite` }} />)}
+      <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: ".2em" }}>🎟️ SORTEO</div>
+      <div style={{ fontSize: 40, fontWeight: 800, margin: "6px 20px 0", textAlign: "center" }}>{rifa.titulo}</div>
+      {rifa.premio && <div style={{ fontSize: 22, marginTop: 4 }}>🎁 {rifa.premio}</div>}
+      <div style={{ marginTop: 34, width: 380, maxWidth: "80vw", aspectRatio: "1.25", borderRadius: 40, background: "#fff", boxShadow: "0 30px 70px rgba(194,24,91,.3)", display: "grid", placeItems: "center", border: "10px solid " + (fin ? "#f9a825" : "#fff"), animation: fin ? "rfPop .6s ease, rfLate .8s .6s ease-in-out infinite alternate" : "none" }}>
+        <div style={{ fontSize: 170, fontWeight: 900, lineHeight: 1, color: fin ? "#c2185b" : "#7a1c45", fontVariantNumeric: "tabular-nums" }}>{pad(n)}</div>
+      </div>
+      <div style={{ minHeight: 120, marginTop: 30, textAlign: "center" }}>
+        {fin ? <>
+          <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: ".1em" }}>🏆 ¡TENEMOS GANADORA!</div>
+          <div style={{ fontSize: 34, fontWeight: 800, marginTop: 6 }}>{rifa.ganador ? (String(rifa.ganador.nombre || "").trim().split(/\s+/).slice(0, 1).join(" ") + ((String(rifa.ganador.nombre || "").trim().split(/\s+/)[1] || "")[0] ? " " + String(rifa.ganador.nombre).trim().split(/\s+/)[1][0].toUpperCase() + "." : "")) : ""} 🎉</div>
+        </> : <div style={{ fontSize: 22, opacity: .8 }}>Sorteando entre {part.length} números pagados…</div>}
+      </div>
+      <div style={{ position: "absolute", bottom: 20, display: "flex", gap: 10 }}>
+        {fin && <button className="btn btn-sm" onClick={() => setVuelta(v => v + 1)}>↻ Repetir animación</button>}
+        <button className="btn btn-sm" onClick={onCerrar}>Cerrar</button>
+      </div>
+    </div>
+  );
+}
+
+function RifaTienda({ temaPal, avisar, urlTienda }) {
+  const tp = temaPal || PALETA_CLARA;
+  const [rifas, setRifas] = useState(null);
+  const [prods, setProds] = useState([]);
+  const [f, setF] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const [show, setShow] = useState(null);
+  const cargar = () => API.get("/tienda/rifas").then(r => setRifas(r.data || [])).catch(e => { setRifas([]); avisar(false, e.response?.data?.error || "No se pudieron leer las rifas"); });
+  useEffect(() => { cargar(); API.get("/productos").then(r => setProds(r.data || [])).catch(() => {}); const t = setInterval(() => { if (!document.hidden) cargar(); }, 30000); return () => clearInterval(t); }, []);
+  const actual = (rifas || []).find(r => r.estado !== "sorteada") || null;
+  const pasadas = (rifas || []).filter(r => r.estado === "sorteada");
+  const aFecha = (d) => { if (!d) return ""; const x = new Date(new Date(d).getTime() - 3 * 3600e3); return x.toISOString().slice(0, 16); };
+  const nueva = () => setF({ titulo: "", premio: "", producto_id: "", texto: "", precio_numero: 2000, cantidad: 50, max_por_clienta: 3, sorteo_en: "" });
+  const editar = (r) => setF({ id: r.id, titulo: r.titulo, premio: r.premio || "", producto_id: r.producto_id || "", texto: r.texto || "", precio_numero: r.precio_numero, cantidad: r.cantidad, max_por_clienta: r.max_por_clienta, sorteo_en: aFecha(r.sorteo_en) });
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      const body = { ...f, sorteo_en: f.sorteo_en ? f.sorteo_en + ":00-03:00" : null };
+      if (f.id) await API.put("/tienda/rifas/" + f.id, body); else await API.post("/tienda/rifas", body);
+      setF(null); avisar(true, "Rifa guardada"); cargar();
+    } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
+    setGuardando(false);
+  };
+  const estado = async (r, e) => {
+    try { await API.put("/tienda/rifas/" + r.id, { estado: e }); cargar(); avisar(true, e === "activa" ? "La rifa ya está a la venta en la tienda" : e === "cerrada" ? "Venta de números cerrada" : "Rifa pausada"); }
+    catch (x) { avisar(false, x.response?.data?.error || "No se pudo cambiar"); }
+  };
+  const sortear = async (r) => {
+    const pend = r.pendientes;
+    if (!window.confirm("¿Sortear ahora entre los " + (r.numeros.length - pend) + " números PAGADOS?" + (pend ? "\n\n⚠️ Hay " + pend + " número(s) esperando pago: si alguien ya te transfirió, marcalo como pagado en Pedidos ANTES de sortear. Los que no estén pagados quedan afuera." : "") + "\n\nEl sorteo no se puede repetir.")) return;
+    try { const x = await API.post("/tienda/rifas/" + r.id + "/sortear"); cargar(); setShow(x.data); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo sortear"); }
+  };
+  const borrar = async (r) => { if (!window.confirm("¿Borrar esta rifa?")) return; try { await API.delete("/tienda/rifas/" + r.id); cargar(); } catch (e) { avisar(false, e.response?.data?.error || "No se pudo borrar"); } };
+  const pad = (n, r) => String(n).padStart(String(r.cantidad).length, "0");
+  const waLink = (tel, txt) => { const d = String(tel || "").replace(/\D/g, ""); return d ? "https://wa.me/" + (d.startsWith("54") ? d : "54" + d) + "?text=" + encodeURIComponent(txt) : null; };
+  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const total = f ? (Number(f.precio_numero) || 0) * (parseInt(f.cantidad) || 0) : 0;
+  const prodSel = f && prods.find(p => String(p.id) === String(f.producto_id));
+  if (rifas === null) return <div className="card skel" style={{ height: 200 }} />;
+  return (
+    <div>
+      {show && <RifaSorteoShow rifa={show} onCerrar={() => setShow(null)} />}
+      {f ? (
+        <div className="card" style={{ padding: 16, marginBottom: 14 }}>
+          <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 10 }}>{f.id ? "Editar rifa" : "Nueva rifa"}</div>
+          <div className="g2" style={{ gap: 10 }}>
+            <div className="fg"><div className="fl">Nombre de la rifa</div><input className="inp" value={f.titulo} onChange={e => set("titulo", e.target.value)} placeholder="Ej: La rifa del glow" /></div>
+            <div className="fg"><div className="fl">Producto de premio</div><select className="inp" value={f.producto_id} onChange={e => { const p = prods.find(x => String(x.id) === e.target.value); setF(x => ({ ...x, producto_id: e.target.value, premio: p ? p.nombre + (p.marca ? " de " + p.marca : "") : x.premio })); }}><option value="">— Elegí el producto (para la foto) —</option>{prods.filter(p => p.activo !== false).sort((a, b) => String(a.nombre).localeCompare(b.nombre)).map(p => <option key={p.id} value={p.id}>{p.nombre}{p.marca ? " · " + p.marca : ""}</option>)}</select></div>
+            <div className="fg"><div className="fl">Cómo se llama el premio en la tienda</div><input className="inp" value={f.premio} onChange={e => set("premio", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Fecha y hora del sorteo</div><input className="inp" type="datetime-local" value={f.sorteo_en} onChange={e => set("sorteo_en", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Precio de cada número</div><input className="inp" type="number" min="1" value={f.precio_numero} onChange={e => set("precio_numero", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Cantidad de números</div><input className="inp" type="number" min="2" max="1000" value={f.cantidad} onChange={e => set("cantidad", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Máximo por clienta</div><input className="inp" type="number" min="1" value={f.max_por_clienta} onChange={e => set("max_por_clienta", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Texto (opcional)</div><input className="inp" value={f.texto} onChange={e => set("texto", e.target.value)} placeholder="Ej: El premio se retira en el local o te lo enviamos" /></div>
+          </div>
+          <div style={{ fontSize: 12.5, color: tp.textMuted, margin: "8px 0 12px" }}>Si se venden todos: <b>{fmt(total)}</b>{prodSel && prodSel.precio ? <> · el premio vale {fmt(prodSel.precio)}</> : null}. La venta cierra sola a la hora del sorteo.</div>
+          <div style={{ display: "flex", gap: 8 }}><button className="btn btn-p btn-sm" disabled={guardando} onClick={guardar}>{guardando ? "…" : "Guardar"}</button><button className="btn btn-sm" onClick={() => setF(null)}>Cancelar</button></div>
+        </div>
+      ) : !actual && <div className="card" style={{ padding: 20, textAlign: "center", marginBottom: 14 }}><div style={{ fontSize: 40 }}>🎟️</div><div style={{ margin: "6px 0 12px" }}>Armá una rifa: las clientas eligen sus números en la tienda online, los pagan y el sistema hace el sorteo.</div><button className="btn btn-p btn-sm" onClick={nueva}>+ Nueva rifa</button></div>}
+
+      {actual && !f && (
+        <div className="card" style={{ padding: 16, marginBottom: 14 }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".1em", color: actual.estado === "activa" ? tp.green : tp.textMuted }}>{actual.estado === "activa" ? "● A LA VENTA EN LA TIENDA" : actual.estado === "cerrada" ? "VENTA CERRADA · FALTA SORTEAR" : "BORRADOR (no se ve en la tienda)"}</div>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>{actual.titulo}</div>
+              <div style={{ fontSize: 13, color: tp.textMuted }}>{actual.premio || "Sin premio"} · {fmt(actual.precio_numero)} el número · {actual.cantidad} números · hasta {actual.max_por_clienta} por clienta{actual.sorteo_en ? " · sorteo " + new Date(actual.sorteo_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</div>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {actual.estado !== "activa" && <button className="btn btn-p btn-sm" onClick={() => estado(actual, "activa")}>▶ Poner a la venta</button>}
+              {actual.estado === "activa" && <button className="btn btn-sm" onClick={() => estado(actual, "cerrada")}>⏸ Cerrar venta</button>}
+              <button className="btn btn-sm" onClick={() => editar(actual)}>✏️ Editar</button>
+              {urlTienda && <a className="btn btn-sm" href={urlTienda + (urlTienda.includes("?") ? "&seccion=rifa" : (urlTienda.endsWith("/") ? "" : "/") + "rifa")} target="_blank" rel="noopener">👁 Ver en la tienda</a>}
+              {actual.numeros.length === 0 && <button className="btn btn-sm" style={{ color: tp.red }} onClick={() => borrar(actual)}>Borrar</button>}
+            </div>
+          </div>
+          <div className="g4" style={{ margin: "14px 0" }}>
+            <MCard label="Números vendidos" value={actual.numeros.length + " / " + actual.cantidad} color="var(--acento-texto)" />
+            <MCard label="Pagados" value={String(actual.numeros.length - actual.pendientes)} color={tp.green} />
+            <MCard label="Esperando pago" value={String(actual.pendientes)} color={actual.pendientes ? "#b7791f" : tp.textMuted} sub={actual.pendientes ? "confirmá las transferencias en Pedidos" : ""} />
+            <MCard label="Recaudado" value={fmt(actual.recaudado)} color={tp.green} />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(44px,1fr))", gap: 5, marginBottom: 14 }}>
+            {Array.from({ length: actual.cantidad }, (_, i) => i + 1).map(n => { const x = actual.numeros.find(y => y.numero === n); return <div key={n} title={x ? x.nombre + (x.pagado ? " (pagado)" : " (esperando pago)") : "Libre"} style={{ aspectRatio: "1", borderRadius: 10, display: "grid", placeItems: "center", fontWeight: 800, fontSize: 13, background: x ? (x.pagado ? "#c2185b" : "#fde7c3") : tp.card, color: x ? (x.pagado ? "#fff" : "#8a5a00") : tp.textMuted, border: "1px solid " + tp.border }}>{pad(n, actual)}</div>; })}
+          </div>
+          {actual.numeros.length > 0 && <div style={{ overflowX: "auto" }}><table className="tbl" style={{ width: "100%", fontSize: 12.5 }}>
+            <thead><tr><th>Número</th><th>Clienta</th><th>WhatsApp</th><th>Pago</th><th>Pedido</th></tr></thead>
+            <tbody>{actual.numeros.map(x => <tr key={x.numero}><td><b>{pad(x.numero, actual)}</b></td><td>{x.nombre}</td><td>{x.telefono}</td><td>{x.pagado ? <span style={{ color: tp.green, fontWeight: 700 }}>✓ Pagado</span> : <span style={{ color: "#b7791f", fontWeight: 700 }}>Esperando ({x.pago === "mp" ? "Mercado Pago" : "transferencia"})</span>}</td><td>#{x.codigo}</td></tr>)}</tbody>
+          </table></div>}
+          <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+            <button className="btn btn-p" disabled={actual.estado === "borrador" || actual.numeros.length === actual.pendientes} onClick={() => sortear(actual)}>🎲 Sortear ahora</button>
+          </div>
+        </div>
+      )}
+
+      {pasadas.map(r => (
+        <div key={r.id} className="card" style={{ padding: 14, marginBottom: 10, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ fontSize: 34, fontWeight: 900, color: "#c2185b", minWidth: 70, textAlign: "center" }}>{pad(r.ganador_numero, r)}</div>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontWeight: 800 }}>🏆 {r.titulo}</div>
+            <div style={{ fontSize: 12.5, color: tp.textMuted }}>Ganó <b>{r.ganador?.nombre}</b> ({r.ganador?.telefono}) · sorteado el {new Date(r.sorteado_en).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{r.sorteado_por ? " por " + r.sorteado_por : ""} entre {(r.participantes || []).length} números pagados · recaudado {fmt(r.recaudado)}</div>
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="btn btn-sm" onClick={() => setShow(r)}>▶ Ver animación</button>
+            {r.ganador && waLink(r.ganador.telefono) && <a className="btn btn-p btn-sm" href={waLink(r.ganador.telefono, "¡Hola " + String(r.ganador.nombre || "").split(" ")[0] + "! 🎉 Ganaste la rifa \"" + r.titulo + "\" con el número " + r.ganador_numero + ". ¡Felicitaciones! Escribinos para coordinar la entrega de tu premio: " + (r.premio || "") + " 🎁")} target="_blank" rel="noopener">💬 Avisarle</a>}
+          </div>
+        </div>
+      ))}
+      {!actual && !f && pasadas.length > 0 && null}
+    </div>
+  );
+}
+
 function RegalosTienda({ cfg, pedidos, temaPal, avisar, urlTienda, esJefe, onGuardado }) {
   const [r, setR] = useState(() => ({ ...(cfg.regalos || {}), montosTxt: ((cfg.regalos || {}).montos || []).join(", "), presTxt: ((cfg.regalos || {}).presupuestos || []).join(", ") }));
   const [hoy, setHoy] = useState(cfg.regalos_hoy || null);
@@ -46412,7 +46766,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
       </div>}
       <SelectorSonidoVenta />
       <div className="tabs to-tabs" style={{ marginBottom: 12 }}>
-        {[["pedidos", "📦 Pedidos" + (abiertos.length + nRevisar ? " (" + (abiertos.length + nRevisar) + ")" : "")], ["productos", "🛍 Productos"], ...(esDuenaT ? [["portada", "🏠 Portada y sectores"]] : []), ["clientas", "👥 Clientes web"], ["resenas", "⭐ Reseñas" + (resPend ? " (" + resPend + ")" : "")], ...(esDuenaT ? [["ofertas", "⚡ Ofertas y combos"], ["halloween", "🎃 Halloween"], ["adviento", "🎄 Adviento"], ["rutinas", "💁 Rutinas del local"], ["regalos", "🎁 Regalos"], ["config", "⚙️ Configuración"]] : [["halloween", "🎃 Halloween"]])].map(([k, t]) => <button key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{t}</button>)}
+        {[["pedidos", "📦 Pedidos" + (abiertos.length + nRevisar ? " (" + (abiertos.length + nRevisar) + ")" : "")], ["productos", "🛍 Productos"], ...(esDuenaT ? [["portada", "🏠 Portada y sectores"]] : []), ["clientas", "👥 Clientes web"], ["resenas", "⭐ Reseñas" + (resPend ? " (" + resPend + ")" : "")], ...(esDuenaT ? [["ofertas", "⚡ Ofertas y combos"], ["halloween", "🎃 Halloween"], ["adviento", "🎄 Adviento"], ["rutinas", "💁 Rutinas del local"], ["regalos", "🎁 Regalos"], ["rifa", "🎟️ Rifa"], ["config", "⚙️ Configuración"]] : [["halloween", "🎃 Halloween"]])].map(([k, t]) => <button key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{t}</button>)}
       </div>
 
       {tab === "productos" && productos && (() => { const pubs = productos.filter(p => p.publicado), falt = pubs.filter(p => !p.foto).length + pubs.filter(p => !(p.descripcion || "").trim()).length; return (
@@ -47071,6 +47425,7 @@ function TiendaOnline({ localId, usuario, paletaActual }) {
       })()}
       {tab === "ofertas" && esDuenaT && (productos ? <OfertasTienda cfg={cfg} productos={productos} temaPal={temaPal} avisar={avisar} esJefe={esJefeT} onGuardado={cargarCfg} urlTienda={url} /> : <div className="skel" style={{ height: 200 }} />)}
       {tab === "rutinas" && esDuenaT && (productos ? <RutinasLocalAdmin cfg={cfg} productos={productos} temaPal={temaPal} avisar={avisar} esJefe={esJefeT} onGuardado={cargarCfg} urlTienda={url} /> : <div className="skel" style={{ height: 200 }} />)}
+      {tab === "rifa" && esDuenaT && <RifaTienda temaPal={temaPal} avisar={avisar} urlTienda={url} />}
       {tab === "regalos" && esDuenaT && <RegalosTienda cfg={cfg} pedidos={pedidos} temaPal={temaPal} avisar={avisar} urlTienda={url} esJefe={esJefeT} onGuardado={cargarCfg} />}
       {tab === "resenas" && <ResenasTienda temaPal={temaPal} avisar={avisar} urlTienda={url} nombreTienda={cfg?.titulo} esJefe={esJefeT} alCambiar={setResPend} />}
       {tab === "clientas" && <ClientasWeb temaPal={temaPal} avisar={avisar} urlTienda={url} nombreTienda={cfg?.titulo} esJefe={esJefeT} esDuena={esDuenaT} slug={cfg?.slug} />}

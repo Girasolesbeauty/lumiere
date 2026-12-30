@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router({ mergeParams: true });
+const rifas = require('../lib/rifas');
 const crypto = require('crypto');
 const pool = require('../config/database');
 const negocios = require('../lib/negocios');
@@ -134,6 +135,7 @@ router.get('/:slug', async (req, res) => {
       rutinas: tienda.rutinasDe(c).filter(x => x.activo).map(x => ({ ...x, video: tienda.videoRutina(x.video_url), video_url: undefined })),
       referidos: (() => { const r = tienda.referidosDe(c); return r.activo ? { pct: r.pct, puntos: r.puntos } : null; })(),
       legales: (() => { const l = tienda.legalesDe(c); return { data_fiscal: l.data_fiscal, paginas: l.paginas, firma_lumiere: l.firma_lumiere }; })(),
+      rifa: await (async () => { try { const r = await rifas.rifaVisible(); return r ? { id: r.id, titulo: r.titulo, estado: r.estado } : null; } catch (e) { return null; } })(),
       puntos_dia: (() => { const k = tienda.puntosDiaDe(c); return k.activo ? { mult: k.mult, dias: k.dias } : null; })(),
       ofertas: (() => { const o = tienda.ofertasDe(c), d = tienda.ofertaDiaActiva(c); return { dia: d ? { producto_id: d.producto_id, precio: d.precio, hasta: d.hasta, titulo: d.titulo, pagos: d.pagos || [], acumulable: d.acumulable === true } : null, combos: o.combos.filter(tienda.comboVigente).map(x => ({ id: x.id, nombre: x.nombre, imagen: x.imagen || null, productos: x.productos, cantidades: x.cantidades, precio: x.precio, precios_pago: x.precios_pago || null, pct_pago: x.pct_pago ? x.pct_pago : x.desde && x.hasta && !x.precios_pago ? pctCombos[tienda.claveCombo(x.productos)] || null : null, evento: !!(x.desde && x.hasta), pago_propio: !!x.pct_pago, cuotas: x.cuotas || cuotasCombos[[...(x.productos || [])].map(Number).sort((a, b) => a - b).join(',')] || 0 })) }; })(),
       descuentos_pago: (() => { const d = tienda.descuentosPagoDe(c); return Object.fromEntries(Object.entries(d).filter(([, v]) => v > 0)); })(),
@@ -768,6 +770,55 @@ router.post('/:slug/giftcards', async (req, res) => {
   res.status(201).json({ codigo: pedido.codigo, total: monto, estado: pedido.estado, link_pago: link });
 });
 
+// ── Rifa ───────────────────────────────────────────────────────────────────────────────────
+router.get('/:slug/rifa', async (req, res) => {
+  try { res.json(await rifas.publica(await rifas.rifaVisible())); }
+  catch (e) { console.error('[tienda publica] rifa:', e.message); res.json(null); }
+});
+
+// Comprar numeros: queda un pedido de la tienda (tipo 'rifa') que se paga como cualquier otro.
+// Si el pago no llega a tiempo, el pedido se cancela solo y los numeros vuelven a estar libres.
+router.post('/:slug/rifa/comprar', async (req, res) => {
+  const ip = req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.ip;
+  if (demasiados(ip)) return res.status(429).json({ error: 'Hiciste muchos pedidos seguidos. Esperá unos minutos o escribinos por WhatsApp.' });
+  const c = req.tienda, b = req.body || {};
+  const nombre = String(b.nombre || '').trim().slice(0, 120);
+  const telefono = String(b.telefono || '').trim().slice(0, 40);
+  const email = String(b.email || '').trim().slice(0, 120) || null;
+  if (nombre.length < 2) return res.status(400).json({ error: 'Escribí tu nombre y apellido' });
+  if (telefono.replace(/[^0-9]/g, '').length < 8) return res.status(400).json({ error: 'Escribí tu WhatsApp (con código de área): por ahí te avisamos si ganás' });
+  const pago = ['mp', 'transferencia'].includes(b.pago) ? b.pago : null;
+  if (!pago || (pago === 'mp' && !(c.pago_mp && await mpDisponible())) || (pago === 'transferencia' && !c.pago_transferencia)) return res.status(400).json({ error: 'Elegí cómo vas a pagar' });
+  await rifas.asegurar();
+  const client = await pool.connect();
+  let pedido, reserva;
+  try {
+    await client.query('BEGIN');
+    const clienteId = clienteDeToken(req) || await clienteDe(client, nombre, telefono, email);
+    reserva = await rifas.reservar(client, { rifaId: parseInt(b.rifa_id), numeros: b.numeros, telefono, clienteId });
+    const locales = (await client.query('SELECT id FROM locales WHERE COALESCE(activo, TRUE) ORDER BY id').catch(() => ({ rows: [{ id: 1 }] }))).rows.map(x => x.id);
+    const localId = locales.includes(Number(b.local_id)) ? Number(b.local_id) : (locales[0] || 1);
+    const codigo = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const horas = pago === 'transferencia' ? Math.min(48, Math.max(1, parseInt(c.horas_reserva) || 24)) : tienda.horasPagoOnline(c);
+    pedido = (await client.query(`INSERT INTO tienda_pedidos (codigo, cliente_id, nombre, telefono, email, entrega, local_id, pago, subtotal, total, estado, stock_apartado, vence_en, tipo, rifa_id, nota)
+      VALUES ($1, $2, $3, $4, $5, 'rifa', $6, $7, $8, $8, 'pendiente_pago', FALSE, NOW() + ($9 || ' hours')::interval, 'rifa', $10, $11) RETURNING *`,
+      [codigo, clienteId, nombre, telefono, email, localId, pago, reserva.total, String(horas), reserva.rifa.id, '🎟️ Rifa: números ' + reserva.lista.join(', ')])).rows[0];
+    for (const n of reserva.lista) await client.query('INSERT INTO tienda_rifa_numeros (rifa_id, numero, pedido_id) VALUES ($1, $2, $3)', [reserva.rifa.id, n, pedido.id]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e.st) return res.status(e.st).json({ error: e.message, tomados: e.tomados || undefined });
+    // Dos compras del mismo numero al mismo tiempo: la segunda choca con la clave de la tabla
+    if (e.code === '23505') return res.status(409).json({ error: 'Alguien compró ese número recién: elegí otro' });
+    console.error('[tienda publica] rifa comprar:', e.message);
+    return res.status(500).json({ error: 'No se pudo hacer la compra. Probá de nuevo.' });
+  } finally { client.release(); }
+  let link = null;
+  try { link = await linkDePago(req, c, pedido, { nombre, email, telefono }, b.volver_a, reserva.rifa.titulo + ' · números ' + reserva.lista.join(', '), 'Números ' + reserva.lista.join(', ')); }
+  catch (e) { return res.status(502).json({ error: e.message }); }
+  res.status(201).json({ codigo: pedido.codigo, total: reserva.total, numeros: reserva.lista, estado: pedido.estado, link_pago: link });
+});
+
 // Aviso de GoCuotas con el resultado del pago (POST al webhook firmado de cada pedido).
 // Solo se acepta con la firma del pedido y si el monto coincide con el total.
 router.post('/:slug/gocuotas/aviso/:codigo/:firma', express.urlencoded({ extended: false }), async (req, res) => {
@@ -801,6 +852,7 @@ router.post('/:slug/gocuotas/aviso/:codigo/:firma', express.urlencoded({ extende
       await pool.query(`UPDATE tienda_pedidos SET pagado = TRUE, pagado_en = COALESCE(pagado_en, NOW()), pago_ref = $1, estado = CASE WHEN estado = 'pendiente_pago' THEN 'confirmado' ELSE estado END,
         vence_en = NULL, nota = CASE WHEN $3::int IS NULL THEN nota ELSE TRIM(COALESCE(nota, '') || ' [GoCuotas: ' || $3::int || ' cuotas]') END, actualizado_en = NOW() WHERE id = $2`, [ref, p.id, cuotas]);
       if (p.tipo === 'giftcard') await tienda.emitirGiftCard(p.id);
+      if (p.tipo === 'rifa') await rifas.alPagar(p.id);
     }
     res.json({ ok: true });
   } catch (e) { console.error('[gocuotas] aviso:', e.message); res.status(500).json({ error: 'No se pudo procesar' }); }
@@ -813,6 +865,14 @@ router.get('/:slug/pedidos/:codigo', async (req, res) => {
     if (!p) return res.status(404).json({ error: 'No encontramos ese pedido' });
     if (p.pago === 'mp' && !p.pagado && p.estado === 'pendiente_pago') p = await tienda.revisarPagoMP(p, true);
     if (p.tipo === 'giftcard' && p.pagado && !p.gc_codigo && p.estado !== 'cancelado') p = (await tienda.emitirGiftCard(p.id)) || p;
+    if (p.tipo === 'rifa' && p.pagado && p.estado !== 'entregado' && p.estado !== 'cancelado') { await rifas.alPagar(p.id); p = (await pool.query('SELECT * FROM tienda_pedidos WHERE id = $1', [p.id])).rows[0]; }
+    let rifaPed = null;
+    if (p.tipo === 'rifa') {
+      await rifas.asegurar();
+      const rf = (await pool.query('SELECT id, titulo, premio, producto_id, sorteo_en, estado, ganador_numero FROM tienda_rifas WHERE id = $1', [p.rifa_id])).rows[0];
+      const nums = (await pool.query('SELECT numero FROM tienda_rifa_numeros WHERE pedido_id = $1 ORDER BY numero', [p.id])).rows.map(x => x.numero);
+      rifaPed = rf ? { titulo: rf.titulo, premio: rf.premio, foto: rf.producto_id, sorteo_en: rf.sorteo_en, estado: rf.estado, ganador_numero: rf.ganador_numero, numeros: nums.length ? nums : (String(p.nota || '').match(/\d+/g) || []).map(Number) } : null;
+    }
     const items = (await pool.query('SELECT producto_id, variante_id, nombre, variante_valor, cantidad, precio, preventa FROM tienda_pedido_items WHERE pedido_id = $1 ORDER BY id', [p.id])).rows.map(i => ({ ...i, precio: num(i.precio) }));
     const loc = p.entrega === 'retiro' ? (await pool.query('SELECT nombre, direccion FROM locales WHERE id = $1', [p.local_id]).catch(() => ({ rows: [] }))).rows[0] : null;
     res.json({
@@ -821,6 +881,7 @@ router.get('/:slug/pedidos/:codigo', async (req, res) => {
       subtotal: num(p.subtotal), costo_envio: num(p.costo_envio), descuento: num(p.descuento), descuento_amiga: num(p.descuento_amiga), descuento_combo: num(p.descuento_combo), combos: p.combos || null, muestra: p.muestra || null, adviento_regalo: p.adviento_regalo || null, hw_regalo: p.hw_regalo || null, express_min: p.express_min || null, listo_express: tienda.listoExpress(p), descuento_pago: num(p.descuento_pago), descuento_pago_pct: p.descuento_pago_pct === null ? null : num(p.descuento_pago_pct), cupon: p.cupon || null, total: num(p.total), items, link_pago: p.estado === 'pendiente_pago' ? p.mp_link : null,
       pago_rechazado: !p.pagado && !!p.pago_rechazo, vence_en: p.vence_en, transferencia: p.pago === 'transferencia' && !p.pagado ? (req.tienda.transferencia_datos || '') : null, creado_en: p.creado_en,
       gc_usado: num(p.gc_usado_monto) > 0 ? { codigo: p.gc_usado_codigo, monto: num(p.gc_usado_monto) } : null,
+      rifa: rifaPed,
       giftcard: p.tipo === 'giftcard' ? { para: p.gc_para, mensaje: p.gc_mensaje, diseno: p.gc_diseno || null, para_telefono: p.gc_para_tel, codigo: p.gc_codigo || null, firma: p.gc_codigo ? tienda.firmaRegalo(p.gc_codigo) : null, monto: num(p.total), de: p.nombre } : null,
     });
   } catch (e) { res.status(500).json({ error: 'No se pudo consultar el pedido' }); }
@@ -833,7 +894,7 @@ router.post('/:slug/pedidos/:codigo/otro-pago', async (req, res) => {
   try {
     let p = (await pool.query('SELECT * FROM tienda_pedidos WHERE codigo = $1', [String(req.params.codigo || '').toUpperCase()])).rows[0];
     if (!p) return res.status(404).json({ error: 'No encontramos ese pedido' });
-    if (p.tipo === 'giftcard') return res.status(400).json({ error: 'Para la gift card, escribinos y te ayudamos' });
+    if (p.tipo === 'giftcard' || p.tipo === 'rifa') return res.status(400).json({ error: p.tipo === 'rifa' ? 'Para pagar tus números de otra forma, escribinos por WhatsApp' : 'Para la gift card, escribinos y te ayudamos' });
     if (p.pago === 'mp' && !p.pagado && p.estado === 'pendiente_pago') p = await tienda.revisarPagoMP(p, true);
     if (p.pagado) return res.status(400).json({ error: 'Este pedido ya está pagado 🎉' });
     if (p.estado !== 'pendiente_pago' || !['mp', 'gocuotas', 'transferencia'].includes(p.pago)) return res.status(400).json({ error: 'Este pedido ya no se puede cambiar' });
@@ -1007,7 +1068,7 @@ router.get('/:slug/adviento/sorteos', conCuenta, async (req, res) => {
       if (!participo) {
         const fecha = a.anio + '-12-' + String(f.dia).padStart(2, '0'), min = Number(f.minimo) || 0;
         participo = (await pool.query(`SELECT 1 FROM ventas v WHERE v.cliente_id = $1 AND ${DIA_AR_T('v.creado_en')} = $2::date AND COALESCE(v.anulada, FALSE) = FALSE AND COALESCE(v.canal, '') <> 'prueba' AND v.total >= $3 LIMIT 1`, [req.clienteId, fecha, min]).catch(() => ({ rows: [] }))).rows.length > 0;
-        if (!participo) participo = (await pool.query(`SELECT 1 FROM tienda_pedidos tp WHERE tp.cliente_id = $1 AND ${DIA_AR_T('tp.creado_en')} = $2::date AND tp.estado <> 'cancelado' AND COALESCE(tp.tipo, '') <> 'giftcard' AND (tp.pagado_en IS NOT NULL OR tp.venta_id IS NOT NULL) AND tp.total >= $3 LIMIT 1`, [req.clienteId, fecha, min]).catch(() => ({ rows: [] }))).rows.length > 0;
+        if (!participo) participo = (await pool.query(`SELECT 1 FROM tienda_pedidos tp WHERE tp.cliente_id = $1 AND ${DIA_AR_T('tp.creado_en')} = $2::date AND tp.estado <> 'cancelado' AND COALESCE(tp.tipo, '') NOT IN ('giftcard', 'rifa') AND (tp.pagado_en IS NOT NULL OR tp.venta_id IS NOT NULL) AND tp.total >= $3 LIMIT 1`, [req.clienteId, fecha, min]).catch(() => ({ rows: [] }))).rows.length > 0;
       }
       if (participo) sorteos.push({ dia: f.dia, premio: f.premio || '', gano });
     }
