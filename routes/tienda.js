@@ -1365,7 +1365,7 @@ const datosRifa = (b) => {
   const f = b.sorteo_en ? new Date(b.sorteo_en) : null;
   if (b.sorteo_en && isNaN(f)) throw new Error('Revisá la fecha del sorteo');
   return { titulo, texto: String(b.texto || '').trim().slice(0, 600) || null, producto_id: parseInt(b.producto_id) || null, premio: String(b.premio || '').trim().slice(0, 120) || null,
-    precio, cantidad, max, sorteo_en: f, acepta_mp: b.acepta_mp === true, minutos_pago: Math.min(2880, Math.max(5, parseInt(b.minutos_pago) || 10)) };
+    precio, cantidad, max, sorteo_en: f, acepta_mp: b.acepta_mp === true, minutos_pago: Math.min(2880, Math.max(5, parseInt(b.minutos_pago) || 1440)) };
 };
 router.post('/rifas', async (req, res) => {
   try {
@@ -1403,6 +1403,31 @@ router.put('/rifas/:id', async (req, res) => {
   } catch (e) { console.error('[rifas]', e.message); res.status(500).json({ error: 'No se pudo guardar la rifa' }); }
 });
 // Deshacer la confirmacion de pago de una compra de la rifa (si se confirmo por error). Solo la duenia y antes del sorteo.
+// Compra vencida o cancelada que todavia no pago: vuelve a guardarle sus numeros (si siguen libres) con un plazo nuevo
+router.put('/rifas/pedidos/:pid/volver-a-guardar', async (req, res) => {
+  const yo = await quienSesion(req);
+  if (yo.solo_lectura) return res.status(403).json({ error: 'Tu usuario es solo de lectura' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const p = (await client.query(`SELECT * FROM tienda_pedidos WHERE id = $1 AND tipo = 'rifa' FOR UPDATE`, [parseInt(req.params.pid) || 0])).rows[0];
+    if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No se encontró esa compra de la rifa' }); }
+    if (p.estado !== 'cancelado') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Esa compra no está vencida ni cancelada' }); }
+    const rf = (await client.query('SELECT * FROM tienda_rifas WHERE id = $1 FOR UPDATE', [p.rifa_id])).rows[0];
+    if (!rf || rf.estado === 'sorteada') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'La rifa ya se sorteó' }); }
+    await rifasLib.liberar(client, rf.id);
+    const nums = rifasLib.numerosDeNota(p.nota).filter(n => n >= 1 && n <= rf.cantidad);
+    const tomados = (await client.query('SELECT numero FROM tienda_rifa_numeros WHERE rifa_id = $1 AND numero = ANY($2) AND pedido_id <> $3', [rf.id, nums, p.id])).rows.map(x => x.numero);
+    if (!nums.length || tomados.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: tomados.length ? 'Los números ' + tomados.join(', ') + ' ya los compró otra persona' : 'No encontré los números de esta compra' }); }
+    for (const n of nums) await client.query('INSERT INTO tienda_rifa_numeros (rifa_id, numero, pedido_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [rf.id, n, p.id]);
+    await client.query(`UPDATE tienda_pedidos SET estado = 'pendiente_pago', pagado = FALSE, motivo = NULL, cancelado_por = NULL, vence_en = NOW() + ($2 || ' minutes')::interval, actualizado_en = NOW(),
+        nota = TRIM(COALESCE(nota, '') || ' · ↩ Números guardados de nuevo por ' || $3 || ' el ' || to_char(NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires', 'DD/MM HH24:MI')) WHERE id = $1`,
+      [p.id, String(rifasLib.minutosPago(rf)), yo.nombre || 'el local']);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); console.error('[rifa volver a guardar]', e.message); res.status(500).json({ error: 'No se pudo' }); }
+  finally { client.release(); }
+});
 router.put('/rifas/pedidos/:pid/deshacer-pago', async (req, res) => {
   const yo = await soloJefe(req, res); if (!yo) return;
   const client = await pool.connect();
