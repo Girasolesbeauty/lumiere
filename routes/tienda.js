@@ -593,6 +593,7 @@ router.get('/pedidos', async (req, res) => {
     await tienda.emitirGiftCardsPendientes();
     const r = await pool.query(`SELECT p.*, CASE WHEN r.pedido_id IS NULL THEN NULL ELSE json_build_object('texto', r.texto, 'tipo', r.tipo, 'valor', r.valor, 'cupon', r.cupon) END AS ruleta
       FROM tienda_pedidos p LEFT JOIN tienda_ruleta r ON r.pedido_id = p.id
+      WHERE COALESCE(p.tipo, '') <> 'rifa' -- las compras de la rifa se manejan en su propia pestaña
       ORDER BY CASE WHEN p.estado IN ('confirmado','pendiente_pago','preparado','en_caja') THEN 0 ELSE 1 END, p.creado_en DESC LIMIT 200`);
     const ids = r.rows.map(p => p.id);
     const items = ids.length ? (await pool.query('SELECT i.*, pr.categoria FROM tienda_pedido_items i LEFT JOIN productos pr ON pr.id = i.producto_id WHERE i.pedido_id = ANY($1) ORDER BY i.id', [ids])).rows : [];

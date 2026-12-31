@@ -33,12 +33,12 @@ router.get('/', async (req, res) => {
     contar(`SELECT COUNT(*) AS n FROM traspasos_stock WHERE estado = 'en_transito' AND local_destino = $1`, [localNum]),
     // Pedidos de la tienda web para atender (pagados o para pagar al retirar, todavia sin preparar). Los que estan pagando
     // con Mercado Pago o GoCuotas no cuentan, salvo que lleven mas de 2 horas sin pagar y nadie le haya escrito
-    contar(`SELECT COUNT(*) AS n FROM tienda_pedidos t WHERE estado = 'confirmado' OR (estado = 'pendiente_pago' AND (pago NOT IN ('mp', 'gocuotas')
-      OR (to_jsonb(t.*) ->> 'pago_rechazo') IS NOT NULL OR (creado_en < NOW() - INTERVAL '2 hours' AND (to_jsonb(t.*) ->> 'contactado_en') IS NULL)))`),
+    contar(`SELECT COUNT(*) AS n FROM tienda_pedidos t WHERE COALESCE(t.tipo, '') <> 'rifa' AND (estado = 'confirmado' OR (estado = 'pendiente_pago' AND (pago NOT IN ('mp', 'gocuotas')
+      OR (to_jsonb(t.*) ->> 'pago_rechazo') IS NOT NULL OR (creado_en < NOW() - INTERVAL '2 hours' AND (to_jsonb(t.*) ->> 'contactado_en') IS NULL))))`),
     // Reseñas de la tienda esperando que se revisen (tambien van en el globito de Tienda online)
     contar(`SELECT COUNT(*) AS n FROM tienda_resenas WHERE estado = 'pendiente'`),
     // Pedidos de la tienda que se cayeron (cancelados, vencidos, pago rechazado) y nadie del local miro todavia
-    contar(`SELECT COUNT(*) AS n FROM tienda_pedidos t WHERE estado = 'cancelado' AND (to_jsonb(t.*) ->> 'revisado_en') IS NULL
+    contar(`SELECT COUNT(*) AS n FROM tienda_pedidos t WHERE estado = 'cancelado' AND COALESCE(t.tipo, '') <> 'rifa' AND (to_jsonb(t.*) ->> 'revisado_en') IS NULL
       AND (pagado OR ((to_jsonb(t.*) ->> 'venc_motivo') IS NULL AND COALESCE(actualizado_en, creado_en) > NOW() - INTERVAL '7 days'))`),
   ]);
   res.json({ portal, pedidos, compras, tareas, 'control-inv': control, ajustes_pendientes: ajustes, traspasos_por_recibir: traspasos, 'tienda-online': tienda + resenas + revisar, resenas_pendientes: resenas });
