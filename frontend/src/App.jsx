@@ -39179,7 +39179,7 @@ function TwRifa({ tienda, pedir, base, slug, modoRuta, datos, setDatos }) {
           </div>
           <div className="tw-rf-pagos">{pagos.map(([k, t, d]) => <button key={k} type="button" className={"tw-rf-pago" + (form.pago === k ? " on" : "")} onClick={() => setForm(f => ({ ...f, pago: k }))}><b>{t}</b><small>{d}</small></button>)}</div>
           <button className="tw-rf-btn" disabled={enviando || !sel.length} onClick={comprar}>{enviando ? "Un segundo…" : sel.length ? "Comprar " + sel.length + " número" + (sel.length === 1 ? "" : "s") + " · " + fmtTienda(rf.precio * sel.length) : "Elegí tus números"}</button>
-          <div style={{ fontSize: 12, color: "#888", marginTop: 10, textAlign: "center" }}>Tus números quedan guardados {rf.minutos_pago >= 60 ? (rf.minutos_pago % 60 ? rf.minutos_pago + " minutos" : rf.minutos_pago / 60 + (rf.minutos_pago === 60 ? " hora" : " horas")) : rf.minutos_pago + " minutos"} para que transfieras. Si no llega a tiempo, vuelven a estar libres.</div>
+          
         </section>
       )}
 
