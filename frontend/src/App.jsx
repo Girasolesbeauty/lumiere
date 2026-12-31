@@ -44025,8 +44025,8 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
   const actual = (rifas || []).find(r => r.estado !== "sorteada") || null;
   const pasadas = (rifas || []).filter(r => r.estado === "sorteada");
   const aFecha = (d) => { if (!d) return ""; const x = new Date(new Date(d).getTime() - 3 * 3600e3); return x.toISOString().slice(0, 16); };
-  const nueva = () => setF({ titulo: "", premio: "", producto_id: "", texto: "", precio_numero: 2000, cantidad: 50, max_por_clienta: 3, sorteo_en: "", acepta_mp: false, minutos_pago: 10 });
-  const editar = (r) => setF({ id: r.id, titulo: r.titulo, premio: r.premio || "", producto_id: r.producto_id || "", texto: r.texto || "", precio_numero: r.precio_numero, cantidad: r.cantidad, max_por_clienta: r.max_por_clienta, sorteo_en: aFecha(r.sorteo_en), acepta_mp: r.acepta_mp === true, minutos_pago: r.minutos_pago || 10 });
+  const nueva = () => setF({ titulo: "", premio: "", producto_id: "", texto: "", precio_numero: 2000, cantidad: 50, max_por_clienta: 3, sorteo_en: "", acepta_mp: false, minutos_pago: 1440 });
+  const editar = (r) => setF({ id: r.id, titulo: r.titulo, premio: r.premio || "", producto_id: r.producto_id || "", texto: r.texto || "", precio_numero: r.precio_numero, cantidad: r.cantidad, max_por_clienta: r.max_por_clienta, sorteo_en: aFecha(r.sorteo_en), acepta_mp: r.acepta_mp === true, minutos_pago: r.minutos_pago || 1440 });
   const guardar = async () => {
     setGuardando(true);
     try {
@@ -44075,7 +44075,7 @@ function RifaTienda({ temaPal, avisar, urlTienda }) {
             <div className="fg"><div className="fl">Precio de cada número</div><input className="inp" type="number" min="1" value={f.precio_numero} onChange={e => set("precio_numero", e.target.value)} /></div>
             <div className="fg"><div className="fl">Cantidad de números</div><input className="inp" type="number" min="2" max="1000" value={f.cantidad} onChange={e => set("cantidad", e.target.value)} /></div>
             <div className="fg"><div className="fl">Máximo por clienta</div><div style={{ display: "flex", gap: 10, alignItems: "center" }}>{Number(f.max_por_clienta) !== 0 && <input className="inp" type="number" min="1" value={f.max_por_clienta} onChange={e => set("max_por_clienta", e.target.value)} style={{ flex: 1 }} />}<label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, whiteSpace: "nowrap" }}><input type="checkbox" checked={Number(f.max_por_clienta) === 0} onChange={e => set("max_por_clienta", e.target.checked ? 0 : 3)} /> Sin máximo</label></div></div>
-            <div className="fg"><div className="fl">Minutos para transferir</div><input className="inp" type="number" min="5" max="2880" value={f.minutos_pago} onChange={e => set("minutos_pago", e.target.value)} /></div>
+            <div className="fg"><div className="fl">Horas para transferir</div><input className="inp" type="number" min="1" max="48" value={Math.round((Number(f.minutos_pago) || 1440) / 60)} onChange={e => set("minutos_pago", Math.max(1, parseInt(e.target.value) || 0) * 60)} /></div>
             <div className="fg"><div className="fl">Texto (opcional)</div><input className="inp" value={f.texto} onChange={e => set("texto", e.target.value)} placeholder="Ej: El premio se retira en el local o te lo enviamos" /></div>
           </div>
           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 8 }}><input type="checkbox" checked={!!f.acepta_mp} onChange={e => set("acepta_mp", e.target.checked)} /> Aceptar también Mercado Pago (si no, solo transferencia)</label>
@@ -44164,6 +44164,13 @@ function TransferenciasRifa({ temaPal, avisar, esDuena }) {
     } catch (e) { avisar(false, e.response?.data?.error || "No se pudo guardar"); }
     setHaciendo(null);
   };
+  const volverAGuardar = async (c) => {
+    if (!window.confirm("¿Volver a guardarle a " + c.nombre + " los números " + c.nums.map(pad).join(", ") + "?\n\nVuelve a \"Por confirmar\" con plazo nuevo para transferir.")) return;
+    setHaciendo(c.pedido_id);
+    try { await API.put("/tienda/rifas/pedidos/" + c.pedido_id + "/volver-a-guardar"); avisar(true, "✓ Números guardados de nuevo para " + c.nombre); cargar(); }
+    catch (e) { avisar(false, e.response?.data?.error || "No se pudo"); }
+    setHaciendo(null);
+  };
   const llegoIgual = async (c) => {
     if (!window.confirm("¿Llegó la transferencia de " + fmt(c.total) + " de " + c.nombre + "?\n\nSi los números " + c.nums.map(pad).join(", ") + " siguen libres, vuelven a ser de ella y queda participando.")) return;
     setHaciendo(c.pedido_id);
@@ -44206,13 +44213,14 @@ function TransferenciasRifa({ temaPal, avisar, esDuena }) {
       ))}
       {(r.vencidas || []).length > 0 && <>
         <div style={{ fontSize: 13, fontWeight: 800, margin: "18px 0 4px" }}>⏰ Vencidas o canceladas (últimos 3 días)</div>
-        <div style={{ fontSize: 12, color: tp.textMuted, marginBottom: 8 }}>Si alguna transfirió tarde, tocá "Llegó igual": recupera sus números si nadie más los compró.</div>
+        <div style={{ fontSize: 12, color: tp.textMuted, marginBottom: 8 }}>"Reactivar números" le vuelve a guardar los números (con plazo nuevo para transferir). "Llegó igual" si ya pagó. Solo si nadie más compró esos números.</div>
         {r.vencidas.map(c => (
           <div key={c.pedido_id} className="card" style={{ padding: 12, marginBottom: 8, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", opacity: .9 }}>
             <div style={{ flex: 1, minWidth: 200 }}>
               <div style={{ fontWeight: 700 }}>{c.nombre} <span style={{ fontWeight: 400, color: tp.textMuted, fontSize: 12 }}>· {c.telefono}</span></div>
               <div style={{ fontSize: 12, color: tp.textMuted }}>Números {c.nums.map(pad).join(", ")} · {fmt(c.total)} · {c.motivo || "cancelada"}</div>
             </div>
+            <button className="btn btn-sm" disabled={haciendo === c.pedido_id} onClick={() => volverAGuardar(c)}>↩ Reactivar números</button>
             <button className="btn btn-sm" disabled={haciendo === c.pedido_id} onClick={() => llegoIgual(c)}>✓ Llegó igual</button>
             {wa(c) && <a className="btn btn-sm" href={wa(c)} target="_blank" rel="noopener">💬</a>}
           </div>
